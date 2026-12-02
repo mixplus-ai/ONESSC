@@ -7,6 +7,7 @@ import { uploadSiteImage } from "../../../lib/content";
 import {
   ANIM_LABEL, BG_LABEL, ICON_LABEL, SECTION_TYPES, newSection, sectionLabel, uid,
   type Anim, type Bg, type Btn, type HomeSection, type IconKey, type SectionType,
+  type Width,
 } from "../../../lib/homeSections";
 import { PRESETS, wrapInSection } from "../../../lib/site/blocks";
 import { countNodes, emptyDoc, type SiteDoc, type SiteNode } from "../../../lib/site/model";
@@ -411,6 +412,7 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
             <Img label="ภาพปก (ไม่บังคับ)" value={s.poster_url} on={(v) => p({ poster_url: v })} />
           </div>
           <Check label="เล่นอัตโนมัติแบบปิดเสียงและวนซ้ำ (เหมาะกับวิดีโอบรรยากาศ)" checked={s.autoplay} on={(v) => p({ autoplay: v })} />
+          <WidthPick value={s.width ?? "full"} on={(v) => p({ width: v })} />
         </div>
       );
     case "cards":
@@ -460,6 +462,7 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
           <T label="ข้อความ" value={s.text} on={(v) => p({ text: v })} area />
           <Img label="ภาพพื้นหลัง (ไม่บังคับ)" value={s.image_url} on={(v) => p({ image_url: v })} />
           <Buttons value={s.buttons} on={(v) => p({ buttons: v })} />
+          <WidthPick value={s.width ?? "contained"} on={(v) => p({ width: v })} />
         </div>
       );
     case "text":
@@ -480,6 +483,7 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
               <option value="home_top">หน้าแรก: ช่องบน</option><option value="home_middle">หน้าแรก: ช่องกลาง</option>
             </Select>
           </Field>
+          <WidthPick value={s.width ?? "contained"} on={(v) => p({ width: v })} />
           <p className="text-sm text-slate-500">{FEED_HINT.ad}</p>
         </div>
       );
@@ -494,6 +498,17 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
         </div>
       );
   }
+}
+
+function WidthPick({ value, on }: { value: Width; on: (v: Width) => void }) {
+  return (
+    <Field label="ความกว้างบนจอคอม">
+      <Select value={value} onChange={(e) => on(e.target.value as Width)}>
+        <option value="full">เต็มความกว้างจอ</option>
+        <option value="contained">อยู่ในกรอบ (ขอบมน)</option>
+      </Select>
+    </Field>
+  );
 }
 
 function Check({ label, checked, on }: { label: string; checked: boolean; on: (v: boolean) => void }) {
