@@ -12,12 +12,12 @@ const RECENT_KEY = "siteEditorRecent";
 
 type Tab = "add" | "layers" | "pages";
 
-export function LeftPanel({ pages, currentId }: { pages: SitePage[]; currentId: string }) {
+export function LeftPanel({ pages, currentId }: { pages?: SitePage[]; currentId?: string }) {
   const [tab, setTab] = useState<Tab>("add");
   return (
     <aside className="flex w-72 shrink-0 flex-col border-r border-slate-200 bg-white">
-      <div className="grid grid-cols-3 border-b border-slate-200 text-xs font-medium">
-        {([["add", "เพิ่มบล็อก", PlusIcon], ["layers", "Layers", LayersIcon], ["pages", "หน้า", FileIcon]] as const).map(([k, label, Icon]) => (
+      <div className={cx("grid border-b border-slate-200 text-xs font-medium", pages ? "grid-cols-3" : "grid-cols-2")}>
+        {([["add", "เพิ่มบล็อก", PlusIcon], ["layers", "Layers", LayersIcon], ["pages", "หน้า", FileIcon]] as const).filter(([k]) => pages || k !== "pages").map(([k, label, Icon]) => (
           <button key={k} type="button" onClick={() => setTab(k)} className={cx("flex flex-col items-center gap-0.5 py-2", tab === k ? "border-b-2 border-navy-700 text-navy-800" : "text-slate-500 hover:text-navy-700")}>
             <Icon className="h-4 w-4" />
             {label}
@@ -27,7 +27,7 @@ export function LeftPanel({ pages, currentId }: { pages: SitePage[]; currentId: 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === "add" && <AddPanel />}
         {tab === "layers" && <LayersPanel />}
-        {tab === "pages" && <PagesPanel pages={pages} currentId={currentId} />}
+        {tab === "pages" && pages && <PagesPanel pages={pages} currentId={currentId ?? ""} />}
       </div>
     </aside>
   );

@@ -1,6 +1,7 @@
 // Home page builder: the home page is a list of blocks (sections) stored in site_settings.home.sections.
 // Admins add, reorder, hide and edit blocks in "เนื้อหาเว็บและโฆษณา → หน้าแรก".
 import type { SiteSettings } from "./types";
+import { emptyDoc, type SiteDoc } from "./site/model";
 
 export type Bg = "white" | "light" | "dark" | "brand";
 export type Anim = "fade-up" | "fade" | "zoom" | "slide" | "none";
@@ -100,8 +101,15 @@ export interface AdSection extends Base {
   placement: "home_top" | "home_middle";
 }
 
+/** A block designed freely in the drag-and-drop editor (same engine as the page builder). */
+export interface FreeSection extends Base {
+  type: "free";
+  title: string; // shown in the block list only
+  doc: SiteDoc;
+}
+
 export type HomeSection =
-  | HeroSection | ModulesSection | StatsSection | ImageTextSection | VideoSection | CardsSection
+  | FreeSection | HeroSection | ModulesSection | StatsSection | ImageTextSection | VideoSection | CardsSection
   | LogosSection | GallerySection | CtaSection | TextSection | FeedSection | AdSection;
 export type SectionType = HomeSection["type"];
 
@@ -114,7 +122,8 @@ export const ICON_LABEL: Record<IconKey, string> = {
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
-export const SECTION_TYPES: { type: SectionType; label: string; desc: string; group: "ออกแบบเอง" | "ดึงข้อมูลจากระบบ" }[] = [
+export const SECTION_TYPES: { type: SectionType; label: string; desc: string; group: "ลากวางอิสระ" | "ออกแบบเอง" | "ดึงข้อมูลจากระบบ" }[] = [
+  { type: "free", label: "ออกแบบเองแบบลากวาง", desc: "เปิด Editor ลากวาง ใส่ Section กล่อง ข้อความ รูป ปุ่ม จัดวางและตั้งค่าแยกมือถือได้", group: "ลากวางอิสระ" },
   { type: "hero", label: "แบนเนอร์หลัก (Hero)", desc: "ภาพหรือวิดีโอเต็มจอ สไลด์ได้หลายภาพ พร้อมหัวข้อและปุ่ม", group: "ออกแบบเอง" },
   { type: "modules", label: "การ์ดทางลัด", desc: "การ์ดไอคอนลิงก์ไปหน้าต่าง ๆ", group: "ออกแบบเอง" },
   { type: "stats", label: "ตัวเลขผลงาน", desc: "ตัวเลขนับขึ้นอัตโนมัติ เช่น จำนวนโครงการ", group: "ออกแบบเอง" },
@@ -142,6 +151,8 @@ const feed = (type: FeedSection["type"], eyebrow: string, title: string, subtitl
 export function newSection(type: SectionType): HomeSection {
   const id = uid();
   switch (type) {
+    case "free":
+      return { id, type, title: "บล็อกออกแบบเอง", doc: emptyDoc() };
     case "hero":
       return { id, type, slides: [{ image_url: "", video_url: "" }], badge: "", title: "หัวข้อหลัก", subtitle: "คำอธิบายสั้น ๆ", buttons: [{ label: "ดูสินค้า", href: "/products" }], height: "large", align: "left", overlay: 55, show_brands: false, anim: "fade-up" };
     case "modules":
