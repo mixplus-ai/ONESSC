@@ -19,7 +19,7 @@
 html { scroll-behavior: smooth; }
 body { @apply bg-slate-50 text-slate-800 antialiased; }
 
-.container-x { @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 xl:max-w-7xl 2xl:max-w-[110rem] 2xl:px-10; }
+.container-x { @apply mx-auto w-full px-4 sm:px-6 lg:px-10 2xl:px-16; }
 
 /* ---------- home page builder: scroll reveal + motion ---------- */
 .reveal { opacity: 0; transition: opacity .8s cubic-bezier(.2,.7,.2,1), transform .8s cubic-bezier(.2,.7,.2,1); transition-delay: var(--reveal-delay, 0ms); will-change: opacity, transform; }

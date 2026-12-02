@@ -231,7 +231,7 @@ export default function AppLayout() {
           </div>
         )}
         <main className={cx("min-w-0 px-4 py-6 sm:px-8 sm:py-8", isCustomer && "pb-24 lg:pb-8")}>
-          <div className="mx-auto max-w-6xl xl:max-w-7xl 2xl:max-w-[110rem]"><Outlet /></div>
+          <div className="mx-auto w-full"><Outlet /></div>
         </main>
         {isCustomer && <MobileTabBar />}
       </div>

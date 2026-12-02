@@ -282,7 +282,7 @@ function VideoBlock({ s }: { s: VideoSection }) {
         </Reveal>
       ) : (
         <div className="container-x">
-          <Reveal anim={s.anim} className="mx-auto max-w-5xl">
+          <Reveal anim={s.anim}>
             <div className="relative aspect-video overflow-hidden rounded-2xl bg-navy-950 shadow-2xl ring-1 ring-black/5">{media}</div>
           </Reveal>
         </div>
