@@ -265,22 +265,28 @@ function ImageText({ s }: { s: ImageTextSection }) {
 
 function VideoBlock({ s }: { s: VideoSection }) {
   const dark = isDark(s.bg);
+  const full = (s.width ?? "full") === "full";
+  const media = s.video_url ? (
+    s.autoplay
+      ? <Media video={s.video_url} poster={s.poster_url} background className="absolute inset-0 h-full w-full" />
+      : <Media video={s.video_url} poster={s.poster_url} className="absolute inset-0 h-full w-full" />
+  ) : (
+    <div className="grid h-full place-items-center text-navy-200">ยังไม่ได้ใส่วิดีโอ</div>
+  );
   return (
     <Shell s={s}>
-      <div className="container-x">
-        <Heading s={s} center dark={dark} />
-        <Reveal anim={s.anim} className="mx-auto max-w-5xl">
-          <div className="relative aspect-video overflow-hidden rounded-2xl bg-navy-950 shadow-2xl ring-1 ring-black/5">
-            {s.video_url ? (
-              s.autoplay
-                ? <Media video={s.video_url} poster={s.poster_url} background className="absolute inset-0 h-full w-full" />
-                : <Media video={s.video_url} poster={s.poster_url} className="absolute inset-0 h-full w-full" />
-            ) : (
-              <div className="grid h-full place-items-center text-navy-200">ยังไม่ได้ใส่วิดีโอ</div>
-            )}
-          </div>
+      {(s.title || s.eyebrow) && <div className="container-x"><Heading s={s} center dark={dark} /></div>}
+      {full ? (
+        <Reveal anim={s.anim}>
+          <div className="relative aspect-video max-h-[85vh] w-full overflow-hidden bg-navy-950">{media}</div>
         </Reveal>
-      </div>
+      ) : (
+        <div className="container-x">
+          <Reveal anim={s.anim} className="mx-auto max-w-5xl">
+            <div className="relative aspect-video overflow-hidden rounded-2xl bg-navy-950 shadow-2xl ring-1 ring-black/5">{media}</div>
+          </Reveal>
+        </div>
+      )}
     </Shell>
   );
 }
@@ -393,10 +399,11 @@ function Gallery({ s }: { s: GallerySection }) {
 
 function Cta({ s }: { s: CtaSection }) {
   const dark = isDark(s.bg) || !!s.image_url;
+  const full = s.width === "full";
   return (
-    <section id={`s-${s.id}`} className="container-x py-16">
+    <section id={`s-${s.id}`} className={full ? "" : "container-x py-16"}>
       <Reveal anim={s.anim}>
-        <div className={cx("relative isolate overflow-hidden rounded-3xl px-6 py-14 text-center sm:px-16", s.image_url ? "bg-navy-950 text-white" : s.bg ? BG[s.bg] : BG.brand)}>
+        <div className={cx("relative isolate overflow-hidden px-6 text-center sm:px-16", full ? "py-20 sm:py-28" : "rounded-3xl py-14", s.image_url ? "bg-navy-950 text-white" : s.bg ? BG[s.bg] : BG.brand)}>
           {s.image_url && (
             <>
               <img src={s.image_url} alt="" className="kenburns absolute inset-0 -z-20 h-full w-full object-cover" />
@@ -604,7 +611,7 @@ function Team({ s }: { s: FeedSection }) {
 }
 
 function Ad({ s }: { s: AdSection }) {
-  return <AdSlot placement={s.placement} className="mt-10" />;
+  return <AdSlot placement={s.placement} full={s.width === "full"} className="mt-10" />;
 }
 
 // ---------------------------------------------------------------------------

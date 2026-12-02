@@ -4,6 +4,8 @@ import type { SiteSettings } from "./types";
 
 export type Bg = "white" | "light" | "dark" | "brand";
 export type Anim = "fade-up" | "fade" | "zoom" | "slide" | "none";
+/** "full" = edge to edge on wide screens, "contained" = inside the page frame with rounded corners. */
+export type Width = "full" | "contained";
 export type IconKey = "box" | "academic" | "wrench" | "shield" | "sun" | "bolt" | "chart" | "users" | "star" | "truck" | "gift" | "building";
 
 export interface Btn { label: string; href: string }
@@ -52,6 +54,7 @@ export interface VideoSection extends Base {
   video_url: string; // mp4/webm upload or YouTube / Vimeo link
   poster_url: string;
   autoplay: boolean;
+  width?: Width; // default "full"
 }
 export interface CardsSection extends Base {
   type: "cards";
@@ -79,6 +82,7 @@ export interface CtaSection extends Base {
   text: string;
   image_url: string;
   buttons: Btn[];
+  width?: Width; // default "contained"
 }
 export interface TextSection extends Base {
   type: "text";
@@ -98,6 +102,7 @@ export interface FeedSection extends Base {
 export interface AdSection extends Base {
   type: "ad";
   placement: "home_top" | "home_middle";
+  width?: Width; // default "contained"
 }
 
 export type HomeSection =
@@ -151,7 +156,7 @@ export function newSection(type: SectionType): HomeSection {
     case "image_text":
       return { id, type, anim: "slide", eyebrow: "", title: "หัวข้อ", text: "รายละเอียด", bullets: [], image_url: "", video_url: "", side: "left", button: { label: "", href: "" } };
     case "video":
-      return { id, type, bg: "light", anim: "zoom", eyebrow: "", title: "วิดีโอแนะนำบริษัท", subtitle: "", video_url: "", poster_url: "", autoplay: false };
+      return { id, type, bg: "light", anim: "zoom", eyebrow: "", title: "วิดีโอแนะนำบริษัท", subtitle: "", video_url: "", poster_url: "", autoplay: false, width: "full" };
     case "cards":
       return { id, type, anim: "fade-up", eyebrow: "", title: "บริการของเรา", subtitle: "", columns: 3, items: [{ image_url: "", title: "บริการ", text: "รายละเอียด", href: "" }] };
     case "logos":
