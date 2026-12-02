@@ -171,15 +171,18 @@ export default function Products() {
               </div>
             )}
 
+            <BrandBar brands={usedBrands} active={brand} onPick={(slug) => set("brand", brand === slug ? "" : slug)} className="mt-3 flex lg:hidden" />
+
             {/* toolbar */}
             <div className="sticky top-16 z-20 -mx-4 mt-3 flex items-center gap-2 border-b border-slate-200 bg-slate-50/95 px-4 py-2.5 backdrop-blur lg:static lg:mx-0 lg:mt-0 lg:border-0 lg:bg-transparent lg:px-0 lg:pt-0 lg:backdrop-blur-none">
               <button type="button" onClick={() => setSheet(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-navy-800 ring-1 ring-slate-200 lg:hidden">
                 <FilterIcon /> ตัวกรอง{activeCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-sun-500 px-1 text-[11px] text-navy-950">{activeCount}</span>}
               </button>
-              <p className="hidden text-sm text-slate-500 sm:block">
+              <p className="hidden shrink-0 text-sm text-slate-500 sm:block">
                 {products.loading ? "กำลังโหลด…" : <>พบ <b className="text-navy-900">{visible.length.toLocaleString("th-TH")}</b> รายการ</>}
               </p>
-              <label className="ml-auto inline-flex items-center gap-2 text-sm text-slate-500">
+              <BrandBar brands={usedBrands} active={brand} onPick={(slug) => set("brand", brand === slug ? "" : slug)} className="hidden lg:flex" />
+              <label className="ml-auto shrink-0 inline-flex items-center gap-2 text-sm text-slate-500">
                 <span className="hidden sm:inline">เรียงตาม</span>
                 <select value={sort} onChange={(e) => set("sort", e.target.value)} className="rounded-lg border-0 bg-white py-2 pr-8 pl-3 text-sm font-medium text-navy-800 ring-1 ring-slate-200 focus:ring-2 focus:ring-navy-500">
                   {SORTS.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}
@@ -262,22 +265,26 @@ function ShopHero({ q, onSearch, productCount, brandCount }: { q: string; onSear
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
   return (
-    <section className="relative overflow-hidden bg-navy-900 text-white">
+    // same size and type scale as the home page banner, so pages feel like one site
+    <section className="relative isolate flex min-h-[62vh] items-center overflow-hidden bg-navy-950 text-white md:min-h-[640px]">
       {page.image_url ? (
-        <img src={page.image_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-35" />
+        <img src={page.image_url} alt="" className="kenburns absolute inset-0 h-full w-full object-cover" />
       ) : (
         <div className="absolute inset-0" aria-hidden>
           <div className="absolute -top-24 -right-16 h-72 w-72 rounded-full bg-sun-500/25 blur-3xl" />
           <div className="absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-sky-400/20 blur-3xl" />
         </div>
       )}
-      <div className="absolute inset-0 bg-gradient-to-r from-navy-950/85 via-navy-900/60 to-navy-900/20" aria-hidden />
-      <div className="container-x relative py-10 sm:py-14">
-        <p className="text-sm font-semibold text-sun-300">{page.eyebrow || "ร้านค้าออนไลน์"}</p>
-        <h1 className="mt-1 text-3xl font-bold sm:text-4xl">{page.title || "สินค้า"}</h1>
-        {page.subtitle && <p className="mt-2 max-w-2xl text-sm whitespace-pre-line text-navy-100 sm:text-base">{page.subtitle}</p>}
+      <div className="absolute inset-0 bg-gradient-to-r from-navy-950/90 via-navy-950/65 to-navy-950/10" aria-hidden />
+      <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-navy-950/70 to-transparent" aria-hidden />
+      <div className="container-x relative py-20">
+        <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-sun-300 ring-1 ring-white/20 backdrop-blur">
+          <TagIcon className="h-4 w-4" /> {page.eyebrow || "ร้านค้าออนไลน์"}
+        </p>
+        <h1 className="mt-5 text-4xl leading-tight font-bold sm:text-6xl sm:leading-tight">{page.title || "สินค้า"}</h1>
+        {page.subtitle && <p className="mt-5 max-w-xl text-lg whitespace-pre-line text-navy-100 sm:text-xl">{page.subtitle}</p>}
         <form
-          className="relative mt-6 max-w-2xl"
+          className="relative mt-9 max-w-2xl"
           onSubmit={(e) => {
             e.preventDefault();
             onSearch(text);
@@ -289,11 +296,11 @@ function ShopHero({ q, onSearch, productCount, brandCount }: { q: string; onSear
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="ค้นหาชื่อสินค้า รุ่น หรือรหัสสินค้า"
-            className="w-full rounded-2xl border-0 bg-white py-3.5 pr-28 pl-12 text-navy-900 shadow-lg ring-0 placeholder:text-slate-400 focus:ring-2 focus:ring-sun-400"
+            className="w-full rounded-2xl border-0 bg-white py-4 pr-28 pl-12 text-base text-navy-900 shadow-lg ring-0 placeholder:text-slate-400 focus:ring-2 focus:ring-sun-400"
           />
           <button type="submit" className="absolute top-1.5 right-1.5 bottom-1.5 rounded-xl bg-sun-500 px-5 text-sm font-semibold text-navy-950 hover:bg-sun-400">ค้นหา</button>
         </form>
-        <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-xs text-navy-100 sm:text-sm">
+        <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-navy-100">
           {productCount > 0 && <span className="inline-flex items-center gap-1.5"><BoxIcon className="h-4 w-4 text-sun-300" /> {productCount.toLocaleString("th-TH")} สินค้า · {brandCount} แบรนด์</span>}
           <span className="inline-flex items-center gap-1.5"><ShieldIcon className="h-4 w-4 text-sun-300" /> ของแท้จากตัวแทนจำหน่าย</span>
           <span className="inline-flex items-center gap-1.5"><FileIcon className="h-4 w-4 text-sun-300" /> ขอใบเสนอราคาออนไลน์</span>
@@ -304,6 +311,30 @@ function ShopHero({ q, onSearch, productCount, brandCount }: { q: string; onSear
         </Link>
       </div>
     </section>
+  );
+}
+
+/** Row of brand logos: one click shows only that brand, click again to show all. */
+function BrandBar({ brands, active, onPick, className }: { brands: Brand[]; active: string; onPick: (slug: string) => void; className?: string }) {
+  if (brands.length < 2) return null;
+  return (
+    <div className={`min-w-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:thin] ${className ?? ""}`} role="toolbar" aria-label="เลือกแบรนด์">
+      <button type="button" onClick={() => active && onPick(active)} aria-pressed={!active}
+        className={`h-11 shrink-0 rounded-xl px-4 text-sm font-semibold ring-1 transition ${!active ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-slate-600 ring-slate-200 hover:ring-sun-400"}`}>ทุกแบรนด์</button>
+      {brands.map((b) => {
+        const on = active === b.slug;
+        return (
+          <button
+            key={b.id} type="button" onClick={() => onPick(b.slug)} title={on ? `แสดงทุกแบรนด์` : `ดูสินค้า ${b.name}`} aria-pressed={on}
+            className={`group grid h-11 w-28 shrink-0 place-items-center rounded-xl bg-white px-3 ring-1 transition hover:-translate-y-0.5 hover:shadow-md ${on ? "shadow-md ring-2 ring-navy-700" : "ring-slate-200 hover:ring-sun-400"}`}
+          >
+            {b.logo_url
+              ? <img src={b.logo_url} alt={b.name} className={`max-h-6 max-w-full object-contain transition ${on ? "" : "opacity-70 grayscale group-hover:opacity-100 group-hover:grayscale-0"}`} />
+              : <span className={`truncate text-xs font-bold tracking-wide ${on ? "text-navy-900" : "text-slate-500 group-hover:text-navy-800"}`}>{b.name}</span>}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
