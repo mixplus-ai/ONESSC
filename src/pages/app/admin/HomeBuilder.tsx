@@ -19,8 +19,8 @@ const templateRoot = (make: () => SiteNode): SiteNode[] => {
   const n = make();
   if (n.type === "section") return [n];
   const s = wrapInSection(n);
-  // a full-width banner slider sits edge to edge; other sliders keep the normal page margins
-  if (n.props.mode === "fade") s.styles = { ...s.styles, padding: undefined, contentWidth: undefined };
+  // sliders sit edge to edge across the screen; the 3-image gallery keeps the normal page margins
+  if (n.type === "slider" && (n.props.perView ?? 1) === 1 || n.props.mode === "marquee") s.styles = { ...s.styles, padding: undefined, contentWidth: undefined };
   else s.styles = { ...s.styles, padding: { t: 32, r: 24, b: 32, l: 24 } };
   return [s];
 };

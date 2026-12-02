@@ -131,6 +131,15 @@ function SliderContent({ n }: { n: SiteNode }) {
   const patchSlide = (id: string, patch: Partial<Slide>) => setSlides(p.slides.map((s) => (s.id === id ? { ...s, ...patch } : s)));
   const move = (k: number, d: number) => { const a = [...p.slides]; const [x] = a.splice(k, 1); a.splice(k + d, 0, x); setSlides(a); };
   const add = () => { const id = Math.random().toString(36).slice(2, 10); setSlides([...p.slides, { id, src: "", alt: "", caption: "" }]); setOpen(id); };
+  // full width = the slider's section has no side padding or content width limit, and square corners
+  const parent = findParent(useEditor.getState().doc.root, n.id);
+  const full = parent?.type === "section" && !parent.styles.contentWidth && !parent.styles.padding?.l && !parent.styles.padding?.r && !n.styles.radius;
+  const setFull = (on: boolean) => {
+    const st = useEditor.getState();
+    if (parent?.type === "section")
+      st.updateStyle(parent.id, on ? { contentWidth: undefined, padding: undefined } : { contentWidth: "1200px", padding: { t: 32, r: 24, b: 32, l: 24 } }, "slider-full", "desktop");
+    st.updateStyle(n.id, on ? { radius: undefined, width: "100%", maxWidth: undefined } : { radius: 12 }, "slider-full", "desktop");
+  };
   const iconBtn = "grid h-6 w-6 place-items-center rounded text-slate-500 hover:bg-slate-100 disabled:opacity-30";
   return (
     <>
@@ -162,6 +171,16 @@ function SliderContent({ n }: { n: SiteNode }) {
         <button type="button" onClick={add} className="w-full rounded-lg border border-dashed border-slate-300 py-1.5 text-xs font-medium text-navy-700 hover:bg-slate-50">+ เพิ่มภาพ</button>
         <p className="text-xs text-slate-400">ภาพที่ยังไม่ใส่รูปจะไม่แสดงบนเว็บจริง</p>
       </Group>
+      <Group title="ขนาด">
+        {parent?.type === "section" && <Check label="เต็มความกว้างจอ (ชิดขอบซ้าย-ขวา)" checked={full} onChange={setFull} />}
+        <Row label="ความสูง">
+          <div className="flex gap-1.5">
+            {([["320px", "เตี้ย"], ["480px", "กลาง"], ["640px", "สูง"], ["100vh", "เต็มจอ"]] as const).map(([h, l]) => (
+              <Toggle key={h} on={effectiveStyle(n, useEditor.getState().device).height === h} onClick={() => setS(n.id, { height: h })}>{l}</Toggle>
+            ))}
+          </div>
+        </Row>
+      </Group>
       <Group title="รูปแบบการเลื่อน">
         <Seg value={p.mode} sticky onChange={(v) => set({ mode: v as SliderProps["mode"] })} options={[["slide", "เลื่อน"], ["fade", "จางเปลี่ยน"], ["marquee", "วิ่งต่อเนื่อง"]]} />
         {p.mode !== "fade" && (
@@ -174,7 +193,6 @@ function SliderContent({ n }: { n: SiteNode }) {
             <Row label="ระยะห่าง px"><Num value={p.gap} min={0} max={80} onChange={(v) => set({ gap: v ?? 0 })} /></Row>
           </div>
         )}
-        <p className="text-xs text-slate-400">ความสูงของสไลด์ปรับได้ที่แท็บ จัดวาง (แยกค่ามือถือได้)</p>
       </Group>
       <Group title="การเล่น">
         {p.mode !== "marquee" && <Check label="เลื่อนอัตโนมัติ" checked={p.autoplay} onChange={(v) => set({ autoplay: v })} />}

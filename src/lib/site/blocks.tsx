@@ -97,7 +97,7 @@ const imageNode = (style: Style = {}) => node("image", { src: "", alt: "" }, { w
 
 const slides = (n: number) => Array.from({ length: n }, () => ({ id: uid(), src: "", alt: "", caption: "" }));
 const sliderNode = (props: Record<string, unknown>, style: Style = {}, name?: string) =>
-  node("slider", { slides: slides(4), ...props }, { height: "420px", radius: 12, ...style }, undefined, { ...(name ? { name } : {}), responsive: { mobile: { height: style.height === "160px" ? "120px" : "260px" } } });
+  node("slider", { slides: slides(4), ...props }, { height: "420px", radius: 12, ...style }, undefined, { ...(name ? { name } : {}), responsive: { mobile: { height: style.height === "160px" ? "120px" : style.height === "280px" ? "240px" : "300px" } } });
 
 const box = (styles: Style, children: SiteNode[] = [], extra: Partial<SiteNode> = {}) =>
   node("box", {}, { display: "flex", flexDirection: "column", gap: 16, ...styles }, children, extra);
@@ -151,7 +151,7 @@ export const PRESETS: Preset[] = [
   { key: "p", category: "ข้อความ", label: "ย่อหน้า", desc: "ข้อความเนื้อหา", make: () => textNode("p", "พิมพ์ข้อความที่นี่ ดับเบิลคลิกเพื่อแก้ไข") },
   { key: "image", category: "รูปภาพ", label: "รูปภาพ", desc: "อัปโหลดหรือวางลิงก์รูป", make: () => imageNode() },
   { key: "image-round", category: "รูปภาพ", label: "รูปวงกลม", desc: "รูปโปรไฟล์ หรือโลโก้", make: () => imageNode({ width: "160px", height: "160px", radius: 999 }) },
-  { key: "slider", category: "รูปภาพ", label: "สไลด์ภาพ", desc: "ภาพเลื่อนอัตโนมัติ มีลูกศร จุด และขยายเต็มจอเมื่อคลิก", make: () => sliderNode({ mode: "slide", direction: "right" }, {}, "สไลด์ภาพ") },
+  { key: "slider", category: "รูปภาพ", label: "สไลด์ภาพ", desc: "ภาพเลื่อนอัตโนมัติ มีลูกศร จุด และขยายเต็มจอเมื่อคลิก", make: () => sliderNode({ mode: "slide", direction: "right" }, { height: "560px", radius: 0 }, "สไลด์ภาพ") },
   { key: "slider-fade", category: "รูปภาพ", label: "สไลด์ภาพ (จางเปลี่ยน)", desc: "ภาพค่อย ๆ จางเปลี่ยนเป็นภาพถัดไป เหมาะกับแบนเนอร์", make: () => sliderNode({ mode: "fade", hover: "none", click: "link" }, { height: "480px", radius: 0 }, "แบนเนอร์สไลด์") },
   { key: "slider-3", category: "รูปภาพ", label: "แกลเลอรีสไลด์ 3 ภาพ", desc: "เห็นทีละ 3 ภาพ (มือถือ 1 ภาพ) เลื่อนทีละภาพ", make: () => sliderNode({ perView: 3, perViewMobile: 1, gap: 16, direction: "left", hover: "lift", dots: false }, { height: "280px", radius: 12 }, "แกลเลอรีสไลด์") },
   { key: "slider-marquee", category: "รูปภาพ", label: "ภาพวิ่งต่อเนื่อง", desc: "แถบภาพ/โลโก้ วิ่งไม่หยุด หยุดเมื่อเอาเมาส์ชี้", make: () => sliderNode({ mode: "marquee", perView: 5, perViewMobile: 2, gap: 24, interval: 3, hover: "gray", click: "none", captions: false }, { height: "160px", radius: 0 }, "ภาพวิ่ง") },
