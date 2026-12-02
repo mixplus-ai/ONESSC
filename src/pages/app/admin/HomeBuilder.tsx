@@ -7,13 +7,24 @@ import { uploadSiteImage } from "../../../lib/content";
 import {
   ANIM_LABEL, BG_LABEL, ICON_LABEL, SECTION_TYPES, newSection, sectionLabel, uid,
   type Anim, type Bg, type Btn, type HomeSection, type IconKey, type SectionType,
+  type Width,
 } from "../../../lib/homeSections";
-import { PRESETS } from "../../../lib/site/blocks";
-import { countNodes, emptyDoc, type SiteDoc } from "../../../lib/site/model";
+import { PRESETS, wrapInSection } from "../../../lib/site/blocks";
+import { countNodes, emptyDoc, type SiteDoc, type SiteNode } from "../../../lib/site/model";
 
 const FreeEditor = lazy(() => import("./site/FreeEditor"));
 /** Starting layouts for a free-design block (real, editable blocks). */
-const FREE_TEMPLATES = PRESETS.filter((p) => ["hero", "split", "section-3", "section-2", "cta"].includes(p.key));
+const FREE_TEMPLATES = PRESETS.filter((p) => ["hero", "slider", "slider-fade", "slider-3", "slider-marquee", "split", "section-3", "section-2", "cta"].includes(p.key));
+/** A template as page content: blocks that are not sections get a section around them. */
+const templateRoot = (make: () => SiteNode): SiteNode[] => {
+  const n = make();
+  if (n.type === "section") return [n];
+  const s = wrapInSection(n);
+  // sliders sit edge to edge across the screen; the 3-image gallery keeps the normal page margins
+  if (n.type === "slider" && (n.props.perView ?? 1) === 1 || n.props.mode === "marquee") s.styles = { ...s.styles, padding: undefined, contentWidth: undefined };
+  else s.styles = { ...s.styles, padding: { t: 32, r: 24, b: 32, l: 24 } };
+  return [s];
+};
 
 const FEED_HINT: Partial<Record<SectionType, string>> = {
   about: "ข้อความดึงจากแท็บ “ข้อมูลบริษัท → เกี่ยวกับเรา”",
@@ -139,7 +150,7 @@ export function HomeBuilder({ value, onChange, onReset, page = "home" }: { value
               <span className="mt-0.5 block text-xs text-slate-600">เริ่มจากหน้าว่าง ลาก Section กล่อง ข้อความ รูป ปุ่ม มาวางเอง</span>
             </button>
             {FREE_TEMPLATES.map((t) => (
-              <button key={t.key} type="button" onClick={() => insert("free", { ...emptyDoc(), root: { ...emptyDoc().root, children: [t.make()] } }, t.label)} className="rounded-xl p-3 text-left ring-1 ring-amber-200 transition hover:bg-amber-50 hover:ring-sun-300">
+              <button key={t.key} type="button" onClick={() => insert("free", { ...emptyDoc(), root: { ...emptyDoc().root, children: templateRoot(t.make) } }, t.label)} className="rounded-xl p-3 text-left ring-1 ring-amber-200 transition hover:bg-amber-50 hover:ring-sun-300">
                 <span className="block font-medium text-navy-900">ลากวาง: {t.label}</span>
                 <span className="mt-0.5 block text-xs text-slate-500">{t.desc} แก้ได้ทุกชิ้น</span>
               </button>
@@ -401,6 +412,7 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
             <Img label="ภาพปก (ไม่บังคับ)" value={s.poster_url} on={(v) => p({ poster_url: v })} />
           </div>
           <Check label="เล่นอัตโนมัติแบบปิดเสียงและวนซ้ำ (เหมาะกับวิดีโอบรรยากาศ)" checked={s.autoplay} on={(v) => p({ autoplay: v })} />
+          <WidthPick value={s.width ?? "full"} on={(v) => p({ width: v })} />
         </div>
       );
     case "cards":
@@ -450,6 +462,7 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
           <T label="ข้อความ" value={s.text} on={(v) => p({ text: v })} area />
           <Img label="ภาพพื้นหลัง (ไม่บังคับ)" value={s.image_url} on={(v) => p({ image_url: v })} />
           <Buttons value={s.buttons} on={(v) => p({ buttons: v })} />
+          <WidthPick value={s.width ?? "contained"} on={(v) => p({ width: v })} />
         </div>
       );
     case "text":
@@ -470,6 +483,7 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
               <option value="home_top">หน้าแรก: ช่องบน</option><option value="home_middle">หน้าแรก: ช่องกลาง</option>
             </Select>
           </Field>
+          <WidthPick value={s.width ?? "contained"} on={(v) => p({ width: v })} />
           <p className="text-sm text-slate-500">{FEED_HINT.ad}</p>
         </div>
       );
@@ -484,6 +498,17 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
         </div>
       );
   }
+}
+
+function WidthPick({ value, on }: { value: Width; on: (v: Width) => void }) {
+  return (
+    <Field label="ความกว้างบนจอคอม">
+      <Select value={value} onChange={(e) => on(e.target.value as Width)}>
+        <option value="full">เต็มความกว้างจอ</option>
+        <option value="contained">อยู่ในกรอบ (ขอบมน)</option>
+      </Select>
+    </Field>
+  );
 }
 
 function Check({ label, checked, on }: { label: string; checked: boolean; on: (v: boolean) => void }) {

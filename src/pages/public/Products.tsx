@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AdSlot } from "../../components/banners";
 import { ProductCard, discountPct } from "../../components/catalog";
@@ -102,6 +102,9 @@ export default function Products() {
   const brandCount = (id: string) => base.filter((p) => p.brand_id === id && (!category || p.product_categories?.slug === category)).length;
   const usedCategories = categories.rows.filter((c) => rows.some((p) => p.category_id === c.id));
   const usedBrands = brands.rows.filter((b) => rows.some((p) => p.brand_id === b.id));
+  // brand bar: brands in the chosen category, most products first; the picker lists every brand
+  const allBrandOpts = usedBrands.map((b) => ({ ...b, n: brandCount(b.id) }));
+  const barBrands = allBrandOpts.filter((b) => b.n > 0 || b.slug === brand).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   const deals = rows.filter((p) => p.off > 0).sort((a, b) => b.off - a.off).slice(0, 10);
   const filtering = !!(brand || category || needle || promoOnly || stockOnly);
   const activeCount = [brand, category, promoOnly, stockOnly].filter(Boolean).length;
@@ -126,12 +129,22 @@ export default function Products() {
     />
   );
 
+  const [picker, setPicker] = useState<null | "hero" | "bar">(null);
+  const pickBrand = (slug: string) => {
+    const from = picker;
+    set("brand", slug);
+    setPicker(null);
+    // picked from the banner: bring the filtered products into view
+    if (from === "hero") setTimeout(() => document.getElementById("shop-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
+
   return (
     <>
-      <ShopHero q={q} onSearch={(v) => set("q", v)} productCount={rows.length} brandCount={usedBrands.length} />
+      <ShopHero q={q} onSearch={(v) => set("q", v)} productCount={rows.length} brandCount={usedBrands.length} onPickBrand={allBrandOpts.length > 1 ? () => setPicker("hero") : undefined} />
+      {picker && <BrandPicker all={allBrandOpts} active={brand} onPick={pickBrand} onClose={() => setPicker(null)} />}
       <AdSlot placement="products" className="mt-6" />
 
-      <div className="container-x pb-12">
+      <div id="shop-list" className="container-x scroll-mt-16 pb-12">
         {/* deals row */}
         {deals.length > 0 && !filtering && (
           <section className="mt-8 overflow-hidden rounded-3xl bg-gradient-to-br from-red-600 via-red-500 to-orange-500 p-4 sm:p-6">
@@ -171,15 +184,18 @@ export default function Products() {
               </div>
             )}
 
+            <BrandBar brands={barBrands} all={allBrandOpts} active={brand} onPick={(slug) => set("brand", brand === slug ? "" : slug)} onOpenPicker={() => setPicker("bar")} className="mt-3 flex lg:hidden" />
+
             {/* toolbar */}
             <div className="sticky top-16 z-20 -mx-4 mt-3 flex items-center gap-2 border-b border-slate-200 bg-slate-50/95 px-4 py-2.5 backdrop-blur lg:static lg:mx-0 lg:mt-0 lg:border-0 lg:bg-transparent lg:px-0 lg:pt-0 lg:backdrop-blur-none">
               <button type="button" onClick={() => setSheet(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-navy-800 ring-1 ring-slate-200 lg:hidden">
                 <FilterIcon /> ตัวกรอง{activeCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-sun-500 px-1 text-[11px] text-navy-950">{activeCount}</span>}
               </button>
-              <p className="hidden text-sm text-slate-500 sm:block">
+              <p className="hidden shrink-0 text-sm text-slate-500 sm:block">
                 {products.loading ? "กำลังโหลด…" : <>พบ <b className="text-navy-900">{visible.length.toLocaleString("th-TH")}</b> รายการ</>}
               </p>
-              <label className="ml-auto inline-flex items-center gap-2 text-sm text-slate-500">
+              <BrandBar brands={barBrands} all={allBrandOpts} active={brand} onPick={(slug) => set("brand", brand === slug ? "" : slug)} onOpenPicker={() => setPicker("bar")} className="hidden lg:flex" />
+              <label className="ml-auto shrink-0 inline-flex items-center gap-2 text-sm text-slate-500">
                 <span className="hidden sm:inline">เรียงตาม</span>
                 <select value={sort} onChange={(e) => set("sort", e.target.value)} className="rounded-lg border-0 bg-white py-2 pr-8 pl-3 text-sm font-medium text-navy-800 ring-1 ring-slate-200 focus:ring-2 focus:ring-navy-500">
                   {SORTS.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}
@@ -251,7 +267,7 @@ export default function Products() {
   );
 }
 
-function ShopHero({ q, onSearch, productCount, brandCount }: { q: string; onSearch: (v: string) => void; productCount: number; brandCount: number }) {
+function ShopHero({ q, onSearch, productCount, brandCount, onPickBrand }: { q: string; onSearch: (v: string) => void; productCount: number; brandCount: number; onPickBrand?: () => void }) {
   const page = useSiteSettings().pages.products;
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
@@ -262,22 +278,27 @@ function ShopHero({ q, onSearch, productCount, brandCount }: { q: string; onSear
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
   return (
-    <section className="relative overflow-hidden bg-navy-900 text-white">
+    // same size and type scale as the home page banner, so pages feel like one site
+    <section className="relative isolate flex min-h-[62vh] items-center overflow-hidden bg-navy-950 text-white md:min-h-[640px]">
       {page.image_url ? (
-        <img src={page.image_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-35" />
+        <img src={page.image_url} alt="" className="kenburns absolute inset-0 h-full w-full object-cover" />
       ) : (
         <div className="absolute inset-0" aria-hidden>
           <div className="absolute -top-24 -right-16 h-72 w-72 rounded-full bg-sun-500/25 blur-3xl" />
           <div className="absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-sky-400/20 blur-3xl" />
         </div>
       )}
-      <div className="absolute inset-0 bg-gradient-to-r from-navy-950/85 via-navy-900/60 to-navy-900/20" aria-hidden />
-      <div className="container-x relative py-10 sm:py-14">
-        <p className="text-sm font-semibold text-sun-300">{page.eyebrow || "ร้านค้าออนไลน์"}</p>
-        <h1 className="mt-1 text-3xl font-bold sm:text-4xl">{page.title || "สินค้า"}</h1>
-        {page.subtitle && <p className="mt-2 max-w-2xl text-sm whitespace-pre-line text-navy-100 sm:text-base">{page.subtitle}</p>}
+      <div className="absolute inset-0 bg-gradient-to-r from-navy-950/90 via-navy-950/65 to-navy-950/10" aria-hidden />
+      <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-navy-950/70 to-transparent" aria-hidden />
+      <div className="container-x relative py-20">
+        <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-sun-300 ring-1 ring-white/20 backdrop-blur">
+          <TagIcon className="h-4 w-4" /> {page.eyebrow || "ร้านค้าออนไลน์"}
+        </p>
+        <h1 className="mt-5 text-4xl leading-tight font-bold sm:text-6xl sm:leading-tight">{page.title || "สินค้า"}</h1>
+        {page.subtitle && <p className="mt-5 max-w-xl text-lg whitespace-pre-line text-navy-100 sm:text-xl">{page.subtitle}</p>}
+        <div className="mt-9 flex max-w-3xl flex-col gap-3 sm:flex-row">
         <form
-          className="relative mt-6 max-w-2xl"
+          className="relative flex-1"
           onSubmit={(e) => {
             e.preventDefault();
             onSearch(text);
@@ -289,11 +310,17 @@ function ShopHero({ q, onSearch, productCount, brandCount }: { q: string; onSear
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="ค้นหาชื่อสินค้า รุ่น หรือรหัสสินค้า"
-            className="w-full rounded-2xl border-0 bg-white py-3.5 pr-28 pl-12 text-navy-900 shadow-lg ring-0 placeholder:text-slate-400 focus:ring-2 focus:ring-sun-400"
+            className="w-full rounded-2xl border-0 bg-white py-4 pr-28 pl-12 text-base text-navy-900 shadow-lg ring-0 placeholder:text-slate-400 focus:ring-2 focus:ring-sun-400"
           />
           <button type="submit" className="absolute top-1.5 right-1.5 bottom-1.5 rounded-xl bg-sun-500 px-5 text-sm font-semibold text-navy-950 hover:bg-sun-400">ค้นหา</button>
         </form>
-        <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-xs text-navy-100 sm:text-sm">
+        {onPickBrand && (
+          <button type="button" onClick={onPickBrand} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-white/10 px-6 py-4 text-base font-semibold text-white ring-1 ring-white/30 backdrop-blur transition hover:bg-white/20">
+            <GridIcon /> เลือกแบรนด์
+          </button>
+        )}
+        </div>
+        <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-navy-100">
           {productCount > 0 && <span className="inline-flex items-center gap-1.5"><BoxIcon className="h-4 w-4 text-sun-300" /> {productCount.toLocaleString("th-TH")} สินค้า · {brandCount} แบรนด์</span>}
           <span className="inline-flex items-center gap-1.5"><ShieldIcon className="h-4 w-4 text-sun-300" /> ของแท้จากตัวแทนจำหน่าย</span>
           <span className="inline-flex items-center gap-1.5"><FileIcon className="h-4 w-4 text-sun-300" /> ขอใบเสนอราคาออนไลน์</span>
@@ -304,6 +331,93 @@ function ShopHero({ q, onSearch, productCount, brandCount }: { q: string; onSear
         </Link>
       </div>
     </section>
+  );
+}
+
+type BrandOpt = Brand & { n: number };
+
+/** Row of brand logos (most products first): one click shows only that brand, click again to show all.
+ *  Arrows scroll the row; "แบรนด์ทั้งหมด" opens every brand as a searchable grid. */
+function BrandBar({ brands, all, active, onPick, onOpenPicker, className }: { brands: BrandOpt[]; all: BrandOpt[]; active: string; onPick: (slug: string) => void; onOpenPicker: () => void; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ l: false, r: false });
+  const measure = () => { const el = ref.current; if (el) setEdge({ l: el.scrollLeft > 4, r: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 }); };
+  useEffect(() => {
+    measure();
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [brands.length]);
+  if (all.length < 2) return null;
+  const scroll = (d: number) => ref.current?.scrollBy({ left: d * ref.current.clientWidth * 0.8, behavior: "smooth" });
+  const arrow = "absolute top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-white text-xl text-navy-800 shadow-md ring-1 ring-slate-200 hover:bg-navy-50 lg:grid";
+  return (
+    <div className={cx("relative min-w-0 flex-1 items-center gap-2", className)}>
+      <div className="relative min-w-0 flex-1">
+        {edge.l && <button type="button" aria-label="เลื่อนซ้าย" onClick={() => scroll(-1)} className={cx(arrow, "-left-2")}>‹</button>}
+        <div ref={ref} onScroll={measure} className="flex gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="toolbar" aria-label="เลือกแบรนด์"
+          style={{ maskImage: `linear-gradient(to right, ${edge.l ? "transparent, #000 40px" : "#000"}, ${edge.r ? "#000 calc(100% - 40px), transparent" : "#000"})` }}>
+          <button type="button" onClick={() => active && onPick(active)} aria-pressed={!active}
+            className={cx("h-11 shrink-0 rounded-xl px-4 text-sm font-semibold ring-1 transition", !active ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-slate-600 ring-slate-200 hover:ring-sun-400")}>ทุกแบรนด์</button>
+          {brands.map((b) => <BrandTile key={b.id} b={b} on={active === b.slug} onClick={() => onPick(b.slug)} />)}
+        </div>
+        {edge.r && <button type="button" aria-label="เลื่อนขวา" onClick={() => scroll(1)} className={cx(arrow, "-right-2")}>›</button>}
+      </div>
+      <button type="button" onClick={onOpenPicker} className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-navy-800 px-4 text-sm font-semibold text-white shadow-sm hover:bg-navy-700">
+        <GridIcon /> เลือกแบรนด์ <span className="text-navy-200">({all.length})</span>
+      </button>
+    </div>
+  );
+}
+
+function BrandTile({ b, on, onClick, big }: { b: BrandOpt; on: boolean; onClick: () => void; big?: boolean }) {
+  return (
+    <button
+      type="button" onClick={onClick} title={on ? "แสดงทุกแบรนด์" : `ดูสินค้า ${b.name} (${b.n})`} aria-pressed={on}
+      className={cx("group shrink-0 rounded-xl bg-white ring-1 transition hover:-translate-y-0.5 hover:shadow-md", big ? "flex flex-col items-center gap-1.5 p-3" : "grid h-11 w-28 place-items-center px-3", on ? "shadow-md ring-2 ring-navy-700" : "ring-slate-200 hover:ring-sun-400")}
+    >
+      <span className={cx("grid w-full place-items-center", big && "h-10")}>
+        {b.logo_url
+          ? <img src={b.logo_url} alt={b.name} className={cx("max-w-full object-contain transition", big ? "max-h-9" : "max-h-6", !on && "opacity-70 grayscale group-hover:opacity-100 group-hover:grayscale-0")} />
+          : <span className={cx("truncate font-bold tracking-wide", big ? "text-sm" : "text-xs", on ? "text-navy-900" : "text-slate-500 group-hover:text-navy-800")}>{b.name}</span>}
+      </span>
+      {big && <span className="w-full truncate text-center text-xs text-slate-500">{b.name} · {b.n}</span>}
+    </button>
+  );
+}
+
+const GridIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+);
+
+function BrandPicker({ all, active, onPick, onClose }: { all: BrandOpt[]; active: string; onPick: (slug: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const list = [...all].sort((a, b) => a.name.localeCompare(b.name, "th")).filter((b) => b.name.toLowerCase().includes(q.trim().toLowerCase()));
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-navy-950/50 p-4 pt-[10vh] backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal="true" aria-label="แบรนด์ทั้งหมด">
+      <div className="flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white p-4">
+          <p className="w-full text-base font-bold text-navy-900">เลือกแบรนด์ <span className="text-sm font-normal text-slate-500">กดโลโก้เพื่อดูสินค้าของแบรนด์นั้น</span></p>
+          <div className="relative flex-1">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={`ค้นหาแบรนด์ (${all.length} แบรนด์)`} className="w-full rounded-xl border-0 py-2.5 pr-3 pl-9 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-navy-600" />
+          </div>
+          <button type="button" onClick={onClose} aria-label="ปิด" className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"><XIcon className="h-5 w-5" /></button>
+        </div>
+        <div className="grid grid-cols-2 gap-2 overflow-y-auto p-4 sm:grid-cols-3 md:grid-cols-4">
+          {!q && <button type="button" onClick={() => onPick("")} className={cx("flex flex-col items-center justify-center gap-1 rounded-xl p-3 text-sm font-semibold ring-1 transition", !active ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-navy-800 ring-slate-200 hover:ring-sun-400")}>ทุกแบรนด์<span className={cx("text-xs font-normal", !active ? "text-navy-200" : "text-slate-500")}>{all.reduce((t, b) => t + b.n, 0)} สินค้า</span></button>}
+          {list.map((b) => <BrandTile key={b.id} b={b} big on={active === b.slug} onClick={() => onPick(active === b.slug ? "" : b.slug)} />)}
+          {!list.length && <p className="col-span-full py-8 text-center text-sm text-slate-500">ไม่พบแบรนด์ "{q}"</p>}
+        </div>
+      </div>
+    </div>
   );
 }
 

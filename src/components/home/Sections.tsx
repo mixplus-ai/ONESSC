@@ -199,10 +199,10 @@ function Modules({ s, afterHero }: { s: ModulesSection; afterHero: boolean }) {
           return (
             <Reveal key={n} anim={s.anim} delay={n * 90}>
               <SmartLink href={m.href} className="group flex h-full flex-col rounded-2xl bg-white p-4 sm:p-6 shadow-lg shadow-navy-900/5 ring-1 ring-slate-200 transition duration-300 hover:-translate-y-1 hover:shadow-xl hover:ring-sun-400">
-                <span className="grid h-12 w-12 place-items-center rounded-xl bg-sun-500/15 text-sun-600 transition group-hover:scale-110 group-hover:bg-sun-500 group-hover:text-white"><Icon className="h-6 w-6" /></span>
-                <h3 className="mt-4 font-semibold text-navy-900">{m.title}</h3>
+                <span className="grid h-12 w-12 place-items-center rounded-xl bg-sun-500/15 text-sun-600 transition group-hover:scale-110 group-hover:bg-sun-500 group-hover:text-white lg:h-14 lg:w-14"><Icon className="h-6 w-6 lg:h-7 lg:w-7" /></span>
+                <h3 className="mt-4 font-semibold text-navy-900 lg:text-lg">{m.title}</h3>
                 <p className="mt-1 flex-1 text-sm text-slate-600">{m.text}</p>
-                <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-navy-700 opacity-0 transition group-hover:opacity-100">ดูเพิ่มเติม <ArrowRightIcon className="h-4 w-4" /></span>
+                <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-slate-400 transition group-hover:gap-2 group-hover:text-navy-700">ดูเพิ่มเติม <ArrowRightIcon className="h-4 w-4" /></span>
               </SmartLink>
             </Reveal>
           );
@@ -266,22 +266,28 @@ function ImageText({ s }: { s: ImageTextSection }) {
 
 function VideoBlock({ s }: { s: VideoSection }) {
   const dark = isDark(s.bg);
+  const full = (s.width ?? "full") === "full";
+  const media = s.video_url ? (
+    s.autoplay
+      ? <Media video={s.video_url} poster={s.poster_url} background className="absolute inset-0 h-full w-full" />
+      : <Media video={s.video_url} poster={s.poster_url} className="absolute inset-0 h-full w-full" />
+  ) : (
+    <div className="grid h-full place-items-center text-navy-200">ยังไม่ได้ใส่วิดีโอ</div>
+  );
   return (
     <Shell s={s}>
-      <div className="container-x">
-        <Heading s={s} center dark={dark} />
-        <Reveal anim={s.anim} className="mx-auto max-w-5xl">
-          <div className="relative aspect-video overflow-hidden rounded-2xl bg-navy-950 shadow-2xl ring-1 ring-black/5">
-            {s.video_url ? (
-              s.autoplay
-                ? <Media video={s.video_url} poster={s.poster_url} background className="absolute inset-0 h-full w-full" />
-                : <Media video={s.video_url} poster={s.poster_url} className="absolute inset-0 h-full w-full" />
-            ) : (
-              <div className="grid h-full place-items-center text-navy-200">ยังไม่ได้ใส่วิดีโอ</div>
-            )}
-          </div>
+      {(s.title || s.eyebrow) && <div className="container-x"><Heading s={s} center dark={dark} /></div>}
+      {full ? (
+        <Reveal anim={s.anim}>
+          <div className="relative aspect-video max-h-[85vh] w-full overflow-hidden bg-navy-950">{media}</div>
         </Reveal>
-      </div>
+      ) : (
+        <div className="container-x">
+          <Reveal anim={s.anim}>
+            <div className="relative aspect-video overflow-hidden rounded-2xl bg-navy-950 shadow-2xl ring-1 ring-black/5">{media}</div>
+          </Reveal>
+        </div>
+      )}
     </Shell>
   );
 }
@@ -394,10 +400,11 @@ function Gallery({ s }: { s: GallerySection }) {
 
 function Cta({ s }: { s: CtaSection }) {
   const dark = isDark(s.bg) || !!s.image_url;
+  const full = s.width === "full";
   return (
-    <section id={`s-${s.id}`} className="container-x py-16">
+    <section id={`s-${s.id}`} className={full ? "" : "container-x py-16"}>
       <Reveal anim={s.anim}>
-        <div className={cx("relative isolate overflow-hidden rounded-3xl px-6 py-14 text-center sm:px-16", s.image_url ? "bg-navy-950 text-white" : s.bg ? BG[s.bg] : BG.brand)}>
+        <div className={cx("relative isolate overflow-hidden px-6 text-center sm:px-16", full ? "py-20 sm:py-28" : "rounded-3xl py-14", s.image_url ? "bg-navy-950 text-white" : s.bg ? BG[s.bg] : BG.brand)}>
           {s.image_url && (
             <>
               <img src={s.image_url} alt="" className="kenburns absolute inset-0 -z-20 h-full w-full object-cover" />
@@ -605,7 +612,7 @@ function Team({ s }: { s: FeedSection }) {
 }
 
 function Ad({ s }: { s: AdSection }) {
-  return <AdSlot placement={s.placement} className="mt-10" />;
+  return <AdSlot placement={s.placement} full={s.width === "full"} className="mt-10" />;
 }
 
 // ---------------------------------------------------------------------------
