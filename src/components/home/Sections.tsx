@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { SiteRenderer } from "../site/SiteRenderer";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AdSlot } from "../banners";
 import { PortfolioCard, SectionHeading, TeamCard } from "../cards";
@@ -628,6 +629,7 @@ export function HomeSections({ sections }: { sections: HomeSection[] }) {
 
 function Block({ s, afterHero }: { s: HomeSection; afterHero: boolean }) {
   switch (s.type) {
+    case "free": return <SiteRenderer doc={s.doc} />;
     case "hero": return <Hero s={s} />;
     case "modules": return <Modules s={s} afterHero={afterHero} />;
     case "stats": return <Stats s={s} />;

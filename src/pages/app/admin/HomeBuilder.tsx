@@ -1,5 +1,5 @@
 // Admin editor for the home page blocks (site_settings.home.sections).
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { FileUpload, GalleryUpload, ImageUpload } from "../../../components/ImageUpload";
 import { HomeSections } from "../../../components/home/Sections";
 import { Badge, Button, Field, Input, Modal, Select, Textarea, cx } from "../../../components/ui";
@@ -8,6 +8,12 @@ import {
   ANIM_LABEL, BG_LABEL, ICON_LABEL, SECTION_TYPES, newSection, sectionLabel, uid,
   type Anim, type Bg, type Btn, type HomeSection, type IconKey, type SectionType,
 } from "../../../lib/homeSections";
+import { PRESETS } from "../../../lib/site/blocks";
+import { countNodes, emptyDoc, type SiteDoc } from "../../../lib/site/model";
+
+const FreeEditor = lazy(() => import("./site/FreeEditor"));
+/** Starting layouts for a free-design block (real, editable blocks). */
+const FREE_TEMPLATES = PRESETS.filter((p) => ["hero", "split", "section-3", "section-2", "cta"].includes(p.key));
 
 const FEED_HINT: Partial<Record<SectionType, string>> = {
   about: "ข้อความดึงจากแท็บ “ข้อมูลบริษัท → เกี่ยวกับเรา”",
@@ -47,13 +53,17 @@ export function HomeBuilder({ value, onChange, onReset, page = "home" }: { value
     [next[i], next[j]] = [next[j], next[i]];
     onChange(next);
   };
-  const insert = (type: SectionType) => {
-    const s = newSection(type);
+  const [designing, setDesigning] = useState<string | null>(null); // free block open in the drag-and-drop editor
+  const insert = (type: SectionType, doc?: SiteDoc, title?: string) => {
+    let s = newSection(type);
+    if (s.type === "free" && doc) s = { ...s, doc, title: title ?? s.title };
     const at = adding ?? value.length;
     onChange([...value.slice(0, at), s, ...value.slice(at)]);
     setAdding(null);
     setOpen(s.id);
+    if (s.type === "free") setDesigning(s.id);
   };
+  const designingBlock = value.find((x) => x.id === designing);
   const duplicate = (i: number) => {
     const copy = { ...structuredClone(value[i]), id: uid() };
     onChange([...value.slice(0, i + 1), copy, ...value.slice(i + 1)]);
@@ -100,8 +110,8 @@ export function HomeBuilder({ value, onChange, onReset, page = "home" }: { value
               </div>
               {isOpen && (
                 <div className="space-y-4 border-t border-slate-100 px-4 py-4">
-                  <Editor s={s} set={(p) => patch(s.id, p)} />
-                  <StyleRow s={s} set={(p) => patch(s.id, p)} />
+                  <Editor s={s} set={(p) => patch(s.id, p)} onDesign={() => setDesigning(s.id)} />
+                  {s.type !== "free" && <StyleRow s={s} set={(p) => patch(s.id, p)} />}
                   <div className="flex justify-between gap-2">
                     <button type="button" className="text-sm font-medium text-navy-700 hover:underline" onClick={() => setAdding(i + 1)}>+ เพิ่มบล็อกใต้บล็อกนี้</button>
                     <button type="button" className="text-sm text-slate-500 hover:underline" onClick={() => setOpen(null)}>ย่อ</button>
@@ -121,6 +131,21 @@ export function HomeBuilder({ value, onChange, onReset, page = "home" }: { value
       </div>
 
       <Modal open={adding !== null} onClose={() => setAdding(null)} title="เพิ่มบล็อก" wide>
+        <div className="mb-5">
+          <p className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">ออกแบบอิสระ (ลากวาง)</p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <button type="button" onClick={() => insert("free")} className="rounded-xl bg-amber-50 p-3 text-left ring-1 ring-sun-300 transition hover:bg-amber-100">
+              <span className="block font-medium text-navy-900">ออกแบบเองแบบลากวาง (ว่าง)</span>
+              <span className="mt-0.5 block text-xs text-slate-600">เริ่มจากหน้าว่าง ลาก Section กล่อง ข้อความ รูป ปุ่ม มาวางเอง</span>
+            </button>
+            {FREE_TEMPLATES.map((t) => (
+              <button key={t.key} type="button" onClick={() => insert("free", { ...emptyDoc(), root: { ...emptyDoc().root, children: [t.make()] } }, t.label)} className="rounded-xl p-3 text-left ring-1 ring-amber-200 transition hover:bg-amber-50 hover:ring-sun-300">
+                <span className="block font-medium text-navy-900">ลากวาง: {t.label}</span>
+                <span className="mt-0.5 block text-xs text-slate-500">{t.desc} แก้ได้ทุกชิ้น</span>
+              </button>
+            ))}
+          </div>
+        </div>
         {(["ออกแบบเอง", "ดึงข้อมูลจากระบบ"] as const).map((g) => (
           <div key={g} className="mb-5">
             <p className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">{g}</p>
@@ -135,6 +160,17 @@ export function HomeBuilder({ value, onChange, onReset, page = "home" }: { value
           </div>
         ))}
       </Modal>
+
+      {designingBlock?.type === "free" && (
+        <Suspense fallback={null}>
+          <FreeEditor
+            title={designingBlock.title}
+            doc={designingBlock.doc}
+            onApply={(doc) => patch(designingBlock.id, { doc })}
+            onClose={() => setDesigning(null)}
+          />
+        </Suspense>
+      )}
 
       {preview && (
         <div className="fixed inset-0 z-[70] flex flex-col bg-white" role="dialog" aria-modal="true" aria-label={`ตัวอย่าง${pageName}`}>
@@ -255,9 +291,21 @@ const Img = ({ label = "รูปภาพ", value, on, hint }: { label?: string
 );
 
 // --- per-type editors ---------------------------------------------------------
-function Editor({ s, set }: { s: HomeSection; set: (p: Partial<HomeSection>) => void }) {
+function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSection>) => void; onDesign: () => void }) {
   const p = set as (p: Record<string, unknown>) => void;
   switch (s.type) {
+    case "free": {
+      const blocks = countNodes(s.doc.root) - 1;
+      return (
+        <div className="space-y-3">
+          <Field label="ชื่อบล็อก (เห็นเฉพาะในรายการนี้)"><Input value={s.title} onChange={(e) => p({ title: e.target.value })} /></Field>
+          <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200">
+            <p className="flex-1 text-sm text-slate-700">{blocks ? `มีองค์ประกอบ ${blocks} ชิ้น` : "ยังว่างอยู่"} · ลากวาง แก้ข้อความ รูป สี ระยะห่าง และตั้งค่าแยก Desktop / Tablet / มือถือ</p>
+            <Button onClick={onDesign}>เปิด Editor ลากวาง</Button>
+          </div>
+        </div>
+      );
+    }
     case "hero":
       return (
         <div className="space-y-4">
