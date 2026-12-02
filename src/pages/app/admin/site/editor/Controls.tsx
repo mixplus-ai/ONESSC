@@ -32,6 +32,7 @@ export function DeviceZoom() {
   const zoom = useEditor((s) => s.zoom);
   const { setDevice, setZoom } = useEditor.getState();
   const devices: [Device, string, typeof DesktopIcon][] = [["desktop", "Desktop", DesktopIcon], ["tablet", "Tablet", TabletIcon], ["mobile", "มือถือ", MobileIcon]];
+  const customWidth = useEditor((s) => s.customWidth);
   const zi = ZOOMS.indexOf(zoom);
   return (
     <div className="mx-auto flex items-center gap-2">
@@ -42,6 +43,17 @@ export function DeviceZoom() {
           </button>
         ))}
       </div>
+      <label className="flex items-center gap-1 text-xs text-slate-500" title="ขนาดหน้าจอกำหนดเอง (320–2560px) การแก้ค่าจะไปที่อุปกรณ์ตามความกว้างนี้">
+        <input
+          key={customWidth ?? `d-${device}`}
+          type="number" min={320} max={2560} step={10}
+          defaultValue={customWidth ?? DEVICE_WIDTH[device]}
+          onKeyDown={(e) => { if (e.key === "Enter") useEditor.getState().setCustomWidth(+(e.target as HTMLInputElement).value); }}
+          onBlur={(e) => { const v = +e.target.value; if (v && v !== (customWidth ?? DEVICE_WIDTH[device])) useEditor.getState().setCustomWidth(v); }}
+          className={cx("w-16 rounded-md border-0 px-1.5 py-1 text-right text-xs ring-1", customWidth ? "ring-amber-400" : "ring-slate-200")}
+        />
+        px
+      </label>
       <div className="flex items-center text-xs text-slate-600">
         <TbBtn label="ซูมออก" onClick={() => setZoom(zi > 0 ? ZOOMS[zi - 1] : zi === -1 ? 75 : ZOOMS[0])}>−</TbBtn>
         <button type="button" onClick={() => setZoom(0)} title="พอดีจอ" className="w-14 rounded px-1 py-1 hover:bg-slate-100">{zoom === 0 ? "พอดีจอ" : `${zoom}%`}</button>

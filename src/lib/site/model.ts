@@ -15,7 +15,7 @@ export interface Box { t?: number; r?: number; b?: number; l?: number }
 
 export interface Style {
   // size
-  width?: string; height?: string; minHeight?: string; maxWidth?: string;
+  width?: string; height?: string; minWidth?: string; minHeight?: string; maxWidth?: string; maxHeight?: string;
   contentWidth?: string; // sections: max width of the content inside a full-width strip
   // layout
   display?: "flex" | "grid" | "block";
@@ -28,19 +28,45 @@ export interface Style {
   gridColumns?: number;
   flex?: "none" | "1";
   padding?: Box; margin?: Box;
+  order?: number; // position among siblings on this device
+  overflow?: "visible" | "hidden" | "auto";
+  // position
+  position?: "static" | "relative" | "absolute" | "fixed" | "sticky";
+  top?: string; right?: string; bottom?: string; left?: string;
+  zIndex?: number;
   // design
-  background?: string; backgroundImage?: string; overlay?: number;
+  background?: string; backgroundImage?: string; overlay?: number; overlayColor?: string;
+  gradient?: { type: "linear" | "radial"; angle: number; from: string; to: string };
+  bgSize?: "cover" | "contain" | "auto"; bgPosition?: string; bgRepeat?: boolean;
   color?: string;
-  fontSize?: number; fontWeight?: number; lineHeight?: number; letterSpacing?: number;
+  fontFamily?: string;
+  fontSize?: number; fontWeight?: number; lineHeight?: number; letterSpacing?: number; wordSpacing?: number;
+  fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline" | "line-through";
+  textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
+  textShadow?: "none" | "sm" | "md" | "lg";
   textAlign?: "left" | "center" | "right" | "justify";
-  radius?: number; borderWidth?: number; borderColor?: string;
+  radius?: number; radiusCorners?: Box; // t = top-left, r = top-right, b = bottom-right, l = bottom-left
+  borderWidth?: number; borderColor?: string; borderStyle?: "solid" | "dashed" | "dotted";
   shadow?: "none" | "sm" | "md" | "lg";
   opacity?: number;
+  blur?: number; backdropBlur?: number;
+  rotate?: number; scale?: number; translateX?: number; translateY?: number;
   objectFit?: "cover" | "contain";
   hide?: boolean;
 }
 
 export type NodeType = "page" | "section" | "box" | "text" | "image" | "button";
+
+export type AnimType = "fade-in" | "slide-up" | "slide-down" | "slide-left" | "slide-right" | "zoom-in" | "zoom-out" | "rotate" | "bounce";
+export interface Anim {
+  type: AnimType;
+  duration: number; // ms
+  delay: number; // ms
+  easing: "ease" | "ease-in" | "ease-out" | "ease-in-out" | "linear";
+  trigger: "view" | "load"; // when it scrolls into view, or as soon as the page opens
+  repeat?: boolean; // play again every time it scrolls into view
+}
 
 export interface SiteNode {
   id: string;
@@ -50,6 +76,7 @@ export interface SiteNode {
   styles: Style;
   responsive?: { tablet?: Style; mobile?: Style };
   children?: SiteNode[];
+  anim?: Anim;
   locked?: boolean;
   hidden?: boolean;
 }

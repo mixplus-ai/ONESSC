@@ -39,7 +39,7 @@ export const RENDER: Record<NodeType, (n: SiteNode, ctx: RenderCtx) => ReactNode
       return editing ? (
         <div className={cls(n, "image")} {...attrs} style={{ display: "grid", placeItems: "center", background: "#e2e8f0", color: "#64748b", minHeight: 160, fontSize: 14 }}>เลือกรูปที่แผงด้านขวา</div>
       ) : null;
-    const img = <img src={src} alt={str(n.props.alt)} loading="lazy" className={cls(n, "image")} {...(editing ? attrs : {})} />;
+    const img = <img src={src} alt={str(n.props.alt)} loading="lazy" className={cls(n, "image")} {...attrs} />;
     const href = safeHref(n.props.href);
     if (href && !editing) return <a href={href} target={n.props.newTab ? "_blank" : undefined} rel={n.props.newTab ? "noreferrer" : undefined} style={{ display: "contents" }}>{img}</a>;
     return img;
