@@ -199,10 +199,10 @@ function Modules({ s, afterHero }: { s: ModulesSection; afterHero: boolean }) {
           return (
             <Reveal key={n} anim={s.anim} delay={n * 90}>
               <SmartLink href={m.href} className="group flex h-full flex-col rounded-2xl bg-white p-4 sm:p-6 shadow-lg shadow-navy-900/5 ring-1 ring-slate-200 transition duration-300 hover:-translate-y-1 hover:shadow-xl hover:ring-sun-400">
-                <span className="grid h-12 w-12 place-items-center rounded-xl bg-sun-500/15 text-sun-600 transition group-hover:scale-110 group-hover:bg-sun-500 group-hover:text-white"><Icon className="h-6 w-6" /></span>
-                <h3 className="mt-4 font-semibold text-navy-900">{m.title}</h3>
+                <span className="grid h-12 w-12 place-items-center rounded-xl bg-sun-500/15 text-sun-600 transition group-hover:scale-110 group-hover:bg-sun-500 group-hover:text-white lg:h-14 lg:w-14"><Icon className="h-6 w-6 lg:h-7 lg:w-7" /></span>
+                <h3 className="mt-4 font-semibold text-navy-900 lg:text-lg">{m.title}</h3>
                 <p className="mt-1 flex-1 text-sm text-slate-600">{m.text}</p>
-                <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-navy-700 opacity-0 transition group-hover:opacity-100">ดูเพิ่มเติม <ArrowRightIcon className="h-4 w-4" /></span>
+                <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-slate-400 transition group-hover:gap-2 group-hover:text-navy-700">ดูเพิ่มเติม <ArrowRightIcon className="h-4 w-4" /></span>
               </SmartLink>
             </Reveal>
           );

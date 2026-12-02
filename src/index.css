@@ -17,6 +17,9 @@
 }
 
 html { scroll-behavior: smooth; }
+/* public site on wide screens: everything (text, icons, spacing) grows in proportion with the screen,
+   16px at 1280px wide → about 18.7px at 1920px → 21px at 2560px and up. Phones and laptops stay at 16px. */
+html:has(.public-site) { font-size: clamp(16px, calc(10.67px + 0.4167vw), 21px); }
 body { @apply bg-slate-50 text-slate-800 antialiased; }
 
 .container-x { @apply mx-auto w-full px-4 sm:px-6 lg:px-10 2xl:px-16; }
