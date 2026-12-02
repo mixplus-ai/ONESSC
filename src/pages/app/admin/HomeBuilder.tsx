@@ -8,12 +8,22 @@ import {
   ANIM_LABEL, BG_LABEL, ICON_LABEL, SECTION_TYPES, newSection, sectionLabel, uid,
   type Anim, type Bg, type Btn, type HomeSection, type IconKey, type SectionType,
 } from "../../../lib/homeSections";
-import { PRESETS } from "../../../lib/site/blocks";
-import { countNodes, emptyDoc, type SiteDoc } from "../../../lib/site/model";
+import { PRESETS, wrapInSection } from "../../../lib/site/blocks";
+import { countNodes, emptyDoc, type SiteDoc, type SiteNode } from "../../../lib/site/model";
 
 const FreeEditor = lazy(() => import("./site/FreeEditor"));
 /** Starting layouts for a free-design block (real, editable blocks). */
-const FREE_TEMPLATES = PRESETS.filter((p) => ["hero", "split", "section-3", "section-2", "cta"].includes(p.key));
+const FREE_TEMPLATES = PRESETS.filter((p) => ["hero", "slider", "slider-fade", "slider-3", "slider-marquee", "split", "section-3", "section-2", "cta"].includes(p.key));
+/** A template as page content: blocks that are not sections get a section around them. */
+const templateRoot = (make: () => SiteNode): SiteNode[] => {
+  const n = make();
+  if (n.type === "section") return [n];
+  const s = wrapInSection(n);
+  // a full-width banner slider sits edge to edge; other sliders keep the normal page margins
+  if (n.props.mode === "fade") s.styles = { ...s.styles, padding: undefined, contentWidth: undefined };
+  else s.styles = { ...s.styles, padding: { t: 32, r: 24, b: 32, l: 24 } };
+  return [s];
+};
 
 const FEED_HINT: Partial<Record<SectionType, string>> = {
   about: "ข้อความดึงจากแท็บ “ข้อมูลบริษัท → เกี่ยวกับเรา”",
@@ -139,7 +149,7 @@ export function HomeBuilder({ value, onChange, onReset, page = "home" }: { value
               <span className="mt-0.5 block text-xs text-slate-600">เริ่มจากหน้าว่าง ลาก Section กล่อง ข้อความ รูป ปุ่ม มาวางเอง</span>
             </button>
             {FREE_TEMPLATES.map((t) => (
-              <button key={t.key} type="button" onClick={() => insert("free", { ...emptyDoc(), root: { ...emptyDoc().root, children: [t.make()] } }, t.label)} className="rounded-xl p-3 text-left ring-1 ring-amber-200 transition hover:bg-amber-50 hover:ring-sun-300">
+              <button key={t.key} type="button" onClick={() => insert("free", { ...emptyDoc(), root: { ...emptyDoc().root, children: templateRoot(t.make) } }, t.label)} className="rounded-xl p-3 text-left ring-1 ring-amber-200 transition hover:bg-amber-50 hover:ring-sun-300">
                 <span className="block font-medium text-navy-900">ลากวาง: {t.label}</span>
                 <span className="mt-0.5 block text-xs text-slate-500">{t.desc} แก้ได้ทุกชิ้น</span>
               </button>

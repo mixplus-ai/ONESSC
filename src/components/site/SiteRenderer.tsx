@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, type HTMLAttributes } from "react";
 import { RENDER } from "../../lib/site/blocks";
 import { BASE_CSS, buildCss, fontsHref } from "../../lib/site/css";
+import { SLIDER_CSS } from "./Slider";
 import type { SiteDoc, SiteNode } from "../../lib/site/model";
 
 type Attrs = HTMLAttributes<HTMLElement> & Record<string, unknown>;
@@ -47,7 +48,7 @@ export function SiteRenderer({ doc, attrsFor, editing = false, editingId, extraC
   return (
     <div ref={ref} className={editing ? "sn-page sn-editing" : "sn-page"}>
       {href && <link rel="stylesheet" href={href} />}
-      <style>{BASE_CSS + css + extraCss}</style>
+      <style>{BASE_CSS + SLIDER_CSS + css + extraCss}</style>
       <RenderNode n={doc.root} attrsFor={attrsFor} editing={editing} editingId={editingId} />
     </div>
   );

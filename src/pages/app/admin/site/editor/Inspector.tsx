@@ -7,6 +7,7 @@ import { TEXT_TAGS, TYPE_LABEL } from "../../../../../lib/site/blocks";
 import { ANIM_LABEL, FONTS } from "../../../../../lib/site/css";
 import { DEVICES, effectiveStyle, findNode, findParent, type Anim, type AnimType, type Box, type Device, type SiteNode, type Style } from "../../../../../lib/site/model";
 import { useEditor } from "../../../../../lib/site/store";
+import { sliderProps, type Slide, type SliderProps } from "../../../../../components/site/Slider";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const DEVICE_NAME: Record<Device, string> = { desktop: "Desktop", tablet: "Tablet", mobile: "มือถือ" };
@@ -106,6 +107,7 @@ function ContentTab({ n }: { n: SiteNode }) {
         <LinkFields n={n} />
       </>
     );
+  if (n.type === "slider") return <SliderContent n={n} />;
   if (n.type === "button")
     return (
       <>
@@ -117,6 +119,85 @@ function ContentTab({ n }: { n: SiteNode }) {
     <>
       <p className="text-slate-500">{n.type === "section" ? "Section คือแถบเต็มความกว้างของหน้า ใส่กล่อง ข้อความ รูป หรือปุ่มไว้ข้างใน" : "กล่องใช้จัดกลุ่มบล็อก ใส่กล่องซ้อนกันได้หลายชั้น"}</p>
       <p className="text-slate-500">มีบล็อกข้างใน {n.children?.length ?? 0} รายการ ปรับการเรียงที่แท็บ จัดวาง และสี/รูปพื้นหลังที่แท็บ พื้นหลัง</p>
+    </>
+  );
+}
+
+function SliderContent({ n }: { n: SiteNode }) {
+  const p = sliderProps(n);
+  const [open, setOpen] = useState<string | null>(p.slides[0]?.id ?? null);
+  const set = (patch: Partial<SliderProps>) => setP(n.id, patch);
+  const setSlides = (slides: Slide[]) => set({ slides });
+  const patchSlide = (id: string, patch: Partial<Slide>) => setSlides(p.slides.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  const move = (k: number, d: number) => { const a = [...p.slides]; const [x] = a.splice(k, 1); a.splice(k + d, 0, x); setSlides(a); };
+  const add = () => { const id = Math.random().toString(36).slice(2, 10); setSlides([...p.slides, { id, src: "", alt: "", caption: "" }]); setOpen(id); };
+  const iconBtn = "grid h-6 w-6 place-items-center rounded text-slate-500 hover:bg-slate-100 disabled:opacity-30";
+  return (
+    <>
+      <Group title={`ภาพในสไลด์ (${p.slides.length})`}>
+        <div className="space-y-1.5">
+          {p.slides.map((s, k) => (
+            <div key={s.id} className="rounded-lg ring-1 ring-slate-200">
+              <div className="flex items-center gap-2 p-1.5">
+                <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                  <span className="grid h-9 w-12 shrink-0 place-items-center overflow-hidden rounded bg-slate-100 text-[10px] text-slate-400">{s.src ? <img src={s.src} alt="" className="h-full w-full object-cover" /> : "ไม่มีรูป"}</span>
+                  <span className="truncate text-xs font-medium text-slate-700">{s.caption || s.alt || `ภาพที่ ${k + 1}`}</span>
+                </button>
+                <button type="button" title="เลื่อนขึ้น" className={iconBtn} disabled={k === 0} onClick={() => move(k, -1)}>↑</button>
+                <button type="button" title="เลื่อนลง" className={iconBtn} disabled={k === p.slides.length - 1} onClick={() => move(k, 1)}>↓</button>
+                <button type="button" title="ลบภาพนี้" className={cx(iconBtn, "hover:text-red-600")} onClick={() => setSlides(p.slides.filter((x) => x.id !== s.id))}>×</button>
+              </div>
+              {open === s.id && (
+                <div className="space-y-2.5 border-t border-slate-100 p-2.5">
+                  <ImageUpload value={s.src} onChange={(url) => patchSlide(s.id, { src: url })} folder="pages" />
+                  <Row label="หรือวางลิงก์รูป"><Txt value={s.src} onChange={(v) => patchSlide(s.id, { src: v })} placeholder="https://…" /></Row>
+                  <Row label="คำบรรยายบนภาพ"><Txt value={s.caption ?? ""} onChange={(v) => patchSlide(s.id, { caption: v })} /></Row>
+                  <Row label="คำอธิบายรูป (Alt)"><Txt value={s.alt ?? ""} onChange={(v) => patchSlide(s.id, { alt: v })} /></Row>
+                  {p.click === "link" && <Row label="ลิงก์เมื่อคลิกภาพนี้"><Txt value={s.href ?? ""} onChange={(v) => patchSlide(s.id, { href: v })} placeholder="/products" /></Row>}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <button type="button" onClick={add} className="w-full rounded-lg border border-dashed border-slate-300 py-1.5 text-xs font-medium text-navy-700 hover:bg-slate-50">+ เพิ่มภาพ</button>
+        <p className="text-xs text-slate-400">ภาพที่ยังไม่ใส่รูปจะไม่แสดงบนเว็บจริง</p>
+      </Group>
+      <Group title="รูปแบบการเลื่อน">
+        <Seg value={p.mode} sticky onChange={(v) => set({ mode: v as SliderProps["mode"] })} options={[["slide", "เลื่อน"], ["fade", "จางเปลี่ยน"], ["marquee", "วิ่งต่อเนื่อง"]]} />
+        {p.mode !== "fade" && (
+          <Row label="ทิศทางที่ภาพเลื่อน"><Seg value={p.direction} sticky onChange={(v) => set({ direction: v as SliderProps["direction"] })} options={[["left", "← ไปทางซ้าย"], ["right", "ไปทางขวา →"]]} /></Row>
+        )}
+        {p.mode !== "fade" && (
+          <div className="grid grid-cols-3 gap-2">
+            <Row label="ภาพต่อจอ"><Num value={p.perView} min={1} max={6} onChange={(v) => set({ perView: v ?? 1 })} /></Row>
+            <Row label="บนมือถือ"><Num value={p.perViewMobile} min={1} max={3} onChange={(v) => set({ perViewMobile: v ?? 1 })} /></Row>
+            <Row label="ระยะห่าง px"><Num value={p.gap} min={0} max={80} onChange={(v) => set({ gap: v ?? 0 })} /></Row>
+          </div>
+        )}
+        <p className="text-xs text-slate-400">ความสูงของสไลด์ปรับได้ที่แท็บ จัดวาง (แยกค่ามือถือได้)</p>
+      </Group>
+      <Group title="การเล่น">
+        {p.mode !== "marquee" && <Check label="เลื่อนอัตโนมัติ" checked={p.autoplay} onChange={(v) => set({ autoplay: v })} />}
+        <div className="grid grid-cols-2 gap-2">
+          <Row label={p.mode === "marquee" ? "ความเร็ว (วินาทีต่อภาพ)" : "เปลี่ยนภาพทุก (วินาที)"}><Num value={p.interval} min={1} max={60} step={0.5} onChange={(v) => set({ interval: v ?? 4 })} /></Row>
+          {p.mode !== "marquee" && <Row label="ความเร็วเปลี่ยน (ms)"><Num value={p.speed} min={100} max={3000} step={100} onChange={(v) => set({ speed: v ?? 600 })} /></Row>}
+        </div>
+        <Check label="หยุดเลื่อนเมื่อเอาเมาส์ชี้" checked={p.pauseOnHover} onChange={(v) => set({ pauseOnHover: v })} />
+        {p.mode !== "marquee" && <Check label="แสดงลูกศรซ้าย-ขวา" checked={p.arrows} onChange={(v) => set({ arrows: v })} />}
+        {p.mode !== "marquee" && <Check label="แสดงจุดบอกตำแหน่ง" checked={p.dots} onChange={(v) => set({ dots: v })} />}
+        <Check label="แสดงคำบรรยายบนภาพ" checked={p.captions} onChange={(v) => set({ captions: v })} />
+      </Group>
+      <Group title="เอฟเฟกต์">
+        <Row label="เมื่อเอาเมาส์ชี้ที่ภาพ">
+          <Sel value={p.hover} onChange={(v) => set({ hover: v as SliderProps["hover"] })} options={[["none", "ไม่มี"], ["zoom", "ซูมภาพเข้า"], ["lift", "ภาพลอยขึ้นมีเงา"], ["darken", "ภาพมืดลง"], ["gray", "ขาวดำ → สีจริง"], ["caption", "คำบรรยายเลื่อนขึ้นมา"]]} />
+        </Row>
+        <Row label="เมื่อคลิกภาพ">
+          <Sel value={p.click} onChange={(v) => set({ click: v as SliderProps["click"] })} options={[["none", "ไม่ทำอะไร"], ["lightbox", "ขยายดูเต็มจอ"], ["next", "ไปภาพถัดไป"], ["link", "เปิดลิงก์ของภาพ"]]} />
+        </Row>
+        {p.click === "link" && <Check label="เปิดลิงก์ในแท็บใหม่" checked={!!p.newTab} onChange={(v) => set({ newTab: v || undefined })} />}
+        <Check label="ภาพยุบลงเล็กน้อยตอนกด" checked={p.press} onChange={(v) => set({ press: v })} />
+        <p className="text-xs text-slate-400">เอฟเฟกต์และการเลื่อนอัตโนมัติจะเห็นในโหมดดูตัวอย่าง (ปุ่มรูปตา)</p>
+      </Group>
     </>
   );
 }
@@ -201,6 +282,7 @@ function LayoutTab({ n, st, parent }: { n: SiteNode; st: Style; parent: SiteNode
 }
 
 function TypeTab({ n, st }: { n: SiteNode; st: Style }) {
+  if (n.type === "slider") return <p className="text-slate-500">ตั้งค่าคำบรรยายและเอฟเฟกต์ของสไลด์ได้ที่แท็บ เนื้อหา</p>;
   if (n.type === "image") return <p className="text-slate-500">รูปภาพไม่มีตัวอักษร ตั้งค่าตัวอักษรได้ที่ข้อความ ปุ่ม หรือกล่อง (ข้อความข้างในจะใช้ค่าตามกล่อง)</p>;
   return (
     <>
@@ -239,7 +321,7 @@ function TypeTab({ n, st }: { n: SiteNode; st: Style }) {
 }
 
 function BgTab({ n, st }: { n: SiteNode; st: Style }) {
-  if (n.type === "image") return <p className="text-slate-500">พื้นหลังใช้กับ Section กล่อง ข้อความ และปุ่ม สำหรับรูปภาพให้ปรับที่แท็บ ขอบ/เอฟเฟกต์</p>;
+  if (n.type === "image" || n.type === "slider") return <p className="text-slate-500">พื้นหลังใช้กับ Section กล่อง ข้อความ และปุ่ม สำหรับรูปภาพให้ปรับที่แท็บ ขอบ/เอฟเฟกต์</p>;
   const g = st.gradient;
   const kind = g ? g.type : "solid";
   const canImage = n.type === "section" || n.type === "box";
