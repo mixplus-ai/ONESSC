@@ -57,6 +57,9 @@ const NewClaim = lazy(() => import("./pages/app/claims/NewClaim"));
 const ClaimsAdmin = lazy(() => import("./pages/app/admin/claims/ClaimsAdmin"));
 const DeliveriesAdmin = lazy(() => import("./pages/app/admin/deliveries/DeliveriesAdmin"));
 const Reports = lazy(() => import("./pages/app/admin/Reports"));
+const SitePages = lazy(() => import("./pages/app/admin/site/SitePages"));
+const SiteEditor = lazy(() => import("./pages/app/admin/site/SiteEditor"));
+const SitePreview = lazy(() => import("./pages/app/admin/site/SitePreview"));
 
 export default function App() {
   return (
@@ -88,6 +91,8 @@ export default function App() {
           <Route path="register" element={<Register />} />
           <Route path="forgot-password" element={<ForgotPassword />} />
           <Route path="reset-password" element={<ResetPassword />} />
+          <Route path="app/site-editor/:id" element={<SiteEditor />} />
+          <Route path="app/site-preview/:id" element={<SitePreview />} />
           <Route path="app" element={<AppLayout />}>
             <Route index element={<Dashboard />} />
             <Route path="profile" element={<Profile />} />
@@ -122,6 +127,7 @@ export default function App() {
             <Route path="admin/portfolio" element={<PortfolioAdmin />} />
             <Route path="admin/team" element={<TeamAdmin />} />
             <Route path="admin/logs" element={<Logs />} />
+            <Route path="admin/site-pages" element={<SitePages />} />
           </Route>
         </Routes>
         </Suspense>
