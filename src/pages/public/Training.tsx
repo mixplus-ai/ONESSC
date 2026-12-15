@@ -150,21 +150,20 @@ export default function Training() {
   const courses = useRows<Course>(() => supabase.from("courses").select("*").eq("is_active", true).order("sort").order("title"));
   const [course, setCourse] = useState<string>("");
   const [q, setQ] = useState("");
-  const [month, setMonth] = useState(""); // "" = ทุกเดือน
+  const thisMonth = ym(todayBkk());
+  const [month, setMonth] = useState(thisMonth); // default = current month (keeps the page short); "" = ทุกเดือน
   const [day, setDay] = useState("");
-  const [calMonth, setCalMonth] = useState(ym(todayBkk()));
+  const [calMonth, setCalMonth] = useState(thisMonth);
+  const [allCourses, setAllCourses] = useState(false);
   const months = useMemo(() => [...new Set(rows.map((s) => ym(s.starts_on)))], [rows]);
-  useEffect(() => {
-    // open the calendar on the first month that has a session
-    if (!month && months.length && !months.includes(calMonth)) setCalMonth(months[0]);
-  }, [months]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byCourse = useMemo(() => (course ? rows.filter((s) => s.course_id === course) : rows), [rows, course]);
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
     return byCourse.filter((s) => {
       if (day && !(s.starts_on <= day && (s.ends_on ?? s.starts_on) >= day)) return false;
-      if (!day && month && ym(s.starts_on) !== month) return false;
+      // a typed search looks through every month
+      if (!day && !term && month && ym(s.starts_on) !== month) return false;
       if (!term) return true;
       return [s.courses.title, s.courses.code, s.courses.subtitle, s.title, s.location].some((x) => x?.toLowerCase().includes(term));
     });
@@ -180,6 +179,10 @@ export default function Training() {
     if (d) setMonth(ym(d));
   }
   const filtered = Boolean(q || month || day || course);
+  const nextMonth = useMemo(() => months.find((m) => m > (month || thisMonth) && byCourse.some((s) => ym(s.starts_on) === m)), [months, month, thisMonth, byCourse]);
+  // courses with a round in the month being shown ("ดูทั้งหมด" lists every course)
+  const monthCourseIds = useMemo(() => new Set(shown.map((s) => s.course_id)), [shown]);
+  const courseCards = allCourses || !month ? courses.rows : courses.rows.filter((c) => monthCourseIds.has(c.id));
   const banner = useSiteSettings().pages.training;
 
   return (
@@ -243,8 +246,9 @@ export default function Training() {
               <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-500">
                 พบ {shown.length} รอบ
                 {day && <span>· วันที่ {new Date(`${day}T00:00:00`).toLocaleDateString("th-TH", { day: "numeric", month: "long", year: "numeric" })}</span>}
-                {!day && month && <span>· {monthLabel(month)}</span>}
-                <button className="text-navy-700 underline" onClick={() => { setQ(""); setMonth(""); setDay(""); setCourse(""); }}>ล้างตัวกรอง</button>
+                {!day && month && !q.trim() && <span>· {monthLabel(month)}</span>}
+                {q.trim() && <span>· ค้นหาทุกเดือน</span>}
+                <button className="text-navy-700 underline" onClick={() => { setQ(""); pickMonth(thisMonth); setCourse(""); }}>ล้างตัวกรอง</button>
               </p>
             )}
             {loading ? (
@@ -254,7 +258,10 @@ export default function Training() {
                 {shown.map((s) => <SessionCard key={s.id} s={s} booked={seats.get(s.id) ?? 0} />)}
               </div>
             ) : rows.length ? (
-              <Empty>ไม่มีรอบอบรมตามที่เลือก ลองเลือกเดือนอื่นหรือล้างตัวกรอง</Empty>
+              <Empty>
+                {month && !day && !q.trim() ? `ยังไม่มีรอบอบรมใน${monthLabel(month)}` : "ไม่มีรอบอบรมตามที่เลือก"}
+                {nextMonth && !q.trim() && <> · <button className="font-semibold text-navy-700 underline" onClick={() => pickMonth(nextMonth)}>ดูรอบ{monthLabel(nextMonth)} →</button></>}
+              </Empty>
             ) : (
               <Empty>ยังไม่มีรอบอบรมที่เปิดรับสมัคร ติดตามข่าวสารได้ทาง LINE OA หรือ <Link to="/contact?topic=training" className="underline">ติดต่อเรา</Link></Empty>
             )}
@@ -263,9 +270,15 @@ export default function Training() {
 
         {courses.rows.length > 0 && (
           <div className="mt-14">
-            <h2 className="text-xl font-bold text-navy-900">หลักสูตรทั้งหมด</h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-xl font-bold text-navy-900">{allCourses || !month ? "หลักสูตรทั้งหมด" : `หลักสูตรที่เปิดอบรม${monthLabel(month)}`}</h2>
+              {month && (allCourses || courseCards.length < courses.rows.length) && (
+                <button className="text-sm font-semibold text-navy-700 underline" onClick={() => setAllCourses(!allCourses)}>{allCourses ? "แสดงเฉพาะเดือนนี้" : `ดูหลักสูตรทั้งหมด (${courses.rows.length})`}</button>
+              )}
+            </div>
+            {!courseCards.length && <p className="mt-3 text-sm text-slate-500">เดือนนี้ยังไม่มีหลักสูตรที่เปิดรอบ</p>}
             <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {courses.rows.map((c) => (
+              {courseCards.map((c) => (
                 <Link key={c.id} to={coursePath(c)} className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 transition hover:shadow-md hover:ring-navy-200">
                   {c.cover_url ? <img src={c.cover_url} alt={c.title} loading="lazy" className="aspect-video w-full bg-slate-100 object-cover" /> : <div className="h-2" style={{ background: c.color || "#16235a" }} />}
                   <div className="p-5">
