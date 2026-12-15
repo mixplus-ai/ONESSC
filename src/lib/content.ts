@@ -86,7 +86,7 @@ export const PLACEMENT_LABEL: Record<AdPlacement, string> = {
   home_middle: "หน้าแรก: กลางหน้า",
   products: "หน้าสินค้า",
   promotions: "หน้าโปรโมชั่น",
-  training: "หน้าอบรม",
+  training: "หน้าอบรม (สไลด์เหนือรายการรอบ)",
   claims: "หน้าแจ้งเคลม",
   popup: "ป๊อปอัปหน้าแรก",
 };

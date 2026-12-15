@@ -3,8 +3,7 @@ import { Link } from "react-router-dom";
 import { AcademicIcon, ClockIcon, PinIcon } from "../../components/icons";
 import { Badge, ButtonLink, Empty, Loading } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
-import { useRows, useSiteSettings } from "../../lib/content";
-import { AdSlot } from "../../components/banners";
+import { activeAds, useRows, useSiteSettings } from "../../lib/content";
 import { supabase } from "../../lib/supabase";
 import { coursePath, formatMoney, loadSeats, cols,
   SESSION_COLS, sessionDateText, sessionPrice, todayBkk, type Course, type Session } from "../../lib/training";
@@ -67,6 +66,57 @@ export function SessionCard({ s, booked }: { s: Session & { courses: Course }; b
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+type Slide = { key: string; image: string; mobile?: string; href: string; title: string };
+
+/** Sliding banner: ad banners placed on "training" (admin → โฆษณา), else the covers of courses running in the shown month. */
+function TrainingSlider({ slides }: { slides: Slide[] }) {
+  const [i, setI] = useState(0);
+  const [hover, setHover] = useState(false);
+  const n = slides.length;
+  useEffect(() => setI(0), [n, slides[0]?.key]);
+  useEffect(() => {
+    if (n < 2 || hover) return;
+    const t = setInterval(() => setI((x) => (x + 1) % n), 5000);
+    return () => clearInterval(t);
+  }, [n, hover]);
+  if (!n) return null;
+  const go = (d: number) => setI((x) => (x + d + n) % n);
+  return (
+    <div className="relative mb-5 overflow-hidden rounded-2xl bg-navy-900 shadow-sm ring-1 ring-slate-200" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+      <div className="flex transition-transform duration-700 ease-out" style={{ transform: `translateX(-${i * 100}%)` }}>
+        {slides.map((s) => {
+          const img = (
+            <div className="relative aspect-[16/9] w-full sm:aspect-[21/9]">
+              {/* blurred copy fills the frame; the real image is shown whole on top */}
+              <img src={s.image} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
+              <picture>
+                {s.mobile && <source media="(max-width: 640px)" srcSet={s.mobile} />}
+                <img src={s.image} alt={s.title} loading="lazy" className="relative h-full w-full object-contain" />
+              </picture>
+            </div>
+          );
+          return (
+            <div key={s.key} className="w-full shrink-0">
+              {!s.href ? img : /^https?:\/\//i.test(s.href) ? <a href={s.href} target="_blank" rel="noreferrer">{img}</a> : <Link to={s.href}>{img}</Link>}
+            </div>
+          );
+        })}
+      </div>
+      {n > 1 && (
+        <>
+          <button type="button" aria-label="ก่อนหน้า" onClick={() => go(-1)} className="absolute left-3 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/80 text-xl text-navy-900 shadow hover:bg-white">‹</button>
+          <button type="button" aria-label="ถัดไป" onClick={() => go(1)} className="absolute right-3 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/80 text-xl text-navy-900 shadow hover:bg-white">›</button>
+          <div className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5">
+            {slides.map((s, k) => (
+              <button key={s.key} type="button" aria-label={`สไลด์ที่ ${k + 1}`} onClick={() => setI(k)} className={`h-2 rounded-full transition-all ${k === i ? "w-6 bg-white" : "w-2 bg-white/60"}`} />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -150,21 +200,20 @@ export default function Training() {
   const courses = useRows<Course>(() => supabase.from("courses").select("*").eq("is_active", true).order("sort").order("title"));
   const [course, setCourse] = useState<string>("");
   const [q, setQ] = useState("");
-  const [month, setMonth] = useState(""); // "" = ทุกเดือน
+  const thisMonth = ym(todayBkk());
+  const [month, setMonth] = useState(thisMonth); // default = current month (keeps the page short); "" = ทุกเดือน
   const [day, setDay] = useState("");
-  const [calMonth, setCalMonth] = useState(ym(todayBkk()));
+  const [calMonth, setCalMonth] = useState(thisMonth);
+  const [allCourses, setAllCourses] = useState(false);
   const months = useMemo(() => [...new Set(rows.map((s) => ym(s.starts_on)))], [rows]);
-  useEffect(() => {
-    // open the calendar on the first month that has a session
-    if (!month && months.length && !months.includes(calMonth)) setCalMonth(months[0]);
-  }, [months]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byCourse = useMemo(() => (course ? rows.filter((s) => s.course_id === course) : rows), [rows, course]);
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
     return byCourse.filter((s) => {
       if (day && !(s.starts_on <= day && (s.ends_on ?? s.starts_on) >= day)) return false;
-      if (!day && month && ym(s.starts_on) !== month) return false;
+      // a typed search looks through every month
+      if (!day && !term && month && ym(s.starts_on) !== month) return false;
       if (!term) return true;
       return [s.courses.title, s.courses.code, s.courses.subtitle, s.title, s.location].some((x) => x?.toLowerCase().includes(term));
     });
@@ -180,7 +229,20 @@ export default function Training() {
     if (d) setMonth(ym(d));
   }
   const filtered = Boolean(q || month || day || course);
-  const banner = useSiteSettings().pages.training;
+  const nextMonth = useMemo(() => months.find((m) => m > (month || thisMonth) && byCourse.some((s) => ym(s.starts_on) === m)), [months, month, thisMonth, byCourse]);
+  // courses with a round in the month being shown ("ดูทั้งหมด" lists every course)
+  const monthCourseIds = useMemo(() => new Set(shown.map((s) => s.course_id)), [shown]);
+  const courseCards = allCourses || !month ? courses.rows : courses.rows.filter((c) => monthCourseIds.has(c.id));
+  const settings = useSiteSettings();
+  const banner = settings.pages.training;
+  const slides = useMemo<Slide[]>(() => {
+    const ads = activeAds(settings.ads, "training");
+    if (ads.length) return ads.map((b) => ({ key: b.id, image: b.image_url, mobile: b.mobile_image_url || undefined, href: b.href, title: b.title }));
+    // no banners set: slide the covers of the courses in the shown rounds
+    const seen = new Set<string>();
+    return shown.filter((s) => s.courses.cover_url && !seen.has(s.course_id) && seen.add(s.course_id))
+      .map((s) => ({ key: s.course_id, image: s.courses.cover_url!, href: coursePath(s.courses), title: s.courses.title }));
+  }, [settings.ads, shown]);
 
   return (
     <>
@@ -201,7 +263,6 @@ export default function Training() {
         </div>
       </section>
 
-      <AdSlot placement="training" className="mt-8" />
 
       <section className="container-x py-12">
         <div className="grid gap-6 lg:grid-cols-[19rem_1fr] lg:items-start">
@@ -221,6 +282,7 @@ export default function Training() {
           </aside>
 
           <div className="min-w-0">
+            <TrainingSlider slides={slides} />
             <div className="mb-4 flex flex-col gap-2 sm:flex-row">
               <input
                 type="search"
@@ -243,8 +305,9 @@ export default function Training() {
               <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-500">
                 พบ {shown.length} รอบ
                 {day && <span>· วันที่ {new Date(`${day}T00:00:00`).toLocaleDateString("th-TH", { day: "numeric", month: "long", year: "numeric" })}</span>}
-                {!day && month && <span>· {monthLabel(month)}</span>}
-                <button className="text-navy-700 underline" onClick={() => { setQ(""); setMonth(""); setDay(""); setCourse(""); }}>ล้างตัวกรอง</button>
+                {!day && month && !q.trim() && <span>· {monthLabel(month)}</span>}
+                {q.trim() && <span>· ค้นหาทุกเดือน</span>}
+                <button className="text-navy-700 underline" onClick={() => { setQ(""); pickMonth(thisMonth); setCourse(""); }}>ล้างตัวกรอง</button>
               </p>
             )}
             {loading ? (
@@ -254,7 +317,10 @@ export default function Training() {
                 {shown.map((s) => <SessionCard key={s.id} s={s} booked={seats.get(s.id) ?? 0} />)}
               </div>
             ) : rows.length ? (
-              <Empty>ไม่มีรอบอบรมตามที่เลือก ลองเลือกเดือนอื่นหรือล้างตัวกรอง</Empty>
+              <Empty>
+                {month && !day && !q.trim() ? `ยังไม่มีรอบอบรมใน${monthLabel(month)}` : "ไม่มีรอบอบรมตามที่เลือก"}
+                {nextMonth && !q.trim() && <> · <button className="font-semibold text-navy-700 underline" onClick={() => pickMonth(nextMonth)}>ดูรอบ{monthLabel(nextMonth)} →</button></>}
+              </Empty>
             ) : (
               <Empty>ยังไม่มีรอบอบรมที่เปิดรับสมัคร ติดตามข่าวสารได้ทาง LINE OA หรือ <Link to="/contact?topic=training" className="underline">ติดต่อเรา</Link></Empty>
             )}
@@ -263,9 +329,15 @@ export default function Training() {
 
         {courses.rows.length > 0 && (
           <div className="mt-14">
-            <h2 className="text-xl font-bold text-navy-900">หลักสูตรทั้งหมด</h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-xl font-bold text-navy-900">{allCourses || !month ? "หลักสูตรทั้งหมด" : `หลักสูตรที่เปิดอบรม${monthLabel(month)}`}</h2>
+              {month && (allCourses || courseCards.length < courses.rows.length) && (
+                <button className="text-sm font-semibold text-navy-700 underline" onClick={() => setAllCourses(!allCourses)}>{allCourses ? "แสดงเฉพาะเดือนนี้" : `ดูหลักสูตรทั้งหมด (${courses.rows.length})`}</button>
+              )}
+            </div>
+            {!courseCards.length && <p className="mt-3 text-sm text-slate-500">เดือนนี้ยังไม่มีหลักสูตรที่เปิดรอบ</p>}
             <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {courses.rows.map((c) => (
+              {courseCards.map((c) => (
                 <Link key={c.id} to={coursePath(c)} className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 transition hover:shadow-md hover:ring-navy-200">
                   {c.cover_url ? <img src={c.cover_url} alt={c.title} loading="lazy" className="aspect-video w-full bg-slate-100 object-cover" /> : <div className="h-2" style={{ background: c.color || "#16235a" }} />}
                   <div className="p-5">
