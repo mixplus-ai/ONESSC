@@ -131,6 +131,8 @@ function SessionForm({ value, courses, templates, onSaved, onClose }: { value: P
     const starts = f.id ? [f.starts_on] : [f.starts_on, ...extra.filter(Boolean)];
     if (new Set(starts).size !== starts.length) return setErr("มีวันที่ซ้ำกัน กรุณาตรวจสอบ");
     if (f.ends_on && f.ends_on < f.starts_on) return setErr("“ถึงวันที่” ต้องไม่ก่อนวันที่เริ่ม");
+    if (f.ends_on && dayDiff(f.starts_on, f.ends_on) > 13)
+      return setErr("“ถึงวันที่” ใช้กับรอบที่อบรมต่อเนื่องหลายวันเท่านั้น (ไม่เกิน 14 วัน) ถ้าจะเปิดหลายรอบในหลายเดือน ให้เว้นช่องนี้ว่าง แล้วกด “+ เพิ่มวัน” แทน");
     setBusy(true);
     setErr("");
     // a new / changed map link without a pin: try to read the pin from the link
@@ -193,7 +195,7 @@ function SessionForm({ value, courses, templates, onSaved, onClose }: { value: P
         </div>
         <div className="sm:col-span-2"><Field label="ชื่อรอบ" hint="ไม่บังคับ ระบบแสดงวันที่ให้อยู่แล้ว"><Input value={f.title ?? ""} onChange={(e) => set("title", e.target.value)} /></Field></div>
         <Field label="วันที่เริ่ม" required><Input type="date" value={f.starts_on ?? ""} onChange={(e) => set("starts_on", e.target.value)} /></Field>
-        <Field label="ถึงวันที่ (ถ้าหลายวัน)"><Input type="date" value={f.ends_on ?? ""} onChange={(e) => set("ends_on", e.target.value || null)} /></Field>
+        <Field label="ถึงวันที่ (ถ้าอบรมต่อเนื่องหลายวัน)" hint="อบรม 1 วัน = เว้นว่าง"><Input type="date" value={f.ends_on ?? ""} onChange={(e) => set("ends_on", e.target.value || null)} /></Field>
         {!f.id && (
           <div className="rounded-xl bg-amber-50 p-3 sm:col-span-4">
             <p className="text-sm font-semibold text-navy-900">เพิ่มหลายรอบพร้อมกัน</p>

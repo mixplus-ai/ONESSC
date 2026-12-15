@@ -95,7 +95,9 @@ function Calendar({ month, onMonth, day, onDay, sessions }: {
   const byDay = new Map<string, (Session & { courses: Course })[]>();
   for (const s of sessions) {
     const end = s.ends_on && s.ends_on > s.starts_on ? s.ends_on : s.starts_on;
-    for (let d = new Date(`${s.starts_on}T00:00:00Z`); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+    // mark only real training days: a multi-day round runs at most 14 days (a far "ends_on" is a data-entry slip)
+    let n = 0;
+    for (let d = new Date(`${s.starts_on}T00:00:00Z`); d.toISOString().slice(0, 10) <= end && n++ < 14; d.setUTCDate(d.getUTCDate() + 1)) {
       const k = d.toISOString().slice(0, 10);
       byDay.set(k, [...(byDay.get(k) ?? []), s]);
     }
