@@ -265,7 +265,7 @@ export default function Training() {
             <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {courses.rows.map((c) => (
                 <Link key={c.id} to={coursePath(c)} className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 transition hover:shadow-md hover:ring-navy-200">
-                  {c.cover_url ? <img src={c.cover_url} alt="" className="h-36 w-full object-cover" /> : <div className="h-2" style={{ background: c.color || "#16235a" }} />}
+                  {c.cover_url ? <img src={c.cover_url} alt={c.title} loading="lazy" className="aspect-video w-full bg-slate-100 object-cover" /> : <div className="h-2" style={{ background: c.color || "#16235a" }} />}
                   <div className="p-5">
                     <p className="text-xs font-semibold text-sun-600">{c.code}{c.hours ? ` · ${c.hours} ชั่วโมง` : ""}</p>
                     <h3 className="mt-1 font-semibold text-navy-900">{c.title}</h3>
