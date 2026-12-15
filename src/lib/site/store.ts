@@ -2,7 +2,7 @@
 import { create } from "zustand";
 import { wrapInSection } from "./blocks";
 import {
-  cloneWithNewIds, findNode, findParent, insertNode, mapNode, moveNode, removeNode, resolveDrop,
+  DEVICE_MAX, cloneWithNewIds, findNode, findParent, insertNode, mapNode, moveNode, removeNode, resolveDrop,
   type Device, type DropPos, type SiteDoc, type SiteNode, type Style,
 } from "./model";
 
@@ -18,6 +18,7 @@ interface EditorState {
   selected: string | null;
   device: Device;
   zoom: number; // 0 = fit to screen, else percent
+  customWidth: number | null; // canvas width typed by the user (device follows the width)
   preview: boolean;
   past: SiteDoc[];
   future: SiteDoc[];
@@ -35,14 +36,15 @@ interface EditorState {
   select: (id: string | null) => void;
   setDevice: (d: Device) => void;
   setZoom: (z: number) => void;
+  setCustomWidth: (w: number | null) => void;
   setPreview: (p: boolean) => void;
   setDrag: (d: Drag) => void;
   setEditingText: (id: string | null) => void;
   setStatus: (s: SaveStatus, err?: string) => void;
 
   updateProps: (id: string, patch: Record<string, unknown>, key?: string) => void;
-  updateStyle: (id: string, patch: Partial<Style>, key?: string) => void;
-  resetDevice: (id: string) => void;
+  updateStyle: (id: string, patch: Partial<Style>, key?: string, device?: Device) => void;
+  resetDevice: (id: string, device?: Device) => void;
   patchNode: (id: string, patch: Partial<SiteNode>) => void;
   add: (node: SiteNode, parentId?: string, index?: number) => void;
   drop: (targetId: string, pos: DropPos) => void;
@@ -63,6 +65,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   selected: null,
   device: "desktop",
   zoom: 0,
+  customWidth: null,
   preview: false,
   past: [],
   future: [],
@@ -102,8 +105,13 @@ export const useEditor = create<EditorState>((set, get) => ({
     set({ doc: next, past: [...s.past, s.doc], future: s.future.slice(1), lastKey: null, status: "dirty", selected: s.selected && findNode(next.root, s.selected) ? s.selected : null });
   },
   select: (id) => set({ selected: id === "root" ? null : id, editingText: get().editingText === id ? id : null }),
-  setDevice: (device) => set({ device }),
+  setDevice: (device) => set({ device, customWidth: null }),
   setZoom: (zoom) => set({ zoom }),
+  setCustomWidth: (w) => {
+    if (!w) return set({ customWidth: null });
+    const width = Math.max(320, Math.min(2560, Math.round(w)));
+    set({ customWidth: width, device: width <= DEVICE_MAX.mobile ? "mobile" : width <= DEVICE_MAX.tablet ? "tablet" : "desktop" });
+  },
   setPreview: (preview) => set({ preview, selected: preview ? null : get().selected, editingText: null }),
   setDrag: (drag) => set({ drag }),
   setEditingText: (editingText) => set({ editingText }),
@@ -113,8 +121,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     const root = mapNode(get().doc.root, id, (n) => ({ ...n, props: clean({ ...n.props, ...patch }) }));
     get().commit(root, key ?? `p:${id}:${Object.keys(patch).join()}`);
   },
-  updateStyle: (id, patch, key) => {
-    const { device } = get();
+  updateStyle: (id, patch, key, dev) => {
+    const device = dev ?? get().device;
     const root = mapNode(get().doc.root, id, (n) => {
       if (device === "desktop") return { ...n, styles: clean({ ...n.styles, ...patch }) as Style };
       const cur = n.responsive?.[device] ?? {};
@@ -122,8 +130,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     });
     get().commit(root, key ?? `s:${id}:${device}:${Object.keys(patch).join()}`);
   },
-  resetDevice: (id) => {
-    const { device } = get();
+  resetDevice: (id, dev) => {
+    const device = dev ?? get().device;
     if (device === "desktop") return;
     get().commit(mapNode(get().doc.root, id, (n) => {
       const r = { ...n.responsive };

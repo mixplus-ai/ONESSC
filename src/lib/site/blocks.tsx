@@ -1,6 +1,7 @@
 // Block registry: each node type says how it renders. The "Add elements" panel lists presets
 // built from these types, so a new block type is added here without touching the editor.
 import type { HTMLAttributes, ReactNode } from "react";
+import { Slider } from "../../components/site/Slider";
 import { uid, type NodeType, type SiteNode, type Style } from "./model";
 
 export interface RenderCtx {
@@ -39,7 +40,7 @@ export const RENDER: Record<NodeType, (n: SiteNode, ctx: RenderCtx) => ReactNode
       return editing ? (
         <div className={cls(n, "image")} {...attrs} style={{ display: "grid", placeItems: "center", background: "#e2e8f0", color: "#64748b", minHeight: 160, fontSize: 14 }}>เลือกรูปที่แผงด้านขวา</div>
       ) : null;
-    const img = <img src={src} alt={str(n.props.alt)} loading="lazy" className={cls(n, "image")} {...(editing ? attrs : {})} />;
+    const img = <img src={src} alt={str(n.props.alt)} loading="lazy" className={cls(n, "image")} {...attrs} />;
     const href = safeHref(n.props.href);
     if (href && !editing) return <a href={href} target={n.props.newTab ? "_blank" : undefined} rel={n.props.newTab ? "noreferrer" : undefined} style={{ display: "contents" }}>{img}</a>;
     return img;
@@ -52,10 +53,11 @@ export const RENDER: Record<NodeType, (n: SiteNode, ctx: RenderCtx) => ReactNode
       </a>
     );
   },
+  slider: (n, { attrs, editing }) => <Slider n={n} attrs={attrs} editing={editing} />,
 };
 
 export const TYPE_LABEL: Record<NodeType, string> = {
-  page: "หน้า", section: "Section", box: "กล่อง", text: "ข้อความ", image: "รูปภาพ", button: "ปุ่ม",
+  page: "หน้า", section: "Section", box: "กล่อง", text: "ข้อความ", image: "รูปภาพ", button: "ปุ่ม", slider: "สไลด์ภาพ",
 };
 
 export const nodeLabel = (n: SiteNode) =>
@@ -92,6 +94,10 @@ const BTN: Record<string, Style> = {
 export const buttonNode = (variant: keyof typeof BTN, label = "ปุ่ม") => node("button", { label, href: "" }, { ...BTN[variant], alignSelf: "flex-start" });
 
 const imageNode = (style: Style = {}) => node("image", { src: "", alt: "" }, { width: "100%", objectFit: "cover", radius: 12, ...style });
+
+const slides = (n: number) => Array.from({ length: n }, () => ({ id: uid(), src: "", alt: "", caption: "" }));
+const sliderNode = (props: Record<string, unknown>, style: Style = {}, name?: string) =>
+  node("slider", { slides: slides(4), ...props }, { height: "420px", radius: 12, ...style }, undefined, { ...(name ? { name } : {}), responsive: { mobile: { height: style.height === "160px" ? "120px" : style.height === "280px" ? "240px" : "300px" } } });
 
 const box = (styles: Style, children: SiteNode[] = [], extra: Partial<SiteNode> = {}) =>
   node("box", {}, { display: "flex", flexDirection: "column", gap: 16, ...styles }, children, extra);
@@ -145,6 +151,10 @@ export const PRESETS: Preset[] = [
   { key: "p", category: "ข้อความ", label: "ย่อหน้า", desc: "ข้อความเนื้อหา", make: () => textNode("p", "พิมพ์ข้อความที่นี่ ดับเบิลคลิกเพื่อแก้ไข") },
   { key: "image", category: "รูปภาพ", label: "รูปภาพ", desc: "อัปโหลดหรือวางลิงก์รูป", make: () => imageNode() },
   { key: "image-round", category: "รูปภาพ", label: "รูปวงกลม", desc: "รูปโปรไฟล์ หรือโลโก้", make: () => imageNode({ width: "160px", height: "160px", radius: 999 }) },
+  { key: "slider", category: "รูปภาพ", label: "สไลด์ภาพ", desc: "ภาพเลื่อนอัตโนมัติ มีลูกศร จุด และขยายเต็มจอเมื่อคลิก", make: () => sliderNode({ mode: "slide", direction: "right" }, { height: "560px", radius: 0 }, "สไลด์ภาพ") },
+  { key: "slider-fade", category: "รูปภาพ", label: "สไลด์ภาพ (จางเปลี่ยน)", desc: "ภาพค่อย ๆ จางเปลี่ยนเป็นภาพถัดไป เหมาะกับแบนเนอร์", make: () => sliderNode({ mode: "fade", hover: "none", click: "link" }, { height: "480px", radius: 0 }, "แบนเนอร์สไลด์") },
+  { key: "slider-3", category: "รูปภาพ", label: "แกลเลอรีสไลด์ 3 ภาพ", desc: "เห็นทีละ 3 ภาพ (มือถือ 1 ภาพ) เลื่อนทีละภาพ", make: () => sliderNode({ perView: 3, perViewMobile: 1, gap: 16, direction: "left", hover: "lift", dots: false }, { height: "280px", radius: 12 }, "แกลเลอรีสไลด์") },
+  { key: "slider-marquee", category: "รูปภาพ", label: "ภาพวิ่งต่อเนื่อง", desc: "แถบภาพ/โลโก้ วิ่งไม่หยุด หยุดเมื่อเอาเมาส์ชี้", make: () => sliderNode({ mode: "marquee", perView: 5, perViewMobile: 2, gap: 24, interval: 3, hover: "gray", click: "none", captions: false }, { height: "160px", radius: 0 }, "ภาพวิ่ง") },
   { key: "btn-primary", category: "ปุ่ม", label: "ปุ่มหลัก", desc: "สีน้ำเงิน", make: () => buttonNode("primary", "ปุ่มหลัก") },
   { key: "btn-sun", category: "ปุ่ม", label: "ปุ่มเด่น", desc: "สีส้มแบรนด์", make: () => buttonNode("sun", "ติดต่อเรา") },
   { key: "btn-outline", category: "ปุ่ม", label: "ปุ่มเส้นขอบ", desc: "พื้นใส มีขอบ", make: () => buttonNode("outline", "ดูเพิ่มเติม") },

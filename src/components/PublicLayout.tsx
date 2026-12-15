@@ -210,7 +210,7 @@ export default function PublicLayout() {
     window.scrollTo(0, 0);
   }, [pathname]);
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="public-site flex min-h-screen flex-col">
       <AnnouncementBar />
       <Header />
       <main className="flex-1">

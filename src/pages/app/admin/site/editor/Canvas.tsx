@@ -37,7 +37,8 @@ export function Canvas() {
   const [tick, setTick] = useState(0);
   const bump = useCallback(() => setTick((t) => t + 1), []);
 
-  const width = DEVICE_WIDTH[device];
+  const customWidth = useEditor((s) => s.customWidth);
+  const width = customWidth ?? DEVICE_WIDTH[device];
   const scale = zoom === 0 ? Math.min(1, (avail - 48) / width) : zoom / 100;
 
   useEffect(() => {
@@ -183,7 +184,7 @@ export function Canvas() {
       hov: hover && hover !== selected && !preview && !drag ? rectOf(hover) : null,
       drop: hint && hint.id !== "root" ? rectOf(hint.id) : null,
     });
-  }, [selected, hover, hint, doc, device, scale, tick, preview, drag, rectOf]);
+  }, [selected, hover, hint, doc, device, scale, tick, preview, drag, rectOf, width]);
 
   const selNode = selected ? findNode(doc.root, selected) : null;
   const empty = !doc.root.children?.length;

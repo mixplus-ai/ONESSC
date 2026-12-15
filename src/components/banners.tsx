@@ -74,7 +74,7 @@ function AdImage({ b, className }: { b: AdBanner; className?: string }) {
 }
 
 /** Ad banners for one placement. Several banners rotate every 6 seconds. */
-export function AdSlot({ placement, className }: { placement: Exclude<AdPlacement, "popup">; className?: string }) {
+export function AdSlot({ placement, className, full }: { placement: Exclude<AdPlacement, "popup">; className?: string; full?: boolean }) {
   const { ads } = useSiteSettings();
   const list = activeAds(ads, placement);
   const [i, setI] = useState(0);
@@ -86,10 +86,10 @@ export function AdSlot({ placement, className }: { placement: Exclude<AdPlacemen
   if (!list.length) return null;
   const cur = list[i % list.length];
   return (
-    <div className={cx("container-x", className)}>
-      <div className="relative overflow-hidden rounded-2xl bg-slate-100 shadow-sm ring-1 ring-slate-200">
+    <div className={cx(!full && "container-x", className)}>
+      <div className={cx("relative overflow-hidden bg-slate-100", !full && "rounded-2xl shadow-sm ring-1 ring-slate-200")}>
         <SmartLink href={cur.href} label={cur.title} className="block">
-          <AdImage b={cur} className="max-h-80 w-full object-cover" />
+          <AdImage b={cur} className={cx("w-full object-cover", full ? "max-h-[70vh]" : "max-h-80")} />
         </SmartLink>
         {list.length > 1 && (
           <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1.5">
