@@ -3,8 +3,7 @@ import { Link } from "react-router-dom";
 import { AcademicIcon, ClockIcon, PinIcon } from "../../components/icons";
 import { Badge, ButtonLink, Empty, Loading } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
-import { useRows, useSiteSettings } from "../../lib/content";
-import { AdSlot } from "../../components/banners";
+import { activeAds, useRows, useSiteSettings } from "../../lib/content";
 import { supabase } from "../../lib/supabase";
 import { coursePath, formatMoney, loadSeats, cols,
   SESSION_COLS, sessionDateText, sessionPrice, todayBkk, type Course, type Session } from "../../lib/training";
@@ -67,6 +66,57 @@ export function SessionCard({ s, booked }: { s: Session & { courses: Course }; b
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+type Slide = { key: string; image: string; mobile?: string; href: string; title: string };
+
+/** Sliding banner: ad banners placed on "training" (admin → โฆษณา), else the covers of courses running in the shown month. */
+function TrainingSlider({ slides }: { slides: Slide[] }) {
+  const [i, setI] = useState(0);
+  const [hover, setHover] = useState(false);
+  const n = slides.length;
+  useEffect(() => setI(0), [n, slides[0]?.key]);
+  useEffect(() => {
+    if (n < 2 || hover) return;
+    const t = setInterval(() => setI((x) => (x + 1) % n), 5000);
+    return () => clearInterval(t);
+  }, [n, hover]);
+  if (!n) return null;
+  const go = (d: number) => setI((x) => (x + d + n) % n);
+  return (
+    <div className="relative mb-5 overflow-hidden rounded-2xl bg-navy-900 shadow-sm ring-1 ring-slate-200" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+      <div className="flex transition-transform duration-700 ease-out" style={{ transform: `translateX(-${i * 100}%)` }}>
+        {slides.map((s) => {
+          const img = (
+            <div className="relative aspect-[16/9] w-full sm:aspect-[21/9]">
+              {/* blurred copy fills the frame; the real image is shown whole on top */}
+              <img src={s.image} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
+              <picture>
+                {s.mobile && <source media="(max-width: 640px)" srcSet={s.mobile} />}
+                <img src={s.image} alt={s.title} loading="lazy" className="relative h-full w-full object-contain" />
+              </picture>
+            </div>
+          );
+          return (
+            <div key={s.key} className="w-full shrink-0">
+              {!s.href ? img : /^https?:\/\//i.test(s.href) ? <a href={s.href} target="_blank" rel="noreferrer">{img}</a> : <Link to={s.href}>{img}</Link>}
+            </div>
+          );
+        })}
+      </div>
+      {n > 1 && (
+        <>
+          <button type="button" aria-label="ก่อนหน้า" onClick={() => go(-1)} className="absolute left-3 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/80 text-xl text-navy-900 shadow hover:bg-white">‹</button>
+          <button type="button" aria-label="ถัดไป" onClick={() => go(1)} className="absolute right-3 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/80 text-xl text-navy-900 shadow hover:bg-white">›</button>
+          <div className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5">
+            {slides.map((s, k) => (
+              <button key={s.key} type="button" aria-label={`สไลด์ที่ ${k + 1}`} onClick={() => setI(k)} className={`h-2 rounded-full transition-all ${k === i ? "w-6 bg-white" : "w-2 bg-white/60"}`} />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -183,7 +233,16 @@ export default function Training() {
   // courses with a round in the month being shown ("ดูทั้งหมด" lists every course)
   const monthCourseIds = useMemo(() => new Set(shown.map((s) => s.course_id)), [shown]);
   const courseCards = allCourses || !month ? courses.rows : courses.rows.filter((c) => monthCourseIds.has(c.id));
-  const banner = useSiteSettings().pages.training;
+  const settings = useSiteSettings();
+  const banner = settings.pages.training;
+  const slides = useMemo<Slide[]>(() => {
+    const ads = activeAds(settings.ads, "training");
+    if (ads.length) return ads.map((b) => ({ key: b.id, image: b.image_url, mobile: b.mobile_image_url || undefined, href: b.href, title: b.title }));
+    // no banners set: slide the covers of the courses in the shown rounds
+    const seen = new Set<string>();
+    return shown.filter((s) => s.courses.cover_url && !seen.has(s.course_id) && seen.add(s.course_id))
+      .map((s) => ({ key: s.course_id, image: s.courses.cover_url!, href: coursePath(s.courses), title: s.courses.title }));
+  }, [settings.ads, shown]);
 
   return (
     <>
@@ -204,7 +263,6 @@ export default function Training() {
         </div>
       </section>
 
-      <AdSlot placement="training" className="mt-8" />
 
       <section className="container-x py-12">
         <div className="grid gap-6 lg:grid-cols-[19rem_1fr] lg:items-start">
@@ -224,6 +282,7 @@ export default function Training() {
           </aside>
 
           <div className="min-w-0">
+            <TrainingSlider slides={slides} />
             <div className="mb-4 flex flex-col gap-2 sm:flex-row">
               <input
                 type="search"
