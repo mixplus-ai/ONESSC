@@ -38,6 +38,27 @@ import {
 
 type S = Session & { courses: Course };
 
+/** yyyy-mm-dd + n months (clamped to month end) */
+function addMonths(d: string, n: number) {
+  const [y, m, day] = d.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+  const t = new Date(Date.UTC(y, m - 1 + n, Math.min(day, last)));
+  return t.toISOString().slice(0, 10);
+}
+function addDays(d: string, n: number) {
+  const t = new Date(`${d}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+}
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+const thaiShort = (d: string) => formatThaiDate(d, { day: "numeric", month: "short", year: "numeric" } as Intl.DateTimeFormatOptions);
+
+/** settings that carry over to a new round of the same course (everything except dates / title / id) */
+const carry = (s: Partial<Session>): Partial<Session> => ({
+  start_time: s.start_time, end_time: s.end_time, hours: s.hours, location: s.location, map_url: s.map_url, lat: s.lat, lng: s.lng,
+  capacity: s.capacity, price: s.price, vat: s.vat, wht_allowed: s.wht_allowed, note: s.note, cert_template_id: s.cert_template_id,
+});
+
 const blank = (courseId = ""): Partial<Session> => ({
   course_id: courseId, title: "", starts_on: todayBkk(), ends_on: null, start_time: "09:00", end_time: "16:00", hours: null,
   location: "", map_url: "", lat: null, lng: null, capacity: 30, status: "open", price: null, vat: true, wht_allowed: true, note: "", cert_template_id: null,
@@ -52,6 +73,8 @@ function SessionForm({ value, courses, templates, onSaved, onClose }: { value: P
   const [pin, setPin] = useState("");
   const [pending, setPending] = useState<File[]>([]);
   const [vis, setVis] = useState("attended");
+  const [extra, setExtra] = useState<string[]>([]);
+  const [prefill, setPrefill] = useState(value.id ? "" : (value as { _from?: string })._from ?? "");
   const existing = useRows<Material>(
     () => (f.id ? supabase.from("course_materials").select("*").eq("session_id", f.id).order("sort") : Promise.resolve({ data: [], error: null })),
     [f.id],
@@ -86,9 +109,28 @@ function SessionForm({ value, courses, templates, onSaved, onClose }: { value: P
     setPin(`ใช้ตำแหน่งปัจจุบัน ${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`);
   }
 
+  /** new round: pull time / venue / price / seats … from this course's latest round */
+  async function pickCourse(courseId: string) {
+    set("course_id", courseId);
+    if (f.id || !courseId) return;
+    const { data } = await supabase.from("course_sessions").select(cols(SESSION_COLS)).eq("course_id", courseId)
+      .order("starts_on", { ascending: false }).limit(1);
+    const last = (data as unknown as Session[] | null)?.[0];
+    if (!last) return setPrefill("");
+    setF((x) => ({ ...x, ...carry(last), course_id: courseId }));
+    setPrefill(`ดึงเวลา สถานที่ ราคา และจำนวนที่นั่งจากรอบล่าสุด (${thaiShort(last.starts_on)}) แล้ว แก้ได้ตามต้องการ`);
+  }
+  function addDate() {
+    const base = [f.starts_on, ...extra].filter(Boolean).sort().pop();
+    setExtra((x) => [...x, base ? addMonths(base, 1) : todayBkk()]);
+  }
+
   async function save() {
     if (!f.course_id) return setErr("กรุณาเลือกหลักสูตร");
     if (!f.starts_on) return setErr("กรุณาเลือกวันที่");
+    const starts = f.id ? [f.starts_on] : [f.starts_on, ...extra.filter(Boolean)];
+    if (new Set(starts).size !== starts.length) return setErr("มีวันที่ซ้ำกัน กรุณาตรวจสอบ");
+    if (f.ends_on && f.ends_on < f.starts_on) return setErr("“ถึงวันที่” ต้องไม่ก่อนวันที่เริ่ม");
     setBusy(true);
     setErr("");
     // a new / changed map link without a pin: try to read the pin from the link
@@ -105,24 +147,31 @@ function SessionForm({ value, courses, templates, onSaved, onClose }: { value: P
       note: f.note || null, cert_template_id: f.cert_template_id || null,
     };
     // never ask for the row back: the check-in code column is not selectable, so a new row gets its id here
-    const id = f.id ?? crypto.randomUUID();
-    const { error } = f.id ? await supabase.from("course_sessions").update(row).eq("id", f.id) : await supabase.from("course_sessions").insert({ ...row, id });
-    if (error) {
-      setBusy(false);
-      return setErr(errorMessage(error));
+    if (f.id) {
+      const { error } = await supabase.from("course_sessions").update(row).eq("id", f.id);
+      if (error) {
+        setBusy(false);
+        return setErr(errorMessage(error));
+      }
     }
+    // several dates = one round per date, same settings; a multi-day round keeps its length
+    const span = f.ends_on ? dayDiff(f.starts_on, f.ends_on) : 0;
+    const rows = f.id ? [] : starts.map((d) => ({ ...row, id: crypto.randomUUID(), starts_on: d, ends_on: span > 0 ? addDays(d, span) : null }));
+    if (rows.length) {
+      const { error } = await supabase.from("course_sessions").insert(rows);
+      if (error) {
+        setBusy(false);
+        return setErr(errorMessage(error));
+      }
+    }
+    const ids = f.id ? [f.id] : rows.map((r) => r.id);
     if (pending.length) {
       try {
-        let sort = existing.rows.length;
-        for (const file of pending) {
-          await addMaterialFiles({ session_id: id }, [file], vis, sort++);
-          setPending((p) => p.filter((x) => x !== file));
-        }
+        for (const id of ids) await addMaterialFiles({ session_id: id }, pending, vis, f.id ? existing.rows.length : 0);
       } catch (e) {
         setBusy(false);
-        if (!f.id) setF((x) => ({ ...x, id }));
-        existing.reload();
-        return setErr(`บันทึกรอบแล้ว แต่อัปโหลดไฟล์ไม่ครบ: ${errorMessage(e)}`);
+        onSaved();
+        return alert(`บันทึกรอบแล้ว แต่อัปโหลดไฟล์ไม่ครบ: ${errorMessage(e)} กรุณากด “แก้ไข” ที่รอบนั้นแล้วแนบไฟล์อีกครั้ง`);
       }
     }
     setBusy(false);
@@ -132,18 +181,35 @@ function SessionForm({ value, courses, templates, onSaved, onClose }: { value: P
   return (
     <Card className="mb-4">
       <h3 className="mb-4 font-semibold text-navy-900">{f.id ? "แก้ไขรอบอบรม" : "เพิ่มรอบอบรม"}</h3>
+      {prefill && <div className="mb-4"><Alert tone="navy">{prefill}</Alert></div>}
       <div className="grid gap-4 sm:grid-cols-4">
         <div className="sm:col-span-2">
           <Field label="หลักสูตร" required>
-            <Select value={f.course_id ?? ""} onChange={(e) => set("course_id", e.target.value)}>
+            <Select value={f.course_id ?? ""} onChange={(e) => pickCourse(e.target.value)}>
               <option value="">— เลือก —</option>
               {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.title}</option>)}
             </Select>
           </Field>
         </div>
-        <div className="sm:col-span-2"><Field label="ชื่อรอบ" hint="เช่น รอบที่ 1 - 19 พ.ย. 2569"><Input value={f.title ?? ""} onChange={(e) => set("title", e.target.value)} /></Field></div>
+        <div className="sm:col-span-2"><Field label="ชื่อรอบ" hint="ไม่บังคับ ระบบแสดงวันที่ให้อยู่แล้ว"><Input value={f.title ?? ""} onChange={(e) => set("title", e.target.value)} /></Field></div>
         <Field label="วันที่เริ่ม" required><Input type="date" value={f.starts_on ?? ""} onChange={(e) => set("starts_on", e.target.value)} /></Field>
         <Field label="ถึงวันที่ (ถ้าหลายวัน)"><Input type="date" value={f.ends_on ?? ""} onChange={(e) => set("ends_on", e.target.value || null)} /></Field>
+        {!f.id && (
+          <div className="rounded-xl bg-amber-50 p-3 sm:col-span-4">
+            <p className="text-sm font-semibold text-navy-900">เพิ่มหลายรอบพร้อมกัน</p>
+            <p className="text-xs text-slate-600">เลือกวันอื่นเพิ่มได้ ระบบจะสร้าง 1 รอบต่อ 1 วัน โดยใช้เวลา สถานที่ ราคา ที่นั่ง และไฟล์ชุดเดียวกัน{f.ends_on ? " (อบรมหลายวัน: แต่ละรอบยาวเท่ากัน)" : ""}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {extra.map((d, i) => (
+                <span key={i} className="flex items-center gap-1 rounded-lg bg-white px-2 py-1 ring-1 ring-slate-200">
+                  <Input type="date" className="!w-auto !border-0 !p-0 !shadow-none" value={d} onChange={(e) => setExtra((x) => x.map((v, j) => (j === i ? e.target.value : v)))} />
+                  <button className="text-xs text-red-600" title="เอาออก" onClick={() => setExtra((x) => x.filter((_, j) => j !== i))}>✕</button>
+                </span>
+              ))}
+              <Button variant="secondary" className="!px-3 !py-1.5" onClick={addDate}>+ เพิ่มวัน (เดือนถัดไป)</Button>
+            </div>
+            {extra.length > 0 && <p className="mt-2 text-xs text-slate-600">จะสร้างทั้งหมด {extra.filter(Boolean).length + 1} รอบ: {[f.starts_on, ...extra].filter(Boolean).sort().map((d) => thaiShort(d!)).join(", ")}</p>}
+          </div>
+        )}
         <Field label="เวลาเริ่ม"><Input type="time" value={f.start_time?.slice(0, 5) ?? ""} onChange={(e) => set("start_time", e.target.value)} /></Field>
         <Field label="เวลาสิ้นสุด"><Input type="time" value={f.end_time?.slice(0, 5) ?? ""} onChange={(e) => set("end_time", e.target.value)} /></Field>
         <div className="sm:col-span-2"><Field label="สถานที่"><Input value={f.location ?? ""} onChange={(e) => set("location", e.target.value)} /></Field></div>
@@ -205,7 +271,7 @@ function SessionForm({ value, courses, templates, onSaved, onClose }: { value: P
         </div>
       </div>
       {err && <div className="mt-3"><Alert>{err}</Alert></div>}
-      <div className="mt-4 flex gap-2"><Button onClick={save} loading={busy}>บันทึก</Button><Button variant="ghost" onClick={onClose}>ปิด</Button></div>
+      <div className="mt-4 flex gap-2"><Button onClick={save} loading={busy}>{!f.id && extra.filter(Boolean).length ? `บันทึก ${extra.filter(Boolean).length + 1} รอบ` : "บันทึก"}</Button><Button variant="ghost" onClick={onClose}>ปิด</Button></div>
     </Card>
   );
 }
@@ -448,6 +514,8 @@ export default function SessionsTab() {
   const templates = useRows<CertTemplate>(() => supabase.from("cert_templates").select("id, name, image_url, config").order("name"));
   const [seats, setSeats] = useState<Map<string, number>>(new Map());
   const [form, setForm] = useState<Partial<Session> | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const openForm = (v: Partial<Session> | null) => { setFormKey((k) => k + 1); setForm(v); if (v) window.scrollTo({ top: 0, behavior: "smooth" }); };
   const [roster, setRoster] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   useEffect(() => {
@@ -476,12 +544,12 @@ export default function SessionsTab() {
         {edit && (
           <div className="flex gap-2">
             <Button variant="secondary" onClick={noShows}>บันทึกไม่มาอบรม (รอบที่จบแล้ว)</Button>
-            <Button onClick={() => setForm(blank(courses.rows[0]?.id))}>เพิ่มรอบอบรม</Button>
+            <Button onClick={() => openForm(blank())}>เพิ่มรอบอบรม</Button>
           </div>
         )}
       </div>
       {msg && <div className="mb-4"><Alert tone="navy">{msg}</Alert></div>}
-      {form && <SessionForm key={form.id ?? "new"} value={form} courses={courses.rows} templates={templates.rows} onClose={() => setForm(null)} onSaved={() => { setForm(null); sessions.reload(); }} />}
+      {form && <SessionForm key={formKey} value={form} courses={courses.rows} templates={templates.rows} onClose={() => openForm(null)} onSaved={() => { openForm(null); sessions.reload(); }} />}
       {sessions.loading ? <Loading /> : list.length ? (
         <div className="space-y-3">
           {list.map((s) => {
@@ -502,7 +570,8 @@ export default function SessionsTab() {
                 </div>
                 <div className="mt-3 flex flex-wrap gap-3 text-sm">
                   <button className="font-semibold text-navy-700 hover:underline" onClick={() => setRoster(roster === s.id ? null : s.id)}>{roster === s.id ? "ซ่อนรายชื่อ" : "รายชื่อ / เช็กอิน"}</button>
-                  {edit && <button className="font-semibold text-navy-700 hover:underline" onClick={() => setForm(s)}>แก้ไข</button>}
+                  {edit && <button className="font-semibold text-navy-700 hover:underline" onClick={() => openForm(s)}>แก้ไข</button>}
+                  {edit && <button className="font-semibold text-navy-700 hover:underline" onClick={() => openForm({ ...blank(s.course_id), ...carry(s), starts_on: addMonths(s.starts_on, 1), ends_on: s.ends_on ? addDays(addMonths(s.starts_on, 1), dayDiff(s.starts_on, s.ends_on)) : null, _from: `คัดลอกจากรอบ ${thaiShort(s.starts_on)} เปลี่ยนแค่วันที่ แล้วกดบันทึก` } as Partial<Session>)}>คัดลอกเป็นรอบใหม่</button>}
                   {edit && <button className="text-slate-500 hover:underline" onClick={() => archive(s)}>ซ่อน</button>}
                 </div>
                 {roster === s.id && <Roster s={s} edit={edit} />}
