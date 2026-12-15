@@ -530,6 +530,18 @@ export default function SessionsTab() {
     await supabase.from("course_sessions").update({ is_archived: true }).eq("id", s.id);
     sessions.reload();
   }
+  async function remove(s: S) {
+    // never delete a round people booked: registrations (and their history / points) would go with it
+    const { count, error } = await supabase.from("training_registrations").select("id", { count: "exact", head: true }).eq("session_id", s.id);
+    if (error) return setMsg(errorMessage(error));
+    if (count) return setMsg(`ลบรอบ ${sessionDateText(s)} ไม่ได้ เพราะมีผู้ลงทะเบียน ${count} รายการ ใช้ “ซ่อน” แทน`);
+    if (!confirm(`ลบรอบ ${s.courses?.code} · ${sessionDateText(s)} ถาวร?`)) return;
+    const mats = await supabase.from("course_materials").select("id, file_path").eq("session_id", s.id);
+    for (const m of (mats.data ?? []) as Pick<Material, "id" | "file_path">[]) await removeMaterial(m).catch(() => undefined);
+    const del = await supabase.from("course_sessions").delete().eq("id", s.id);
+    setMsg(del.error ? errorMessage(del.error) : `ลบรอบ ${sessionDateText(s)} แล้ว`);
+    sessions.reload();
+  }
   async function noShows() {
     const { data, error } = await supabase.rpc("mark_no_shows");
     setMsg(error ? errorMessage(error) : `บันทึก “ไม่มาอบรม” ${data} รายการ`);
@@ -575,6 +587,7 @@ export default function SessionsTab() {
                   {edit && <button className="font-semibold text-navy-700 hover:underline" onClick={() => openForm(s)}>แก้ไข</button>}
                   {edit && <button className="font-semibold text-navy-700 hover:underline" onClick={() => openForm({ ...blank(s.course_id), ...carry(s), starts_on: addMonths(s.starts_on, 1), ends_on: s.ends_on ? addDays(addMonths(s.starts_on, 1), dayDiff(s.starts_on, s.ends_on)) : null, _from: `คัดลอกจากรอบ ${thaiShort(s.starts_on)} เปลี่ยนแค่วันที่ แล้วกดบันทึก` } as Partial<Session>)}>คัดลอกเป็นรอบใหม่</button>}
                   {edit && <button className="text-slate-500 hover:underline" onClick={() => archive(s)}>ซ่อน</button>}
+                  {edit && <button className="text-red-600 hover:underline" onClick={() => remove(s)}>ลบ</button>}
                 </div>
                 {roster === s.id && <Roster s={s} edit={edit} />}
               </Card>
