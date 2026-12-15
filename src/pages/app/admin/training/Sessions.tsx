@@ -131,6 +131,8 @@ function SessionForm({ value, courses, templates, onSaved, onClose }: { value: P
     const starts = f.id ? [f.starts_on] : [f.starts_on, ...extra.filter(Boolean)];
     if (new Set(starts).size !== starts.length) return setErr("มีวันที่ซ้ำกัน กรุณาตรวจสอบ");
     if (f.ends_on && f.ends_on < f.starts_on) return setErr("“ถึงวันที่” ต้องไม่ก่อนวันที่เริ่ม");
+    if (f.ends_on && dayDiff(f.starts_on, f.ends_on) > 13)
+      return setErr("“ถึงวันที่” ใช้กับรอบที่อบรมต่อเนื่องหลายวันเท่านั้น (ไม่เกิน 14 วัน) ถ้าจะเปิดหลายรอบในหลายเดือน ให้เว้นช่องนี้ว่าง แล้วกด “+ เพิ่มวัน” แทน");
     setBusy(true);
     setErr("");
     // a new / changed map link without a pin: try to read the pin from the link
@@ -193,7 +195,7 @@ function SessionForm({ value, courses, templates, onSaved, onClose }: { value: P
         </div>
         <div className="sm:col-span-2"><Field label="ชื่อรอบ" hint="ไม่บังคับ ระบบแสดงวันที่ให้อยู่แล้ว"><Input value={f.title ?? ""} onChange={(e) => set("title", e.target.value)} /></Field></div>
         <Field label="วันที่เริ่ม" required><Input type="date" value={f.starts_on ?? ""} onChange={(e) => set("starts_on", e.target.value)} /></Field>
-        <Field label="ถึงวันที่ (ถ้าหลายวัน)"><Input type="date" value={f.ends_on ?? ""} onChange={(e) => set("ends_on", e.target.value || null)} /></Field>
+        <Field label="ถึงวันที่ (ถ้าอบรมต่อเนื่องหลายวัน)" hint="อบรม 1 วัน = เว้นว่าง"><Input type="date" value={f.ends_on ?? ""} onChange={(e) => set("ends_on", e.target.value || null)} /></Field>
         {!f.id && (
           <div className="rounded-xl bg-amber-50 p-3 sm:col-span-4">
             <p className="text-sm font-semibold text-navy-900">เพิ่มหลายรอบพร้อมกัน</p>
@@ -528,6 +530,18 @@ export default function SessionsTab() {
     await supabase.from("course_sessions").update({ is_archived: true }).eq("id", s.id);
     sessions.reload();
   }
+  async function remove(s: S) {
+    // never delete a round people booked: registrations (and their history / points) would go with it
+    const { count, error } = await supabase.from("training_registrations").select("id", { count: "exact", head: true }).eq("session_id", s.id);
+    if (error) return setMsg(errorMessage(error));
+    if (count) return setMsg(`ลบรอบ ${sessionDateText(s)} ไม่ได้ เพราะมีผู้ลงทะเบียน ${count} รายการ ใช้ “ซ่อน” แทน`);
+    if (!confirm(`ลบรอบ ${s.courses?.code} · ${sessionDateText(s)} ถาวร?`)) return;
+    const mats = await supabase.from("course_materials").select("id, file_path").eq("session_id", s.id);
+    for (const m of (mats.data ?? []) as Pick<Material, "id" | "file_path">[]) await removeMaterial(m).catch(() => undefined);
+    const del = await supabase.from("course_sessions").delete().eq("id", s.id);
+    setMsg(del.error ? errorMessage(del.error) : `ลบรอบ ${sessionDateText(s)} แล้ว`);
+    sessions.reload();
+  }
   async function noShows() {
     const { data, error } = await supabase.rpc("mark_no_shows");
     setMsg(error ? errorMessage(error) : `บันทึก “ไม่มาอบรม” ${data} รายการ`);
@@ -573,6 +587,7 @@ export default function SessionsTab() {
                   {edit && <button className="font-semibold text-navy-700 hover:underline" onClick={() => openForm(s)}>แก้ไข</button>}
                   {edit && <button className="font-semibold text-navy-700 hover:underline" onClick={() => openForm({ ...blank(s.course_id), ...carry(s), starts_on: addMonths(s.starts_on, 1), ends_on: s.ends_on ? addDays(addMonths(s.starts_on, 1), dayDiff(s.starts_on, s.ends_on)) : null, _from: `คัดลอกจากรอบ ${thaiShort(s.starts_on)} เปลี่ยนแค่วันที่ แล้วกดบันทึก` } as Partial<Session>)}>คัดลอกเป็นรอบใหม่</button>}
                   {edit && <button className="text-slate-500 hover:underline" onClick={() => archive(s)}>ซ่อน</button>}
+                  {edit && <button className="text-red-600 hover:underline" onClick={() => remove(s)}>ลบ</button>}
                 </div>
                 {roster === s.id && <Roster s={s} edit={edit} />}
               </Card>
