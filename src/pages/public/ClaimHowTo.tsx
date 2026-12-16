@@ -1,11 +1,45 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ImageIcon, WrenchIcon } from "../../components/icons";
+import { BoxIcon, CameraIcon, ChatIcon, CheckCircleIcon, FileIcon, ImageIcon, SearchIcon, ShieldIcon, TruckIcon, WrenchIcon } from "../../components/icons";
 import { ButtonLink, cx } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import { PRODUCT_TYPES, type ProductType } from "../../lib/claims";
-import { useClaimGuide, videoEmbed, type GuidePhoto } from "../../lib/claimGuide";
+import { DEFAULT_CLAIM_GUIDE, useClaimGuide, videoEmbed, type GuidePhoto, type GuideStep, type StepIcon } from "../../lib/claimGuide";
 import { useSiteSettings } from "../../lib/content";
+
+const ICONS: Record<StepIcon, typeof SearchIcon> = { check: SearchIcon, camera: CameraIcon, form: FileIcon, team: WrenchIcon, truck: TruckIcon, done: CheckCircleIcon, box: BoxIcon, chat: ChatIcon, shield: ShieldIcon };
+
+/** Claim steps as a timeline: horizontal with a connecting line on wide screens, vertical on phones. */
+export function StepTimeline({ steps }: { steps: GuideStep[] }) {
+  const n = steps.length;
+  return (
+    <>
+      <style>{`@media (min-width:1024px){.claim-tl{grid-template-columns:repeat(${Math.max(n, 1)},minmax(0,1fr))}}`}</style>
+      <ol className="claim-tl relative mt-8 grid gap-8 lg:gap-3">
+        {steps.map((x, i) => {
+          const Icon = ICONS[x.icon ?? DEFAULT_CLAIM_GUIDE.steps[i]?.icon ?? "check"] ?? SearchIcon;
+          const last = i === n - 1;
+          return (
+            <li key={i} className="relative flex gap-4 lg:flex-col lg:items-center lg:text-center">
+              {!last && <span aria-hidden className="absolute left-10 top-20 -bottom-8 w-1 -translate-x-1/2 rounded bg-gradient-to-b from-sun-400 to-navy-200 lg:left-1/2 lg:top-10 lg:bottom-auto lg:h-1 lg:w-[calc(100%+0.75rem)] lg:translate-x-0 lg:bg-gradient-to-r" />}
+              <div className="relative z-10 shrink-0">
+                <span className={cx("grid h-20 w-20 place-items-center overflow-hidden rounded-full shadow-md ring-4 ring-white", last ? "bg-green-600 text-white" : i % 2 ? "bg-sun-500 text-navy-950" : "bg-navy-800 text-white")}>
+                  {x.image_url ? <img src={x.image_url} alt="" className="h-full w-full object-cover" /> : <Icon className="h-9 w-9" />}
+                </span>
+                <span className="absolute -right-1 -top-1 grid h-7 w-7 place-items-center rounded-full bg-white text-sm font-bold text-navy-900 shadow ring-1 ring-slate-200">{i + 1}</span>
+              </div>
+              <div className="pt-2 lg:pt-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-sun-600">ขั้นตอนที่ {i + 1}</p>
+                <h3 className="mt-0.5 font-semibold text-navy-900">{x.title}</h3>
+                <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{x.text}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
 
 function PhotoCard({ p, n }: { p: GuidePhoto; n: number }) {
   return (
@@ -62,18 +96,7 @@ export default function ClaimHowTo() {
 
         <section className="mt-12">
           <h2 className="text-xl font-bold text-navy-900">ขั้นตอนการเคลม</h2>
-          <ol className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {g.steps.map((x, i) => (
-              <li key={i} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-                {x.image_url && <img src={x.image_url} alt={x.title} loading="lazy" className="aspect-video w-full object-cover" />}
-                <div className="p-5">
-                  <span className="grid h-9 w-9 place-items-center rounded-full bg-navy-800 font-bold text-white">{i + 1}</span>
-                  <h3 className="mt-3 font-semibold text-navy-900">{x.title}</h3>
-                  <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{x.text}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
+          <StepTimeline steps={g.steps} />
         </section>
 
         {g.prepare.length > 0 && (

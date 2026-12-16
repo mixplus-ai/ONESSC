@@ -1,10 +1,10 @@
 // Admin editor for the customer "วิธีการเคลมสินค้า" page (/claims/how-to), stored in site_settings.claim_guide.
 import { useEffect, useState } from "react";
 import { ImageUpload } from "../../../components/ImageUpload";
-import { Alert, Button, Card, Field, Input, Textarea, cx } from "../../../components/ui";
+import { Alert, Button, Card, Field, Input, Select, Textarea, cx } from "../../../components/ui";
 import { useAuth } from "../../../lib/auth";
 import { PRODUCT_TYPES, type ProductType } from "../../../lib/claims";
-import { DEFAULT_CLAIM_GUIDE, loadClaimGuide, saveClaimGuide, type ClaimGuide, type GuideType } from "../../../lib/claimGuide";
+import { DEFAULT_CLAIM_GUIDE, STEP_ICONS, loadClaimGuide, saveClaimGuide, type ClaimGuide, type GuideType, type StepIcon } from "../../../lib/claimGuide";
 import { errorMessage } from "../../../lib/supabase";
 
 const lines = (a: string[]) => a.join("\n");
@@ -72,16 +72,17 @@ export function ClaimGuideEditor() {
               </div>
               <div className="grid gap-3 lg:grid-cols-[1fr_16rem]">
                 <div className="grid gap-3">
+                  <Field label="ไอคอนใน Timeline"><Select value={s.icon ?? DEFAULT_CLAIM_GUIDE.steps[i]?.icon ?? "check"} onChange={(e) => up((p) => ({ ...p, steps: p.steps.map((x, j) => (j === i ? { ...x, icon: e.target.value as StepIcon } : x)) }))}>{STEP_ICONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</Select></Field>
                   <Field label="หัวข้อ"><Input value={s.title} onChange={(e) => up((p) => ({ ...p, steps: p.steps.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) }))} /></Field>
                   <Field label="คำอธิบาย"><Textarea rows={2} value={s.text} onChange={(e) => up((p) => ({ ...p, steps: p.steps.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) }))} /></Field>
                 </div>
-                <Field label="รูปประกอบ (ไม่บังคับ)" hint="แนวนอน 16:9 เช่น ภาพหน้าจอแบบฟอร์ม">
-                  <ImageUpload folder="claim-guide" value={s.image_url} size={{ w: 1280, h: 720 }} onChange={(v) => up((p) => ({ ...p, steps: p.steps.map((x, j) => (j === i ? { ...x, image_url: v } : x)) }))} />
+                <Field label="รูปในวงกลม Timeline (ไม่บังคับ)" hint="ใส่รูปแทนไอคอน ใช้รูปสี่เหลี่ยมจัตุรัส จะแสดงเป็นวงกลม">
+                  <ImageUpload folder="claim-guide" value={s.image_url} size={{ w: 400, h: 400 }} onChange={(v) => up((p) => ({ ...p, steps: p.steps.map((x, j) => (j === i ? { ...x, image_url: v } : x)) }))} />
                 </Field>
               </div>
             </div>
           ))}
-          <button type="button" className="text-sm font-semibold text-navy-700 hover:underline" onClick={() => up((p) => ({ ...p, steps: [...p.steps, { title: "", text: "", image_url: "" }] }))}>+ เพิ่มขั้นตอน</button>
+          <button type="button" className="text-sm font-semibold text-navy-700 hover:underline" onClick={() => up((p) => ({ ...p, steps: [...p.steps, { title: "", text: "", image_url: "", icon: "check" }] }))}>+ เพิ่มขั้นตอน</button>
         </div>
       </Card>
 
