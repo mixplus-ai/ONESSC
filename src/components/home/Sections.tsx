@@ -16,7 +16,7 @@ import { ProductCard } from "../catalog";
 import { PRODUCT_SELECT } from "../../pages/public/Products";
 import {
   embedUrl, type AdSection, type Anim, type Bg, type CardsSection, type CtaSection, type FeedSection, type GallerySection, type HeroSection,
-  type HomeSection, type IconKey, type ImageTextSection, type LogosSection, type ModulesSection, type StatsSection, type TextSection, type VideoSection,
+  type HomeSection, type IconKey, type ImageTextSection, type LogosSection, type ModulesSection, type PartnersSection, partnerHref, type StatsSection, type TextSection, type VideoSection,
 } from "../../lib/homeSections";
 import { sessionDateText } from "../../lib/training";
 import { ContactBlock } from "../../pages/public/Contact";
@@ -363,6 +363,65 @@ function Logos({ s }: { s: LogosSection }) {
   );
 }
 
+const PARTNER_COLS: Record<number, string> = {
+  2: "sm:grid-cols-2",
+  3: "sm:grid-cols-2 lg:grid-cols-3",
+  4: "grid-cols-2 lg:grid-cols-4",
+  5: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5",
+  6: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6",
+};
+const PARTNER_RATIO = { banner: "aspect-[3/1]", wide: "aspect-video", square: "aspect-square" } as const;
+
+function Partners({ s }: { s: PartnersSection }) {
+  const dark = isDark(s.bg);
+  const items = s.items.filter((x) => x.image_url || x.name);
+  if (!items.length) return null;
+  const loop = s.layout === "marquee" && items.length > 2;
+  const card = (x: PartnersSection["items"][number], n: number, hidden = false) => {
+    const href = partnerHref(x.href);
+    const body = (
+      <>
+        <div className={cx("relative overflow-hidden bg-slate-100", PARTNER_RATIO[s.ratio] ?? PARTNER_RATIO.wide)}>
+          {x.image_url
+            ? <img src={x.image_url} alt={x.name} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+            : <div className="grid h-full place-items-center p-3 text-center font-semibold text-navy-800">{x.name}</div>}
+        </div>
+        {s.show_name && x.name && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+            <span className="truncate text-sm font-semibold text-navy-900">{x.name}</span>
+            {href && <ArrowRightIcon className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-1 group-hover:text-navy-700" />}
+          </div>
+        )}
+      </>
+    );
+    const cls = cx("group block h-full overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200 transition duration-300", href && "hover:-translate-y-1 hover:shadow-lg");
+    const extra = hidden ? { "aria-hidden": true, tabIndex: -1 } : {};
+    if (!href) return <div key={n} className={cls} {...extra}>{body}</div>;
+    if (isExternal(href)) return <a key={n} href={href} target="_blank" rel="noopener noreferrer" title={x.name || href} className={cls} {...extra}>{body}</a>;
+    return <Link key={n} to={href} title={x.name} className={cls} {...extra}>{body}</Link>;
+  };
+  return (
+    <Shell s={s} pad="py-16">
+      <div className="container-x">
+        <Heading s={s} center dark={dark} />
+        <Reveal anim={s.anim}>
+          {loop ? (
+            <div className="relative overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]">
+              <div className="marquee flex w-max gap-5 py-2">
+                {[...items.map((x, n) => card(x, n)), ...items.map((x, n) => card(x, n + items.length, true))].map((c, n) => (
+                  <div key={n} className={cx("shrink-0", s.ratio === "square" ? "w-44 sm:w-52" : "w-64 sm:w-80")}>{c}</div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className={cx("grid gap-4 sm:gap-5", PARTNER_COLS[s.cols] ?? PARTNER_COLS[4])}>{items.map((x, n) => card(x, n))}</div>
+          )}
+        </Reveal>
+      </div>
+    </Shell>
+  );
+}
+
 function Gallery({ s }: { s: GallerySection }) {
   const [open, setOpen] = useState<number | null>(null);
   const dark = isDark(s.bg);
@@ -660,6 +719,7 @@ function Block({ s, afterHero }: { s: HomeSection; afterHero: boolean }) {
     case "video": return <VideoBlock s={s} />;
     case "cards": return <Cards s={s} />;
     case "logos": return <Logos s={s} />;
+    case "partners": return <Partners s={s} />;
     case "gallery": return <Gallery s={s} />;
     case "cta": return <Cta s={s} />;
     case "text": return <TextBlock s={s} />;

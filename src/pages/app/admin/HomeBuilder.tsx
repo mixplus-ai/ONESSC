@@ -448,6 +448,39 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
           <Check label="เลื่อนอัตโนมัติแบบวนต่อเนื่อง" checked={s.marquee} on={(v) => p({ marquee: v })} />
         </div>
       );
+    case "partners":
+      return (
+        <div className="space-y-4">
+          <Heads s={s} set={p} />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="รูปแบบ">
+              <Select value={s.layout} onChange={(e) => p({ layout: e.target.value })}><option value="grid">ตาราง</option><option value="marquee">เลื่อนอัตโนมัติวนต่อเนื่อง</option></Select>
+            </Field>
+            <Field label="จำนวนต่อแถว (ตาราง)">
+              <Select value={s.cols} disabled={s.layout === "marquee"} onChange={(e) => p({ cols: Number(e.target.value) })}>{[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</Select>
+            </Field>
+            <Field label="สัดส่วนแบนเนอร์">
+              <Select value={s.ratio} onChange={(e) => p({ ratio: e.target.value })}><option value="banner">แบนเนอร์ยาว 3:1</option><option value="wide">แนวนอน 16:9</option><option value="square">สี่เหลี่ยมจัตุรัส 1:1</option></Select>
+            </Field>
+          </div>
+          <Check label="แสดงชื่อพาร์ทเนอร์ใต้แบนเนอร์" checked={s.show_name} on={(v) => p({ show_name: v })} />
+          <Field label="เพิ่มแบนเนอร์หลายรูปพร้อมกัน" hint="เลือกได้หลายรูป ระบบจะสร้าง 1 พาร์ทเนอร์ต่อ 1 รูป แล้วค่อยใส่ชื่อและลิงก์ด้านล่าง">
+            <GalleryUpload folder="partners" value={[]} onChange={(v) => p({ items: [...s.items, ...v.map((image_url) => ({ image_url, name: "", href: "" }))] })} />
+          </Field>
+          <Items title="พาร์ทเนอร์" max={60} value={s.items} on={(v) => p({ items: v })}
+            blank={() => ({ image_url: "", name: "", href: "" })}
+            render={(x, u) => (
+              <div className="grid gap-3 md:grid-cols-[14rem_1fr]">
+                <ImageUpload folder="partners" value={x.image_url} onChange={(v) => u({ image_url: v })} />
+                <div className="space-y-2">
+                  <Input placeholder="ชื่อพาร์ทเนอร์" value={x.name} onChange={(e) => u({ name: e.target.value })} />
+                  <Input placeholder="ลิงก์เพจหรือเว็บ เช่น https://www.facebook.com/… หรือ www.example.com" value={x.href} onChange={(e) => u({ href: e.target.value })} />
+                  <p className="text-xs text-slate-500">คลิกแบนเนอร์แล้วเปิดลิงก์นี้ในแท็บใหม่ (ไม่ใส่ลิงก์ = คลิกไม่ได้)</p>
+                </div>
+              </div>
+            )} />
+        </div>
+      );
     case "gallery":
       return (
         <div className="space-y-4">

@@ -71,6 +71,18 @@ export interface LogosSection extends Base {
   logos: string[]; // image URLs; empty = brand names from "เกี่ยวกับเรา"
   marquee: boolean;
 }
+/** Partner businesses: banner/logo cards; a click opens the partner's own page or website. */
+export interface PartnersSection extends Base {
+  type: "partners";
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  layout: "grid" | "marquee";
+  cols: number; // 2–6 per row on desktop (grid)
+  ratio: "banner" | "wide" | "square"; // 3:1, 16:9, 1:1
+  show_name: boolean;
+  items: { image_url: string; name: string; href: string }[];
+}
 export interface GallerySection extends Base {
   type: "gallery";
   eyebrow: string;
@@ -119,7 +131,7 @@ export interface FreeSection extends Base {
 
 export type HomeSection =
   | FreeSection | HeroSection | ModulesSection | StatsSection | ImageTextSection | VideoSection | CardsSection
-  | LogosSection | GallerySection | CtaSection | TextSection | FeedSection | AdSection;
+  | LogosSection | PartnersSection | GallerySection | CtaSection | TextSection | FeedSection | AdSection;
 export type SectionType = HomeSection["type"];
 
 export const BG_LABEL: Record<Bg, string> = { white: "ขาว", light: "เทาอ่อน", dark: "น้ำเงินเข้ม", brand: "ส้มแบรนด์" };
@@ -140,6 +152,7 @@ export const SECTION_TYPES: { type: SectionType; label: string; desc: string; gr
   { type: "video", label: "วิดีโอ", desc: "อัปโหลดวิดีโอ หรือวางลิงก์ YouTube", group: "ออกแบบเอง" },
   { type: "cards", label: "การ์ดรูปภาพ", desc: "บริการหรือจุดเด่น 2–4 คอลัมน์", group: "ออกแบบเอง" },
   { type: "logos", label: "โลโก้แบรนด์/พาร์ทเนอร์", desc: "แถบโลโก้เลื่อนอัตโนมัติ", group: "ออกแบบเอง" },
+  { type: "partners", label: "พาร์ทเนอร์ธุรกิจ (Our Partner Business)", desc: "แบนเนอร์พาร์ทเนอร์ คลิกแล้วไปเพจหรือเว็บของพาร์ทเนอร์", group: "ออกแบบเอง" },
   { type: "gallery", label: "แกลเลอรีภาพ", desc: "ภาพหลายภาพ คลิกดูภาพใหญ่", group: "ออกแบบเอง" },
   { type: "cta", label: "แถบชวนติดต่อ (CTA)", desc: "ข้อความเด่นพร้อมปุ่ม บนภาพพื้นหลัง", group: "ออกแบบเอง" },
   { type: "text", label: "ข้อความ", desc: "หัวข้อและย่อหน้า", group: "ออกแบบเอง" },
@@ -176,6 +189,8 @@ export function newSection(type: SectionType): HomeSection {
       return { id, type, anim: "fade-up", eyebrow: "", title: "บริการของเรา", subtitle: "", columns: 3, items: [{ image_url: "", title: "บริการ", text: "รายละเอียด", href: "" }] };
     case "logos":
       return { id, type, bg: "white", anim: "fade", title: "แบรนด์ที่เราเป็นตัวแทน", logos: [], marquee: true };
+    case "partners":
+      return { id, type, bg: "white", anim: "fade-up", eyebrow: "Our Partner Business", title: "พาร์ทเนอร์ธุรกิจของเรา", subtitle: "", layout: "grid", cols: 4, ratio: "wide", show_name: true, items: [] };
     case "gallery":
       return { id, type, anim: "fade-up", eyebrow: "", title: "ภาพบรรยากาศ", images: [] };
     case "cta":
@@ -253,6 +268,13 @@ export function defaultAboutSections(s: SiteSettings): HomeSection[] {
 }
 
 export const aboutSections = (s: SiteSettings): HomeSection[] => (s.about.sections?.length ? s.about.sections : defaultAboutSections(s));
+
+/** A partner link as typed by staff → a usable href ("www.x.com" → "https://www.x.com"). */
+export function partnerHref(raw: string): string {
+  const h = raw.trim();
+  if (!h || h.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(h)) return h;
+  return `https://${h}`;
+}
 
 /** YouTube / Vimeo link → embed URL; null for a direct video file. */
 export function embedUrl(url: string, autoplay = false): string | null {
