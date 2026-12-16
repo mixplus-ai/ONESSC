@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Gate } from "../../../../components/AppLayout";
-import { Alert, Loading, PageTitle } from "../../../../components/ui";
+import { Alert, Loading, PageTitle, cx } from "../../../../components/ui";
 import { useAuth } from "../../../../lib/auth";
 import { boardCache, boardStatus, duplicateIssueClaims, groupUnits, loadBoard, type BoardStatus, type Claim, type ClaimUnit } from "../../../../lib/claims";
 import { errorMessage, supabase } from "../../../../lib/supabase";
-import { Tabs } from "../../MyRequests";
 import Board from "./Board";
 import { ClaimAudit, ClaimDashboard } from "./Insights";
 import LegacyLink from "./LegacyLink";
@@ -69,19 +68,41 @@ export default function ClaimsAdmin() {
   }, [claims, units, staff, brands, canEdit, reload, loadedAt]);
 
   const newCount = claims.filter((c) => c.source === "customer" && c.status === "submitted").length;
-  const tabs: { key: Tab; label: string; count?: number }[] = [
-    { key: "queue", label: "คิวเคลมจากลูกค้า", count: newCount },
-    { key: "board", label: "ผัง 5 ขั้นตอน" },
-    { key: "dashboard", label: "แดชบอร์ด" },
-    { key: "audit", label: "รายงานตรวจสอบ" },
-    { key: "rma", label: "รายงาน RMA" },
-    ...(canEdit ? [{ key: "legacy" as Tab, label: "ผูกเคลมเก่ากับลูกค้า" }, { key: "settings" as Tab, label: "ตั้งค่า" }] : []),
+  // 7 tabs grouped into 4 menus: work queue, claim register, reports, settings (old ?tab= links still work)
+  type Group = "queue" | "board" | "reports" | "admin";
+  const groupOf: Record<Tab, Group> = { queue: "queue", board: "board", dashboard: "reports", audit: "reports", rma: "reports", legacy: "admin", settings: "admin" };
+  const group = groupOf[tab] ?? "queue";
+  const groups: { key: Group; label: string; hint: string; count?: number; first: Tab }[] = [
+    { key: "queue", label: "งานที่ต้องทำ", hint: "เคลมที่ลูกค้าแจ้งออนไลน์ · รับเรื่อง อัปเดตสถานะ", count: newCount, first: "queue" },
+    { key: "board", label: "ทะเบียนเคลม", hint: "ค้นหาเคลมทั้งหมด · ผัง 5 ขั้นตอน · เปิดใบเคลมใหม่", first: "board" },
+    { key: "reports", label: "รายงาน", hint: "แดชบอร์ด · รายงานตรวจสอบ · RMA", first: "dashboard" },
+    ...(canEdit ? [{ key: "admin" as Group, label: "ตั้งค่า", hint: "ตั้งค่าเคลม · ผูกเคลมเก่ากับลูกค้า", first: "settings" as Tab }] : []),
   ];
+  const subTabs: Partial<Record<Group, { key: Tab; label: string }[]>> = {
+    reports: [{ key: "dashboard", label: "แดชบอร์ด" }, { key: "audit", label: "รายงานตรวจสอบ" }, { key: "rma", label: "รายงาน RMA" }],
+    admin: [{ key: "settings", label: "ตั้งค่าเคลม" }, { key: "legacy", label: "ผูกเคลมเก่ากับลูกค้า" }],
+  };
 
   return (
     <Gate allow={can("claims.view") || can("claims")}>
-      <PageTitle title="งานบริการและเคลม" subtitle={canEdit ? "จัดการคิวเคลม ผัง 5 ขั้นตอน นำเข้าข้อมูล และตั้งค่า" : "ดูผัง 5 ขั้นได้ทั้งหมด · อัปเดตสถานะได้เฉพาะเคลมที่คุณรับเรื่อง"} />
-      <Tabs value={tab} onChange={setTab} tabs={tabs} />
+      <PageTitle title="งานบริการและเคลม" subtitle={canEdit ? "เลือกเมนูด้านล่าง · เริ่มจาก “งานที่ต้องทำ” เพื่อดูเคลมที่รอดำเนินการ" : "ดูเคลมได้ทั้งหมด · อัปเดตสถานะได้เฉพาะเคลมที่คุณรับเรื่อง"} />
+      <div className={cx("mb-4 grid gap-2", groups.length === 4 ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1 sm:grid-cols-3")} role="tablist">
+        {groups.map((g) => (
+          <button key={g.key} role="tab" aria-selected={group === g.key} onClick={() => setTab(g.first)}
+            className={cx("rounded-xl p-3 text-left ring-1 transition", group === g.key ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-navy-900 ring-slate-200 hover:ring-navy-300")}>
+            <span className="flex items-center gap-2 font-semibold">{g.label}{g.count ? <span className="rounded-full bg-sun-500 px-2 text-xs text-navy-950">{g.count}</span> : null}</span>
+            <span className={cx("mt-0.5 block text-xs", group === g.key ? "text-white/75" : "text-slate-500")}>{g.hint}</span>
+          </button>
+        ))}
+      </div>
+      {subTabs[group] && (
+        <div className="mb-4 flex flex-wrap gap-1 border-b border-slate-200">
+          {subTabs[group]!.map((t) => (
+            <button key={t.key} onClick={() => setTab(t.key)}
+              className={cx("-mb-px border-b-2 px-3 py-2 text-sm font-medium", tab === t.key ? "border-navy-700 text-navy-900" : "border-transparent text-slate-500 hover:text-navy-800")}>{t.label}</button>
+          ))}
+        </div>
+      )}
       {err && <div className="mb-4"><Alert>{err}</Alert></div>}
       {loading ? <Loading /> : (
         <BoardCtx.Provider value={value}>

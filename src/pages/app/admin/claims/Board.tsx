@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Card, Empty, Input, Select, cx } from "../../../../components/ui";
 import { BOARD_STATUS, CLAIM_STATUS, SHEET_HEADER, claimYear, download, sheetRows, snKey, toCsv, type BoardStatus, type Claim } from "../../../../lib/claims";
 import ClaimDetail, { Pips } from "./Detail";
@@ -35,6 +35,15 @@ export default function Board({ selected, onSelect }: { selected: string | null;
   const [noFrom, setNoFrom] = useState("");
   const [noTo, setNoTo] = useState("");
   const [tool, setTool] = useState<"" | "new" | "paste" | "import" | "docs">("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [menu]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -77,7 +86,7 @@ export default function Board({ selected, onSelect }: { selected: string | null;
     if (nFrom != null || nTo != null) { const k = claimNoKey(c.claim_no); if (k == null || (nFrom != null && k < nFrom) || (nTo != null && k > nTo)) return false; }
     return true;
   });
-  const ranged = Boolean(from || to || noFrom.trim() || noTo.trim());
+  const nFilters = [brand, year !== "all", from, to, noFrom.trim(), noTo.trim()].filter(Boolean).length;
   const counts = { all: base.length, open: 0, done: 0, problem: 0 } as Record<BoardStatus | "all", number>;
   let unitsTotal = 0;
   for (const c of base) { counts[statusBy.get(c.id) ?? "open"]++; unitsTotal += unitsBy.get(c.id)?.length ?? 0; }
@@ -99,52 +108,66 @@ export default function Board({ selected, onSelect }: { selected: string | null;
 
   return (
     <div>
+      {/* one toolbar: search, filters, new claim, other tools */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Select className="!w-auto" value={scope} onChange={(e) => setScope(e.target.value as Scope)} aria-label="ค้นหาใน">
           {SCOPES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </Select>
-        <Input id="claim-search" className="min-w-[12rem] flex-1" placeholder='ค้นหา (กด "/")' value={q} onChange={(e) => setQ(e.target.value)} />
-        <Button variant="secondary" onClick={exportCsv}>ส่งออก CSV</Button>
-        <Button variant="ghost" onClick={() => reload()}>รีเฟรช</Button>
+        <Input id="claim-search" className="min-w-[12rem] flex-1" placeholder='ค้นหาเลขเคลม บริษัท SN รหัสสินค้า (กด "/")' value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button variant={showFilters || nFilters ? "primary" : "secondary"} onClick={() => setShowFilters((v) => !v)}>
+          ตัวกรอง{nFilters ? ` (${nFilters})` : ""} {showFilters ? "▴" : "▾"}
+        </Button>
+        {canEdit && <Button variant="sun" onClick={() => setTool("new")}>+ เปิดใบเคลมใหม่</Button>}
+        <div className="relative" ref={menuRef}>
+          <Button variant="secondary" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu}>เครื่องมือ ▾</Button>
+          {menu && (
+            <div role="menu" className="absolute right-0 z-20 mt-1 w-64 overflow-hidden rounded-xl bg-white py-1 text-sm shadow-lg ring-1 ring-slate-200">
+              {canEdit && <>
+                <MenuItem onClick={() => { setMenu(false); setTool("paste"); }}>วางใบเคลมจาก Excel</MenuItem>
+                <MenuItem onClick={() => { setMenu(false); setTool("docs"); }}>กรอกเลขที่ใบเบิกทุกเคลม</MenuItem>
+                <MenuItem onClick={() => { setMenu(false); setTool("import"); }}>นำเข้าจากชีตเดิม (A–Z)</MenuItem>
+                <div className="my-1 border-t border-slate-100" />
+              </>}
+              <MenuItem onClick={() => { setMenu(false); exportCsv(); }}>ส่งออก CSV ({list.length.toLocaleString()} เคลม)</MenuItem>
+              <MenuItem onClick={() => { setMenu(false); reload(); }}>รีเฟรชข้อมูล</MenuItem>
+            </div>
+          )}
+        </div>
       </div>
-      {canEdit && (
-        <div className="mb-3 flex flex-wrap gap-2">
-          <Button variant="sun" onClick={() => setTool("new")}>+ เปิดใบเคลมใหม่</Button>
-          <Button variant="secondary" onClick={() => setTool("paste")}>วางใบเคลมจาก Excel</Button>
-          <Button variant="secondary" onClick={() => setTool("docs")}>กรอกเลขที่ใบเบิกทุกเคลม</Button>
-          <Button variant="secondary" onClick={() => setTool("import")}>นำเข้าจากชีตเดิม (A–Z)</Button>
+      {showFilters && (
+        <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+          <label className="text-xs text-slate-600">แบรนด์
+            <Select className="mt-1 !w-auto !py-1.5 text-sm" value={brand} onChange={(e) => setBrand(e.target.value)}>
+              <option value="">ทุกแบรนด์</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </Select>
+          </label>
+          <label className="text-xs text-slate-600">ปี
+            <Select className="mt-1 !w-auto !py-1.5 text-sm" value={year} onChange={(e) => setYear(e.target.value === "all" ? "all" : Number(e.target.value))}>
+              <option value="all">ทุกปี</option>{years.map((y) => <option key={y} value={y}>ปี {y} (พ.ศ. {y + 543})</option>)}
+            </Select>
+          </label>
+          <label className="text-xs text-slate-600">ตั้งแต่วันที่<Input type="date" className="mt-1 !w-auto !py-1.5" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="text-xs text-slate-600">ถึงวันที่<Input type="date" className="mt-1 !w-auto !py-1.5" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <label className="text-xs text-slate-600">เลขเคลมตั้งแต่<Input className="mt-1 !w-28 !py-1.5 font-mono" placeholder="26-0001" value={noFrom} onChange={(e) => setNoFrom(e.target.value)} /></label>
+          <label className="text-xs text-slate-600">ถึงเลขเคลม<Input className="mt-1 !w-28 !py-1.5 font-mono" placeholder="26-0500" value={noTo} onChange={(e) => setNoTo(e.target.value)} /></label>
+          {nFilters > 0 && <Button variant="ghost" className="!py-1.5" onClick={() => { setFrom(""); setTo(""); setNoFrom(""); setNoTo(""); setYear("all"); setBrand(""); }}>ล้างตัวกรอง</Button>}
+          {((noFrom.trim() && nFrom == null) || (noTo.trim() && nTo == null)) && <span className="text-xs text-red-600">เลขเคลมใช้รูปแบบ 26-0001</span>}
+          <span className="w-full text-xs text-slate-500">วันที่ = วันที่ใบสำคัญ (ถ้าไม่มี ใช้วันที่เปิดเคลม)</span>
         </div>
       )}
-      <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
-        <label className="text-xs text-slate-600">ปี
-          <Select className="mt-1 !w-auto !py-1.5 text-sm" value={year} onChange={(e) => setYear(e.target.value === "all" ? "all" : Number(e.target.value))}>
-            <option value="all">ทุกปี</option>{years.map((y) => <option key={y} value={y}>ปี {y} (พ.ศ. {y + 543})</option>)}
-          </Select>
-        </label>
-        <label className="text-xs text-slate-600">ตั้งแต่วันที่<Input type="date" className="mt-1 !w-auto !py-1.5" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-xs text-slate-600">ถึงวันที่<Input type="date" className="mt-1 !w-auto !py-1.5" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <label className="text-xs text-slate-600">เลขเคลมตั้งแต่<Input className="mt-1 !w-28 !py-1.5 font-mono" placeholder="26-0001" value={noFrom} onChange={(e) => setNoFrom(e.target.value)} /></label>
-        <label className="text-xs text-slate-600">ถึงเลขเคลม<Input className="mt-1 !w-28 !py-1.5 font-mono" placeholder="26-0500" value={noTo} onChange={(e) => setNoTo(e.target.value)} /></label>
-        {(ranged || year !== "all") && <Button variant="ghost" className="!py-1.5" onClick={() => { setFrom(""); setTo(""); setNoFrom(""); setNoTo(""); setYear("all"); }}>ล้างตัวกรอง</Button>}
-        {((noFrom.trim() && nFrom == null) || (noTo.trim() && nTo == null)) && <span className="text-xs text-red-600">เลขเคลมใช้รูปแบบ 26-0001</span>}
-        <span className="ml-auto self-center text-xs text-slate-500">วันที่ = วันที่ใบสำคัญ (ถ้าไม่มี ใช้วันที่เปิดเคลม)</span>
-      </div>
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
-        {([["all", "เคลมทั้งหมด"], ["open", "กำลังดำเนินการ"], ["done", "ปิดครบ 4 ขั้นตอน"], ["problem", "ต้องตรวจสอบ"]] as [BoardStatus | "all", string][]).map(([k, label]) => (
-          <button key={k} onClick={() => setStatus(k)} className={cx("rounded-xl p-3 text-left ring-1", status === k ? "bg-navy-800 text-white ring-navy-800" : "bg-white ring-slate-200 hover:ring-navy-200")}>
-            <p className="text-xl font-bold">{counts[k].toLocaleString()}</p><p className="text-xs opacity-80">{label}</p>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {([["all", "ทั้งหมด"], ["open", "กำลังดำเนินการ"], ["problem", "ต้องตรวจสอบ"], ["done", "ปิดครบ 4 ขั้นตอน"]] as [BoardStatus | "all", string][]).map(([k, label]) => (
+          <button key={k} onClick={() => setStatus(k)} className={cx("rounded-full px-3 py-1.5 text-sm ring-1 transition", status === k ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-slate-700 ring-slate-200 hover:ring-navy-300")}>
+            {label} <span className={cx("ml-1 font-bold", status !== k && k === "problem" && counts[k] > 0 && "text-red-600")}>{counts[k].toLocaleString()}</span>
           </button>
         ))}
-        <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200"><p className="text-xl font-bold text-navy-900">{unitsTotal.toLocaleString()}</p><p className="text-xs text-slate-500">หน่วยสินค้า</p></div>
+        <span className="ml-auto text-xs text-slate-500">{unitsTotal.toLocaleString()} หน่วยสินค้า{loadedAt ? ` · ข้อมูล ณ ${loadedAt.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[20rem_1fr]">
         <div>
-          <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <span>{list.length.toLocaleString()} เลขเคลม{loadedAt ? ` · ข้อมูล ณ ${loadedAt.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
-            <Select className="!w-auto !py-1 text-xs" value={brand} onChange={(e) => setBrand(e.target.value)} aria-label="แบรนด์">
-              <option value="">ทุกแบรนด์</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </Select>
+          <div className="mb-2 flex items-center justify-between gap-2 text-xs text-slate-500">
+            <span>{list.length.toLocaleString()} เลขเคลม</span>
             <button className="underline" onClick={() => setDesc((d) => !d)}>{desc ? "ใหม่ → เก่า" : "เก่า → ใหม่"}</button>
           </div>
           {list.length === 0 ? <Empty>ไม่พบเคลม</Empty> : (
@@ -173,7 +196,7 @@ export default function Board({ selected, onSelect }: { selected: string | null;
             </ul>
           )}
         </div>
-        <div className="min-w-0">{sel ? <ClaimDetail claim={sel} /> : <Card><p className="text-sm text-slate-500">เลือกเลขเคลมทางซ้ายเพื่อดูทั้ง 5 ขั้นตอน</p></Card>}</div>
+        <div className="min-w-0">{sel ? <ClaimDetail claim={sel} /> : <Card><p className="text-sm text-slate-500">เลือกเลขเคลมทางซ้ายเพื่อดูและแก้ไขทั้ง 5 ขั้นตอน</p></Card>}</div>
       </div>
 
       {canEdit && (
@@ -186,4 +209,8 @@ export default function Board({ selected, onSelect }: { selected: string | null;
       )}
     </div>
   );
+}
+
+function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return <button type="button" role="menuitem" onClick={onClick} className="block w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50">{children}</button>;
 }
