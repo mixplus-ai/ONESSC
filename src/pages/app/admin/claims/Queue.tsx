@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ClaimPieces } from "../../claims/ClaimPieces";
+import { Stepper } from "../../../../components/Stepper";
 import { Alert, Badge, Button, Card, Empty, Field, Input, Select, Spinner, Textarea, cx } from "../../../../components/ui";
 import { useAuth } from "../../../../lib/auth";
 import {
@@ -20,15 +21,16 @@ const actorName = (staff: StaffOpt[], id: string | null) => {
   return s ? s.full_name || s.email : "ลูกค้า";
 };
 
-type QTab = "new" | "progress" | "done" | "returned" | "ship" | "mine" | "all";
-const QTABS: { key: QTab; label: string; match: (c: Claim, me: string) => boolean }[] = [
-  { key: "new", label: "เคลมใหม่", match: (c) => c.status === "submitted" },
-  { key: "progress", label: "กำลังดำเนินการ", match: (c) => c.status === "in_progress" },
-  { key: "done", label: "รอลูกค้าส่งคืน", match: (c) => c.status === "done" },
-  { key: "returned", label: "รอตรวจรับของคืน", match: (c) => c.status === "returned" },
-  { key: "ship", label: "สลิปค่าส่งรอตรวจ", match: (c) => c.ship_status === "slip" },
-  { key: "mine", label: "ที่ฉันรับผิดชอบ", match: (c, me) => c.assigned_to === me && !["closed", "rejected"].includes(c.status) },
-  { key: "all", label: "ทั้งหมด", match: () => true },
+type QTab = "new" | "progress" | "done" | "returned" | "ship" | "mine" | "closed" | "all";
+const QTABS: { key: QTab; label: string; hint: string; match: (c: Claim, me: string) => boolean }[] = [
+  { key: "new", label: "เคลมใหม่", hint: "รอรับเรื่อง", match: (c) => c.status === "submitted" },
+  { key: "progress", label: "กำลังดำเนินการ", hint: "ส่งซ่อม / เปลี่ยน", match: (c) => c.status === "in_progress" },
+  { key: "done", label: "รอลูกค้าส่งคืน", hint: "ส่งใบเคลมแล้ว", match: (c) => c.status === "done" },
+  { key: "returned", label: "รอตรวจรับของคืน", hint: "ตรวจ SN แล้วปิดงาน", match: (c) => c.status === "returned" },
+  { key: "ship", label: "สลิปค่าส่งรอตรวจ", hint: "ตรวจยอดโอน", match: (c) => c.ship_status === "slip" },
+  { key: "mine", label: "งานของฉัน", hint: "ที่ฉันรับผิดชอบ", match: (c, me) => c.assigned_to === me && !["closed", "rejected"].includes(c.status) },
+  { key: "closed", label: "ปิดแล้ว", hint: "ปิดงาน / ไม่อนุมัติ", match: (c) => ["closed", "rejected"].includes(c.status) },
+  { key: "all", label: "ทั้งหมด", hint: "ทุกสถานะ", match: () => true },
 ];
 const NEXT: Record<ClaimStatus, { to: ClaimStatus; label: string; variant?: "primary" | "secondary" | "danger" | "sun" }[]> = {
   submitted: [{ to: "in_progress", label: "เริ่มดำเนินการ", variant: "sun" }, { to: "rejected", label: "ไม่อนุมัติ", variant: "danger" }],
@@ -38,6 +40,9 @@ const NEXT: Record<ClaimStatus, { to: ClaimStatus; label: string; variant?: "pri
   closed: [{ to: "returned", label: "เปิดงานอีกครั้ง", variant: "secondary" }],
   rejected: [{ to: "submitted", label: "เปิดเคลมอีกครั้ง", variant: "secondary" }],
 };
+
+const FLOW = ["แจ้งเคลม", "ดำเนินการ", "รอลูกค้าส่งคืน", "ตรวจรับคืน", "ปิดงาน"];
+const flowAt = (s: ClaimStatus) => ({ submitted: 0, rejected: 1, in_progress: 1, done: 2, returned: 3, closed: 4 })[s];
 
 /** Days a claim has been open (since it was reported); null once closed or rejected. */
 export const openDays = (c: Claim) =>
@@ -80,7 +85,7 @@ function Details({ c }: { c: Claim }) {
   );
 }
 
-function QueueCard({ c, onOpenBoard, snChanges }: { c: Claim; onOpenBoard: (id: string) => void; snChanges: SnChange[] }) {
+function QueueCard({ c, onOpenBoard, snChanges, defaultOpen = false }: { c: Claim; onOpenBoard: (id: string) => void; snChanges: SnChange[]; defaultOpen?: boolean }) {
   const { session, isAdmin, can } = useAuth();
   const { staff, canEdit, reload, brands } = useBoard();
   const me = session?.user.id ?? "";
@@ -89,7 +94,7 @@ function QueueCard({ c, onOpenBoard, snChanges }: { c: Claim; onOpenBoard: (id: 
   // ปิดงาน / เปิดงานที่ปิดแล้ว: only Admin or the staff responsible (DB enforces the same rule)
   const canClose = isAdmin || mine;
   const touchesClose = (to: ClaimStatus) => to === "closed" || c.status === "closed";
-  const [open, setOpen] = useState(c.status === "submitted");
+  const [open, setOpen] = useState(defaultOpen);
   const [files, setFiles] = useState<ClaimFile[] | null>(null);
   const [events, setEvents] = useState<ClaimEvent[]>([]);
   const [note, setNote] = useState(c.customer_note ?? "");
@@ -137,80 +142,120 @@ function QueueCard({ c, onOpenBoard, snChanges }: { c: Claim; onOpenBoard: (id: 
     setBusy("");
   }
 
-  return (
-    <Card className="!p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <button type="button" onClick={() => onOpenBoard(c.id)} className="font-mono text-lg font-bold text-navy-900 hover:underline" title="เปิดในผัง 5 ขั้น">{c.claim_no}</button>
-          <p className="text-xs text-slate-500">แจ้งเมื่อ {fmtThaiTime(c.created_at)}{c.legacy_ref ? ` · อ้างอิง ${c.legacy_ref}` : ""}</p>
-        </div>
-        <div className="text-sm">
-          <p className="font-medium text-navy-900">{[brands.find((b) => b.id === c.brand_id)?.name, productTypeLabel(c.product_type), c.model].filter(Boolean).join(" · ")}</p>
-          <p className="text-xs text-slate-500">{c.qty} ชิ้น · SN {c.reported_sns.slice(0, 3).join(", ") || "-"}{c.reported_sns.length > 3 ? ` +${c.reported_sns.length - 3}` : ""}</p>
-        </div>
-        <div className="flex flex-col items-end gap-1">
-          <span className="flex flex-wrap items-center justify-end gap-1"><AgeBadge c={c} />{c.ship_status && c.ship_status !== "paid" && <Badge tone={SHIP_STATUS[c.ship_status].tone}>{SHIP_STATUS[c.ship_status].label}</Badge>}<Badge tone={st.tone}>{st.label}</Badge></span>
-          <span className={cx("text-xs", c.assigned_to ? "text-slate-600" : "font-semibold text-amber-700")}>{staffName(staff, c.assigned_to)}</span>
-        </div>
-      </div>
+  const product = [brands.find((b) => b.id === c.brand_id)?.name, productTypeLabel(c.product_type), c.model].filter(Boolean).join(" · ");
+  const snText = `${c.reported_sns.slice(0, 2).join(", ") || "-"}${c.reported_sns.length > 2 ? ` +${c.reported_sns.length - 2}` : ""}`;
+  const canTake = !c.assigned_to && (can("claims.handle") || canEdit);
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {!c.assigned_to && (can("claims.handle") || canEdit) && <Button onClick={take} loading={busy === "take"}>รับเรื่อง</Button>}
-        {canEdit && (
-          <Select className="!w-auto !py-1.5" value={c.assigned_to ?? ""} onChange={(e) => assign(e.target.value)} aria-label="มอบหมายผู้รับผิดชอบ">
-            <option value="">— มอบหมายให้ —</option>
-            {staff.map((s) => <option key={s.id} value={s.id}>{s.full_name || s.email}</option>)}
-          </Select>
-        )}
-        <button type="button" onClick={() => setOpen((o) => !o)} className="text-sm font-semibold text-navy-700 hover:underline">{open ? "ซ่อน" : "รายละเอียด / อัปเดตสถานะ"}</button>
+  return (
+    <Card className={cx("overflow-hidden !p-0", open && "ring-2 ring-navy-200")}>
+      {/* one-line summary: click anywhere to open */}
+      <div className="flex items-center gap-3 p-3">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+          className="grid min-w-0 flex-1 gap-x-4 gap-y-1 text-left sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)_14rem] sm:items-center">
+          <span>
+            <span className="block font-mono font-bold text-navy-900">{c.claim_no}</span>
+            <span className="block text-xs text-slate-500">{fmtThaiTime(c.created_at)}</span>
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-medium text-navy-900">{c.company_name || c.contact_name || "-"}</span>
+            <span className="block truncate text-xs text-slate-500">{[c.contact_name, c.contact_phone].filter(Boolean).join(" · ")}</span>
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm text-slate-800">{product || "-"}</span>
+            <span className="block truncate text-xs text-slate-500">{c.qty} ชิ้น · SN <span className="font-mono">{snText}</span></span>
+          </span>
+          <span className="flex flex-wrap items-center gap-1 sm:justify-end">
+            <AgeBadge c={c} />
+            {c.ship_status && c.ship_status !== "paid" && <Badge tone={SHIP_STATUS[c.ship_status].tone}>{SHIP_STATUS[c.ship_status].label}</Badge>}
+            <Badge tone={st.tone}>{st.label}</Badge>
+          </span>
+        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {canTake
+            ? <Button className="!px-3 !py-1.5" onClick={take} loading={busy === "take"}>รับเรื่อง</Button>
+            : <span className={cx("hidden max-w-[9rem] truncate text-xs md:inline", c.assigned_to ? "text-slate-600" : "font-semibold text-amber-700")} title="ผู้รับผิดชอบ">{staffName(staff, c.assigned_to)}</span>}
+          <button type="button" onClick={() => setOpen((o) => !o)} aria-label={open ? "ซ่อน" : "เปิดรายละเอียด"}
+            className={cx("grid h-8 w-8 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100", open && "rotate-180")}>▾</button>
+        </div>
       </div>
 
       {open && (
-        <div className="mt-4 space-y-4 border-t border-slate-100 pt-4">
-          <Details c={c} />
-          <ClaimSnStock c={c} />
-          <SnChangeHistory rows={snChanges} />
-          {canHandle && <CaseBox c={c} reload={reload} />}
-          {(c.delivery_type === "shipping" || c.ship_status) && <ShippingBox c={c} canHandle={canHandle} reload={reload} />}
-          <div>
-            <p className="mb-1 text-sm font-medium text-slate-700">ไฟล์</p>
-            {files === null ? <Spinner className="h-4 w-4" /> : files.length === 0 ? <p className="text-sm text-slate-500">ไม่มีไฟล์แนบ</p> : (
-              <ul className="flex flex-wrap gap-2">
-                {files.map((f) => (
-                  <li key={f.id}><button type="button" onClick={() => openClaimFile(f.path)} className="rounded-full bg-slate-100 px-3 py-1 text-xs hover:bg-slate-200">{FILE_KIND[f.kind]} · {f.file_name ?? "ไฟล์"}</button></li>
-                ))}
-              </ul>
+        <div className="grid gap-4 border-t border-slate-100 bg-slate-50/60 p-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          {/* left: what the customer reported */}
+          <div className="min-w-0 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500">แจ้งเมื่อ {fmtThaiTime(c.created_at)}{c.legacy_ref ? ` · อ้างอิง ${c.legacy_ref}` : ""}</p>
+              <button type="button" onClick={() => onOpenBoard(c.id)} className="text-sm font-semibold text-navy-700 hover:underline">เปิดผัง 5 ขั้นตอน →</button>
+            </div>
+            <Details c={c} />
+            <ClaimSnStock c={c} />
+            <SnChangeHistory rows={snChanges} />
+            {canHandle && <CaseBox c={c} reload={reload} />}
+            {(c.delivery_type === "shipping" || c.ship_status) && <ShippingBox c={c} canHandle={canHandle} reload={reload} />}
+            <div>
+              <p className="mb-1 text-sm font-medium text-slate-700">ไฟล์แนบ</p>
+              {files === null ? <Spinner className="h-4 w-4" /> : files.length === 0 ? <p className="text-sm text-slate-500">ไม่มีไฟล์แนบ</p> : (
+                <ul className="flex flex-wrap gap-2">
+                  {files.map((f) => (
+                    <li key={f.id}><button type="button" onClick={() => openClaimFile(f.path)} className="rounded-full bg-white px-3 py-1 text-xs ring-1 ring-slate-200 hover:bg-slate-100">{FILE_KIND[f.kind]} · {f.file_name ?? "ไฟล์"}</button></li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {events.length > 0 && (
+              <div>
+                <p className="mb-1 text-sm font-medium text-slate-700">ประวัติ</p>
+                <ul className="space-y-0.5 text-xs text-slate-500">
+                  {events.map((e) => <li key={e.id}>{fmtThaiTime(e.created_at)} · {CLAIM_STATUS[e.status]?.label ?? e.status} · {actorName(staff, e.actor_id)}{e.note ? ` — ${e.note}` : ""}</li>)}
+                </ul>
+              </div>
             )}
           </div>
-          {canHandle ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="ข้อความถึงลูกค้า" hint="แสดงในหน้าเคลมของลูกค้าและในอีเมล"><Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-              <Field label="SN ที่ต้องส่งคืน (ใช้ตรวจตอนลูกค้าส่งของกลับ)" hint="แก้ได้ถ้าลูกค้าแนบเป็นไฟล์ Excel"><Textarea rows={3} className="font-mono" value={sns} onChange={(e) => setSns(e.target.value)} /></Field>
-              <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
-                <Button variant="secondary" onClick={() => docRef.current?.click()} loading={busy === "doc"}>{c.claim_doc_path ? "อัปโหลดใบเคลมใหม่" : "อัปโหลดใบเคลมสินค้า"}</Button>
-                {c.claim_doc_path && <button type="button" className="text-sm text-navy-700 underline" onClick={() => openClaimFile(c.claim_doc_path!)}>ดูใบเคลม</button>}
-                <input ref={docRef} type="file" hidden accept="application/pdf,image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadDoc(f); }} />
-              </div>
-              <div className="sm:col-span-2 flex flex-wrap gap-2">
-                {NEXT[c.status].filter((n) => canClose || !touchesClose(n.to)).map((n) => (
-                  <Button key={n.to} variant={n.variant} onClick={() => setStatus(n.to)} loading={busy === n.to} disabled={Boolean(busy)}>{n.label}</Button>
-                ))}
-                {!canClose && NEXT[c.status].some((n) => touchesClose(n.to)) && (
-                  <span className="self-center text-xs text-slate-500">ปิดงานได้เฉพาะ Admin หรือผู้รับผิดชอบ ({actorName(staff, c.assigned_to)})</span>
-                )}
-                {c.status === "closed" && c.closed_by && <span className="self-center text-xs text-slate-500">ปิดงานโดย {actorName(staff, c.closed_by)}</span>}
-                {note.trim() !== (c.customer_note ?? "") && <Button variant="ghost" onClick={() => setStatus(c.status)} loading={busy === c.status}>บันทึกข้อความ</Button>}
-              </div>
+
+          {/* right: everything staff do on this claim */}
+          <div className="h-fit space-y-3 rounded-xl bg-white p-4 ring-1 ring-slate-200 lg:sticky lg:top-4">
+            <p className="font-semibold text-navy-900">อัปเดตงาน</p>
+            <div className="-mt-3"><Stepper steps={FLOW} current={flowAt(c.status)} stopped={c.status === "rejected" ? "ไม่อนุมัติ / ยกเลิก" : undefined} /></div>
+            <div className="text-sm">
+              <span className="text-slate-500">ผู้รับผิดชอบ: </span>
+              <span className={cx(c.assigned_to ? "font-medium text-navy-900" : "font-semibold text-amber-700")}>{staffName(staff, c.assigned_to)}</span>
             </div>
-          ) : (
-            <Alert tone="amber">{can("claims.handle") ? "รับเรื่องก่อนจึงจะเปลี่ยนสถานะหรืออัปโหลดใบเคลมได้" : "ดูได้อย่างเดียว · ขอสิทธิ์ “รับเรื่อง เปลี่ยนสถานะ” จาก Admin เพื่อดูแลเคลม"}</Alert>
-          )}
-          {err && <Alert>{err}</Alert>}
-          {events.length > 0 && (
-            <ul className="space-y-0.5 text-xs text-slate-500">
-              {events.map((e) => <li key={e.id}>{fmtThaiTime(e.created_at)} · {CLAIM_STATUS[e.status]?.label ?? e.status} · {actorName(staff, e.actor_id)}{e.note ? ` — ${e.note}` : ""}</li>)}
-            </ul>
-          )}
+            {canEdit && (
+              <Select className="!py-1.5" value={c.assigned_to ?? ""} onChange={(e) => assign(e.target.value)} aria-label="มอบหมายผู้รับผิดชอบ">
+                <option value="">— มอบหมายให้ —</option>
+                {staff.map((s) => <option key={s.id} value={s.id}>{s.full_name || s.email}</option>)}
+              </Select>
+            )}
+            {canHandle ? (
+              <>
+                <div className="flex flex-col gap-2">
+                  {NEXT[c.status].filter((n) => canClose || !touchesClose(n.to)).map((n) => (
+                    <Button key={n.to} variant={n.variant} className="w-full" onClick={() => setStatus(n.to)} loading={busy === n.to} disabled={Boolean(busy)}>{n.label}</Button>
+                  ))}
+                </div>
+                {!canClose && NEXT[c.status].some((n) => touchesClose(n.to)) && (
+                  <p className="text-xs text-slate-500">ปิดงานได้เฉพาะ Admin หรือผู้รับผิดชอบ ({actorName(staff, c.assigned_to)})</p>
+                )}
+                {c.status === "closed" && c.closed_by && <p className="text-xs text-slate-500">ปิดงานโดย {actorName(staff, c.closed_by)}</p>}
+                <Field label="ข้อความถึงลูกค้า" hint="แสดงในหน้าเคลมของลูกค้าและในอีเมล"><Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+                {note.trim() !== (c.customer_note ?? "") && <Button variant="secondary" className="w-full" onClick={() => setStatus(c.status)} loading={busy === c.status}>บันทึกข้อความ</Button>}
+                <details className="rounded-lg bg-slate-50 p-2 text-sm">
+                  <summary className="cursor-pointer font-medium text-slate-700">ใบเคลม และ SN ที่ต้องส่งคืน</summary>
+                  <div className="mt-2 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="secondary" className="!py-1.5" onClick={() => docRef.current?.click()} loading={busy === "doc"}>{c.claim_doc_path ? "อัปโหลดใบเคลมใหม่" : "อัปโหลดใบเคลมสินค้า"}</Button>
+                      {c.claim_doc_path && <button type="button" className="text-sm text-navy-700 underline" onClick={() => openClaimFile(c.claim_doc_path!)}>ดูใบเคลม</button>}
+                      <input ref={docRef} type="file" hidden accept="application/pdf,image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadDoc(f); }} />
+                    </div>
+                    <Field label="SN ที่ต้องส่งคืน" hint="ใช้ตรวจตอนลูกค้าส่งของกลับ · แก้ได้ถ้าลูกค้าแนบเป็นไฟล์ Excel"><Textarea rows={3} className="font-mono" value={sns} onChange={(e) => setSns(e.target.value)} /></Field>
+                  </div>
+                </details>
+              </>
+            ) : (
+              <Alert tone="amber">{can("claims.handle") ? "กด “รับเรื่อง” ก่อนจึงจะเปลี่ยนสถานะหรืออัปโหลดใบเคลมได้" : "ดูได้อย่างเดียว · ขอสิทธิ์ “รับเรื่อง เปลี่ยนสถานะ” จาก Admin เพื่อดูแลเคลม"}</Alert>
+            )}
+            {err && <Alert>{err}</Alert>}
+          </div>
         </div>
       )}
     </Card>
@@ -236,13 +281,17 @@ export default function Queue({ onOpenBoard }: { onOpenBoard: (id: string) => vo
   const late = customer.filter((c) => (openDays(c) ?? -1) > 7).length;
   return (
     <div>
-      <div className="mb-4 flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1" role="tablist">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8" role="tablist">
         {QTABS.map((x) => {
           const n = customer.filter((c) => x.match(c, me)).length;
+          const active = tab === x.key;
+          const urgent = n > 0 && ["new", "returned", "ship"].includes(x.key);
           return (
-            <button key={x.key} role="tab" aria-selected={tab === x.key} onClick={() => setTab(x.key)}
-              className={cx("rounded-lg px-3 py-1.5 text-sm font-medium", tab === x.key ? "bg-white text-navy-900 shadow-sm" : "text-slate-600 hover:text-navy-800")}>
-              {x.label}{x.key !== "all" && n > 0 && <span className="ml-1.5 rounded-full bg-sun-500 px-1.5 text-xs text-navy-950">{n}</span>}
+            <button key={x.key} role="tab" aria-selected={active} onClick={() => setTab(x.key)}
+              className={cx("rounded-xl p-2.5 text-left ring-1 transition", active ? "bg-navy-800 text-white ring-navy-800" : "bg-white ring-slate-200 hover:ring-navy-300")}>
+              <span className={cx("block text-xl font-bold", !active && (urgent ? "text-amber-600" : "text-navy-900"))}>{n.toLocaleString()}</span>
+              <span className="block text-sm font-medium leading-tight">{x.label}</span>
+              <span className={cx("block text-[11px]", active ? "text-white/70" : "text-slate-500")}>{x.hint}</span>
             </button>
           );
         })}
@@ -260,7 +309,9 @@ export default function Queue({ onOpenBoard }: { onOpenBoard: (id: string) => vo
           <option value="old">ค้างนานสุดก่อน</option>
         </Select>
       </div>
-      {rows.length === 0 ? <Empty>ไม่มีรายการ</Empty> : <div className="space-y-3">{rows.slice(0, 200).map((c) => <QueueCard key={c.id} c={c} onOpenBoard={onOpenBoard} snChanges={sn.rows.filter((r) => r.claim_id === c.id)} />)}</div>}
+      <p className="mb-2 text-xs text-slate-500">{rows.length.toLocaleString()} รายการ · กดที่แถวเพื่อดูรายละเอียดและอัปเดตงาน</p>
+      {rows.length === 0 ? <Empty>ไม่มีรายการในหมวดนี้</Empty> : <div className="space-y-2">{rows.slice(0, 200).map((c) => <QueueCard key={c.id} c={c} onOpenBoard={onOpenBoard} defaultOpen={rows.length === 1} snChanges={sn.rows.filter((r) => r.claim_id === c.id)} />)}</div>}
+      {rows.length > 200 && <p className="mt-2 text-center text-xs text-slate-500">แสดง 200 รายการแรก ค้นหาเพื่อกรองเพิ่ม</p>}
     </div>
   );
 }
