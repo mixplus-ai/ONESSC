@@ -5,7 +5,7 @@ import { FileUpload, GalleryUpload, IMAGE_SIZES, ImageUpload } from "../../../co
 import { BoxIcon, XIcon } from "../../../components/icons";
 import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, PageTitle, Select, Textarea, cx } from "../../../components/ui";
 import { useAuth } from "../../../lib/auth";
-import { fmtWarranty, fmtWarrantyPair, formatBaht, pickSlug, productImage, slugify, specialPrice, uploadProductFile, type Brand, type Category, type Product, type Spec, type Variant } from "../../../lib/catalog";
+import { fmtWarranty, fmtWarrantyPair, formatBaht, formatQty, pickSlug, productImage, slugify, specialPrice, uploadProductFile, type Brand, type Category, type Package, type Product, type Spec, type Variant } from "../../../lib/catalog";
 import { useRows } from "../../../lib/content";
 import { errorMessage, supabase } from "../../../lib/supabase";
 import { Tabs } from "../MyRequests";
@@ -62,6 +62,10 @@ function ProductEditor({ initial, brands, categories, takenSlugs, onClose }: { i
   const [tagText, setTagText] = useState((initial.tags ?? []).join(", "));
   const [specPaste, setSpecPaste] = useState("");
   const [moveSku, setMoveSku] = useState("");
+  // packages built in โปรโมชั่นและแพ็กเกจ can be pulled in as a SKU of this product
+  const pkgs = useRows<Package & { package_items: { qty: number; sort: number; product_variants: { sku: string; products: { name: string } | null } | null }[] }>(() =>
+    supabase.from("packages").select("*, package_items(qty, sort, product_variants(sku, products(name)))").order("sort").order("name"),
+  );
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -152,6 +156,21 @@ function ProductEditor({ initial, brands, categories, takenSlugs, onClose }: { i
     onClose(true);
   }
 
+  /** "+ ดึงจากแพ็กเกจ": a new SKU row filled from a package (code, name, price, its items as detail) */
+  function addFromPackage(id: string) {
+    const pk = pkgs.rows.find((x) => x.id === id);
+    if (!pk) return;
+    const sku = (pk.code || slugify(pk.slug || pk.name).toUpperCase()).slice(0, 40);
+    if (variants.some((v) => v.sku.trim().toUpperCase() === sku.toUpperCase())) return setErr(`รหัส ${sku} มีอยู่ในรุ่นนี้แล้ว`);
+    const detail = [...(pk.package_items ?? [])]
+      .sort((a, b) => a.sort - b.sort)
+      .map((i) => `${i.product_variants?.products?.name ?? i.product_variants?.sku ?? ""} ×${formatQty(i.qty)}`)
+      .join(", ");
+    setErr("");
+    setVariants((vs) => [...vs, { ...newVariant(vs.length), sku, name: pk.name, unit: "ชุด", base_price: pk.price != null ? Number(pk.price) : null, detail: pk.summary ? `${pk.summary} (${detail})` : detail }]);
+    setMsg(`ดึงแพ็กเกจ ${pk.name} เป็นรหัส ${sku} แล้ว ตรวจราคา/รายละเอียด แล้วกดบันทึก`);
+  }
+
   async function moveIn() {
     if (!p.id) return setErr("บันทึกสินค้านี้ก่อน แล้วจึงดึงรหัสจากสินค้าอื่นเข้ามา");
     const sku = moveSku.trim();
@@ -232,7 +251,19 @@ function ProductEditor({ initial, brands, categories, takenSlugs, onClose }: { i
                 <div className="sm:col-span-2 lg:col-span-7"><Field label="รายละเอียดเฉพาะรหัสนี้"><Input value={v.detail ?? ""} onChange={(e) => setV(v._key, { detail: e.target.value })} /></Field></div>
               </div>
             ))}
-            <button type="button" onClick={() => setVariants((vs) => [...vs, newVariant(vs.length)])} className="text-sm font-semibold text-navy-700 hover:underline">+ เพิ่มรหัสสินค้า</button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={() => setVariants((vs) => [...vs, newVariant(vs.length)])} className="text-sm font-semibold text-navy-700 hover:underline">+ เพิ่มรหัสสินค้า</button>
+              {pkgs.rows.length > 0 && (
+                <Select className="!w-auto max-w-xs !py-1 text-sm" value="" aria-label="ดึงจากแพ็กเกจ" onChange={(e) => addFromPackage(e.target.value)}>
+                  <option value="">+ ดึงจากแพ็กเกจที่สร้างไว้…</option>
+                  {pkgs.rows.map((pk) => (
+                    <option key={pk.id} value={pk.id} disabled={variants.some((v) => v.sku.trim().toUpperCase() === (pk.code ?? "").toUpperCase())}>
+                      {pk.code ? `${pk.code} · ` : ""}{pk.name} — {formatBaht(pk.price)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </div>
           </div>
         </div>
 

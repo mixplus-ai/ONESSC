@@ -64,6 +64,18 @@ function VariantPicker({ variants, exclude, onPick }: { variants: VRow[]; exclud
   );
 }
 
+/** Items split by the product's brand (A–Z, "ไม่มีแบรนด์" last), keeping their order inside each brand. */
+function groupByBrand<T>(items: T[], variantOf: (i: T) => VRow | undefined) {
+  const m = new Map<string, { key: string; name: string; items: T[] }>();
+  for (const i of items) {
+    const b = variantOf(i)?.products?.brands;
+    const key = b?.id ?? "-";
+    if (!m.has(key)) m.set(key, { key, name: b?.name ?? "ไม่มีแบรนด์", items: [] });
+    m.get(key)!.items.push(i);
+  }
+  return [...m.values()].sort((a, b) => (a.key === "-" ? 1 : b.key === "-" ? -1 : a.name.localeCompare(b.name)));
+}
+
 /** Sellable qty per SKU from the staff stock board (sheet available minus holds made in the app). */
 function useStockBoard() {
   const [m, setM] = useState<Map<string, number>>(new Map());
@@ -75,9 +87,10 @@ function useStockBoard() {
 
 function PromotionEditor({ initial, variants, onClose }: { initial: Partial<Promotion>; variants: VRow[]; onClose: (saved: boolean) => void }) {
   const [p, setP] = useState<Partial<Promotion>>({ is_published: false, sort: 0, ...initial });
-  const [items, setItems] = useState<{ variant_id: string; promo_price: string }[]>(
-    (initial.promotion_items ?? []).map((i) => ({ variant_id: i.variant_id, promo_price: String(i.promo_price) })),
+  const [items, setItems] = useState<{ variant_id: string; promo_price: string; full_price: string }[]>(
+    (initial.promotion_items ?? []).map((i) => ({ variant_id: i.variant_id, promo_price: String(i.promo_price), full_price: i.full_price != null ? String(i.full_price) : "" })),
   );
+  const setItem = (id: string, patch: Partial<(typeof items)[number]>) => setItems(items.map((x) => (x.variant_id === id ? { ...x, ...patch } : x)));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const byId = useMemo(() => new Map(variants.map((v) => [v.id, v])), [variants]);
@@ -87,7 +100,7 @@ function PromotionEditor({ initial, variants, onClose }: { initial: Partial<Prom
     setErr("");
     if (p.starts_at && p.ends_at && new Date(p.ends_at) <= new Date(p.starts_at)) return setErr("วันสิ้นสุดต้องอยู่หลังวันเริ่ม");
     if (p.is_published && !items.length) return setErr("เลือกสินค้าอย่างน้อย 1 รายการก่อนเผยแพร่");
-    const over = items.find((i) => { const b = byId.get(i.variant_id)?.base_price; return b != null && Number(i.promo_price) > Number(b); });
+    const over = items.find((i) => { const b = i.full_price !== "" ? Number(i.full_price) : byId.get(i.variant_id)?.base_price; return b != null && Number(i.promo_price) > Number(b); });
     if (over && !confirm(`ราคาโปรของ ${byId.get(over.variant_id)?.sku} สูงกว่าราคาปกติ บันทึกต่อไหม?`)) return;
     setBusy(true);
     try {
@@ -111,7 +124,7 @@ function PromotionEditor({ initial, variants, onClose }: { initial: Partial<Prom
       }
       const { error: dErr } = await supabase.from("promotion_items").delete().eq("promotion_id", id);
       if (dErr) throw dErr;
-      const rows = items.filter((i) => i.promo_price !== "").map((i) => ({ promotion_id: id, variant_id: i.variant_id, promo_price: Number(i.promo_price) }));
+      const rows = items.filter((i) => i.promo_price !== "").map((i) => ({ promotion_id: id, variant_id: i.variant_id, promo_price: Number(i.promo_price), full_price: i.full_price === "" ? null : Number(i.full_price) }));
       if (rows.length) {
         const { error } = await supabase.from("promotion_items").insert(rows);
         if (error) throw error;
@@ -144,20 +157,37 @@ function PromotionEditor({ initial, variants, onClose }: { initial: Partial<Prom
           <Field label="ลำดับ"><Input type="number" value={p.sort ?? 0} onChange={(e) => setP({ ...p, sort: Number(e.target.value) || 0 })} /></Field>
         </div>
         <div className="sm:col-span-2 lg:col-span-4">
-          <h3 className="mb-2 font-semibold text-navy-900">สินค้าในโปรโมชั่น (ราคาโปรเห็นเหมือนกันทุกคน)</h3>
-          <div className="space-y-2">
-            {items.map((i) => {
-              const v = byId.get(i.variant_id);
-              return (
-                <div key={i.variant_id} className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 p-2 text-sm">
-                  <span className="min-w-0 flex-1"><span className="font-mono text-xs text-slate-500">{v?.sku}</span> · {v?.products?.name}</span>
-                  <span className="text-slate-400">ปกติ {formatBaht(v?.base_price)}</span>
-                  <Input className="!w-32" type="number" min="0" step="0.01" required value={i.promo_price} onChange={(e) => setItems(items.map((x) => (x.variant_id === i.variant_id ? { ...x, promo_price: e.target.value } : x)))} placeholder="ราคาโปร" />
-                  <button type="button" onClick={() => setItems(items.filter((x) => x.variant_id !== i.variant_id))} className="text-slate-400 hover:text-red-600" aria-label="เอาออก"><XIcon className="h-4 w-4" /></button>
+          <h3 className="font-semibold text-navy-900">สินค้าในโปรโมชั่น (ราคาโปรเห็นเหมือนกันทุกคน)</h3>
+          <p className="mb-2 text-xs text-slate-500">แบ่งกลุ่มตามแบรนด์อัตโนมัติ · ราคาเต็ม = ราคาที่ขีดฆ่าให้ลูกค้าเห็น (ว่าง = ใช้ราคาปกติของรหัสสินค้า)</p>
+          <div className="space-y-3">
+            {groupByBrand(items, (i) => byId.get(i.variant_id)).map((g) => (
+              <div key={g.key} className="rounded-xl ring-1 ring-slate-200">
+                <p className="flex items-center justify-between rounded-t-xl bg-slate-100 px-3 py-1.5 text-sm font-semibold text-navy-800">
+                  <span>{g.name}</span><span className="text-xs font-normal text-slate-500">{g.items.length} รายการ</span>
+                </p>
+                <div className="space-y-1 p-2">
+                  {g.items.map((i) => {
+                    const v = byId.get(i.variant_id);
+                    const full = i.full_price !== "" ? Number(i.full_price) : v?.base_price != null ? Number(v.base_price) : null;
+                    const off = full && i.promo_price !== "" && Number(i.promo_price) < full ? Math.round((1 - Number(i.promo_price) / full) * 100) : 0;
+                    return (
+                      <div key={i.variant_id} className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 p-2 text-sm">
+                        <span className="min-w-0 flex-1"><span className="font-mono text-xs text-slate-500">{v?.sku}</span> · {v?.products?.name}</span>
+                        <label className="flex items-center gap-1 text-xs text-slate-500">ราคาเต็ม
+                          <Input className="!w-28" type="number" min="0" step="0.01" value={i.full_price} placeholder={v?.base_price != null ? String(v.base_price) : "ราคาปกติ"} onChange={(e) => setItem(i.variant_id, { full_price: e.target.value })} />
+                        </label>
+                        <label className="flex items-center gap-1 text-xs text-slate-500">ราคาโปร
+                          <Input className="!w-28" type="number" min="0" step="0.01" required value={i.promo_price} onChange={(e) => setItem(i.variant_id, { promo_price: e.target.value })} placeholder="ราคาโปร" />
+                        </label>
+                        <span className={off ? "w-14 text-xs font-bold text-red-600" : "w-14"}>{off ? `ลด ${off}%` : ""}</span>
+                        <button type="button" onClick={() => setItems(items.filter((x) => x.variant_id !== i.variant_id))} className="text-slate-400 hover:text-red-600" aria-label="เอาออก"><XIcon className="h-4 w-4" /></button>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
-            <VariantPicker variants={variants} exclude={new Set(items.map((i) => i.variant_id))} onPick={(v) => setItems([...items, { variant_id: v.id, promo_price: v.base_price?.toString() ?? "" }])} />
+              </div>
+            ))}
+            <VariantPicker variants={variants} exclude={new Set(items.map((i) => i.variant_id))} onPick={(v) => setItems([...items, { variant_id: v.id, promo_price: v.base_price?.toString() ?? "", full_price: "" }])} />
           </div>
         </div>
         {err && <div className="sm:col-span-2 lg:col-span-4"><Alert>{err}</Alert></div>}
@@ -180,6 +210,7 @@ function PackageEditor({ initial, variants, takenSlugs, onClose }: { initial: Pa
   const [err, setErr] = useState("");
   const byId = useMemo(() => new Map(variants.map((v) => [v.id, v])), [variants]);
   const sumBase = items.reduce((s, i) => s + Number(byId.get(i.variant_id)?.base_price ?? 0) * Number(i.qty || 0), 0);
+  const full = p.full_price != null ? Number(p.full_price) : sumBase;
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -196,6 +227,7 @@ function PackageEditor({ initial, variants, takenSlugs, onClose }: { initial: Pa
         description: p.description || null,
         cover_url: p.cover_url || null,
         price: p.price ?? null,
+        full_price: p.full_price ?? null,
         starts_at: p.starts_at || null,
         ends_at: p.ends_at || null,
         is_published: !!p.is_published,
@@ -238,21 +270,23 @@ function PackageEditor({ initial, variants, takenSlugs, onClose }: { initial: Pa
         <div className="sm:col-span-2"><Field label="ชื่อแพ็กเกจ" required><Input required value={p.name ?? ""} onChange={(e) => setP({ ...p, name: e.target.value })} /></Field></div>
         <Field label="รหัสแพ็กเกจ" hint="ใช้เหมือนรหัสสินค้า เช่น PKG-10K"><Input className="font-mono" value={p.code ?? ""} placeholder="PKG-001" pattern="[A-Za-z0-9][A-Za-z0-9._/\-]{0,39}" onChange={(e) => setP({ ...p, code: e.target.value.toUpperCase() })} /></Field>
         <Field label="slug"><Input value={p.slug ?? ""} placeholder={slugify(p.name || "package")} onChange={(e) => setP({ ...p, slug: e.target.value.toLowerCase() })} pattern="[a-z0-9][a-z0-9-]*" /></Field>
+        <Field label="ราคาเต็ม" hint={`ว่าง = รวมราคาปกติของสินค้า (${formatBaht(sumBase)})`}>
+          <Input type="number" min="0" step="0.01" value={p.full_price ?? ""} placeholder={sumBase ? String(sumBase) : ""} onChange={(e) => setP({ ...p, full_price: e.target.value === "" ? null : Number(e.target.value) })} />
+        </Field>
         <Field
           label="ราคาแพ็กเกจ (ราคาลด)"
           hint={
             <span className="flex flex-wrap items-center gap-x-2">
-              <span>ราคาเต็ม {formatBaht(sumBase)}</span>
-              {sumBase > 0 && p.price != null && p.price < sumBase && <span className="font-semibold text-red-600">ลด {Math.round((1 - p.price / sumBase) * 100)}%</span>}
-              {sumBase > 0 && (
+              {full > 0 && p.price != null && p.price < full && <span className="font-semibold text-red-600">ลด {Math.round((1 - p.price / full) * 100)}% · ประหยัด {formatBaht(full - p.price)}</span>}
+              {full > 0 && (
                 <span className="flex items-center gap-1">
-                  · ลด
+                  ลด
                   <input
                     type="number" min="1" max="99" placeholder="%" aria-label="ลดกี่เปอร์เซ็นต์"
                     className="w-12 rounded border border-slate-300 px-1 py-0.5 text-xs"
-                    onChange={(e) => { const x = Number(e.target.value); if (x > 0 && x < 100) setP({ ...p, price: Math.round(sumBase * (1 - x / 100)) }); }}
+                    onChange={(e) => { const x = Number(e.target.value); if (x > 0 && x < 100) setP({ ...p, price: Math.round(full * (1 - x / 100)) }); }}
                   />
-                  %
+                  % จากราคาเต็ม
                 </span>
               )}
             </span>
@@ -272,7 +306,8 @@ function PackageEditor({ initial, variants, takenSlugs, onClose }: { initial: Pa
               const v = byId.get(i.variant_id);
               return (
                 <div key={i.variant_id} className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 p-2 text-sm">
-                  <span className="min-w-0 flex-1"><span className="font-mono text-xs text-slate-500">{v?.sku}</span> · {v?.products?.name}</span>
+                  <span className="min-w-0 flex-1"><span className="font-mono text-xs text-slate-500">{v?.sku}</span> · {v?.products?.brands?.name && <span className="font-semibold text-sun-600">{v.products.brands.name} </span>}{v?.products?.name}</span>
+                  <span className="text-xs text-slate-400">ปกติ {formatBaht(v?.base_price)}</span>
                   <span className="flex items-center gap-1">จำนวน <Input className="!w-20" type="number" min="1" step="1" value={i.qty} onChange={(e) => setItems(items.map((x) => (x.variant_id === i.variant_id ? { ...x, qty: e.target.value } : x)))} /> {v?.unit}</span>
                   <button type="button" onClick={() => setItems(items.filter((x) => x.variant_id !== i.variant_id))} className="text-slate-400 hover:text-red-600" aria-label="เอาออก"><XIcon className="h-4 w-4" /></button>
                 </div>
@@ -304,8 +339,9 @@ export default function PromotionsAdmin() {
   const { can } = useAuth();
   const [tab, setTab] = useState<"promotions" | "packages">("promotions");
   const variants = useRows<VRow>(() => supabase.from("product_variants").select("*, products(name, brands(id, name))").order("sku"));
-  const promos = useRows<Promotion>(() => supabase.from("promotions").select("*, promotion_items(variant_id, promo_price)").order("sort").order("created_at", { ascending: false }));
+  const promos = useRows<Promotion>(() => supabase.from("promotions").select("*, promotion_items(*)").order("sort").order("created_at", { ascending: false }));
   const packages = useRows<Package>(() => supabase.from("packages").select("*, package_items(variant_id, qty, sort)").order("sort").order("name"));
+  const vById = useMemo(() => new Map(variants.rows.map((v) => [v.id, v])), [variants.rows]);
   const [editPromo, setEditPromo] = useState<Partial<Promotion> | null>(null);
   const [editPkg, setEditPkg] = useState<Partial<Package> | null>(null);
 
@@ -331,6 +367,7 @@ export default function PromotionsAdmin() {
                     <div>
                       <p className="font-semibold text-navy-900">{p.title}</p>
                       <p className="text-xs text-slate-500">{period(p)} · {(p.promotion_items ?? []).length} รายการ</p>
+                      {(p.promotion_items ?? []).length > 0 && <p className="mt-0.5 text-xs text-sun-600">{[...new Set((p.promotion_items ?? []).map((i) => vById.get(i.variant_id)?.products?.brands?.name ?? "ไม่มีแบรนด์"))].sort().join(" · ")}</p>}
                     </div>
                     <StatusBadge x={p} />
                   </div>
@@ -351,7 +388,7 @@ export default function PromotionsAdmin() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="font-semibold text-navy-900">{p.code && <span className="mr-1.5 font-mono text-xs text-slate-500">{p.code}</span>}{p.name}</p>
-                      <p className="text-xs text-slate-500">{formatBaht(p.price)} · {(p.package_items ?? []).length} รายการ · {period(p)}</p>
+                      <p className="text-xs text-slate-500">{p.full_price != null && <span className="mr-1 line-through">{formatBaht(p.full_price)}</span>}<span className="font-semibold text-red-600">{formatBaht(p.price)}</span> · {(p.package_items ?? []).length} รายการ · {period(p)}</p>
                     </div>
                     <StatusBadge x={p} />
                   </div>

@@ -88,7 +88,7 @@ export interface Promotion {
   ends_at: string | null;
   is_published: boolean;
   sort: number;
-  promotion_items?: { variant_id: string; promo_price: number }[];
+  promotion_items?: { variant_id: string; promo_price: number; full_price?: number | null }[];
 }
 
 export interface Package {
@@ -101,6 +101,8 @@ export interface Package {
   description: string | null;
   cover_url: string | null;
   price: number | null;
+  /** ราคาเต็ม set by Admin (migration 61); null = sum of the items' ราคาปกติ */
+  full_price?: number | null;
   starts_at: string | null;
   ends_at: string | null;
   is_published: boolean;
@@ -343,6 +345,8 @@ export const specialPrice = (v: Pick<Variant, "special_price" | "special_ends_at
 
 export interface PriceBook {
   promo: Map<string, number>;
+  /** ราคาเต็ม the Admin set on the winning promotion item (struck-through instead of ราคาปกติ) */
+  promoFull?: Map<string, number>;
   /** the viewer's company / rank price per variant */
   company: Map<string, number>;
   /** variants whose company-map price is the company's own (else it comes from the rank) */
@@ -351,7 +355,7 @@ export interface PriceBook {
 }
 
 export async function loadPriceBook(variantIds: string[]): Promise<PriceBook> {
-  const book: PriceBook = { promo: new Map(), company: new Map(), own: new Set(), rank: null };
+  const book: PriceBook = { promo: new Map(), promoFull: new Map(), company: new Map(), own: new Set(), rank: null };
   if (!supabaseConfigured || !variantIds.length) return book;
   // promotions RLS already hides unpublished / not-running promotions from customers,
   // but Staff can see all of them, so filter by date and publish flag here too.
@@ -359,16 +363,20 @@ export async function loadPriceBook(variantIds: string[]): Promise<PriceBook> {
   const [promo, mine, rank] = await Promise.all([
     supabase
       .from("promotion_items")
-      .select("variant_id, promo_price, promotions!inner(is_published, starts_at, ends_at)")
+      .select("*, promotions!inner(is_published, starts_at, ends_at)")
       .in("variant_id", variantIds),
     sess.session ? supabase.rpc("my_prices", { p_variant_ids: variantIds }) : Promise.resolve({ data: [] as unknown[] }),
     loadMyRank(),
   ]);
   book.rank = rank;
-  for (const r of (promo.data ?? []) as unknown as { variant_id: string; promo_price: number; promotions: { is_published: boolean; starts_at: string | null; ends_at: string | null } }[]) {
+  for (const r of (promo.data ?? []) as unknown as { variant_id: string; promo_price: number; full_price?: number | null; promotions: { is_published: boolean; starts_at: string | null; ends_at: string | null } }[]) {
     if (!r.promotions.is_published || !isRunning(r.promotions)) continue;
     const cur = book.promo.get(r.variant_id);
-    if (cur == null || r.promo_price < cur) book.promo.set(r.variant_id, Number(r.promo_price));
+    if (cur == null || Number(r.promo_price) < cur) {
+      book.promo.set(r.variant_id, Number(r.promo_price));
+      if (r.full_price != null) book.promoFull?.set(r.variant_id, Number(r.full_price));
+      else book.promoFull?.delete(r.variant_id);
+    }
   }
   // my_prices only returns the viewer's approved company's own / rank prices
   for (const r of (mine.data ?? []) as { variant_id: string; price: number; kind: "company" | "rank" }[]) {
@@ -389,7 +397,7 @@ export function priceFor(v: PricedVariant, book: PriceBook): PriceInfo {
   const promo = book.promo.get(v.id);
   const special = specialPrice(v);
   if (special != null && (promo == null || special <= promo)) return { price: special, base, kind: "promo", special: true };
-  if (promo != null) return { price: promo, base, kind: "promo" };
+  if (promo != null) return { price: promo, base: book.promoFull?.get(v.id) ?? base, kind: "promo" };
   const company = book.company.get(v.id);
   if (company != null) return { price: company, base, kind: book.own && !book.own.has(v.id) ? "rank" : "company", rank: book.rank };
   if (base != null) return { price: base, base, kind: "base" };

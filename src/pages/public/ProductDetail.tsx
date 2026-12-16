@@ -58,6 +58,23 @@ export default function ProductDetail() {
   const off = discountPct(lowest);
   const synced = variants.map((v) => stock.get(v.sku)?.synced_at).find(Boolean);
 
+  const aboutBlocks = (
+    <>
+      {p.description && (
+        <details open className="group rounded-2xl bg-white p-4 ring-1 ring-slate-200 lg:p-6">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-lg font-bold text-navy-900">รายละเอียดสินค้า<span className="text-slate-400 transition group-open:rotate-180">⌄</span></summary>
+          <p className="mt-3 whitespace-pre-line text-slate-700">{p.description}</p>
+        </details>
+      )}
+      {p.specs.length > 0 && (
+        <details open className="group rounded-2xl bg-white p-4 ring-1 ring-slate-200 lg:p-6">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-lg font-bold text-navy-900">สเปก<span className="text-slate-400 transition group-open:rotate-180">⌄</span></summary>
+          <SpecTable specs={p.specs} className="mt-3" />
+        </details>
+      )}
+    </>
+  );
+
   return (
     <div className="container-x py-4 sm:py-10">
       <nav className="mb-4 hidden text-sm sm:block text-slate-500" aria-label="breadcrumb">
@@ -98,6 +115,12 @@ export default function ProductDetail() {
               </div>
             )}
           </div>
+          {/* desktop: รายละเอียดสินค้า + สเปก right under the photos */}
+          {(p.description || p.specs.length > 0) && (
+            <div className="mt-6 hidden space-y-4 lg:block">
+              {aboutBlocks}
+            </div>
+          )}
         </div>
 
         <div>
@@ -117,6 +140,14 @@ export default function ProductDetail() {
             </div>
           )}
 
+          {/* เอกสารดาวน์โหลด: right under the price */}
+          {(p.datasheet_url || p.manual_url || p.video_url) && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {p.datasheet_url && <DocLink href={p.datasheet_url}>Datasheet</DocLink>}
+              {p.manual_url && <DocLink href={p.manual_url}>คู่มือ</DocLink>}
+              {p.video_url && <DocLink href={p.video_url}>วิดีโอ</DocLink>}
+            </div>
+          )}
           <div className="mt-5 grid grid-cols-3 gap-2">
             {TRUST.map(({ icon: Icon, label }) => (
               <div key={label} className="flex flex-col items-center gap-1.5 rounded-xl bg-navy-50/60 px-2 py-3 text-center text-[11px] leading-tight font-medium text-navy-800 ring-1 ring-navy-100 sm:text-xs">
@@ -156,32 +187,14 @@ export default function ProductDetail() {
             {variants.length > 0 && <p className="text-xs text-slate-500">สถานะสินค้าอ้างอิงตามสต๊อก{synced ? ` ณ วันที่ ${formatDateTime(synced)}` : "ล่าสุด"} กรุณาจองหรือติดต่อพนักงานขายเพื่อยืนยัน</p>}
           </div>
 
-          {(p.datasheet_url || p.manual_url || p.video_url) && (
-            <div className="mt-6 flex flex-wrap gap-2">
-              {p.datasheet_url && <DocLink href={p.datasheet_url}>Datasheet</DocLink>}
-              {p.manual_url && <DocLink href={p.manual_url}>คู่มือ</DocLink>}
-              {p.video_url && <DocLink href={p.video_url}>วิดีโอ</DocLink>}
+          {/* phones: after the codes */}
+          {(p.description || p.specs.length > 0) && (
+            <div className="mt-6 space-y-4 lg:hidden">
+              {aboutBlocks}
             </div>
           )}
         </div>
       </div>
-
-      {(p.description || p.specs.length > 0) && (
-        <div className="mt-10 grid gap-4 lg:mt-12 lg:grid-cols-2 lg:gap-8">
-          {p.description && (
-            <details open className="group rounded-2xl bg-white p-4 ring-1 ring-slate-200 lg:p-6">
-              <summary className="flex cursor-pointer list-none items-center justify-between text-lg font-bold text-navy-900">รายละเอียดสินค้า<span className="text-slate-400 transition group-open:rotate-180">⌄</span></summary>
-              <p className="mt-3 whitespace-pre-line text-slate-700">{p.description}</p>
-            </details>
-          )}
-          {p.specs.length > 0 && (
-            <details open className="group rounded-2xl bg-white p-4 ring-1 ring-slate-200 lg:p-6">
-              <summary className="flex cursor-pointer list-none items-center justify-between text-lg font-bold text-navy-900">สเปก<span className="text-slate-400 transition group-open:rotate-180">⌄</span></summary>
-              <SpecTable specs={p.specs} className="mt-3" />
-            </details>
-          )}
-        </div>
-      )}
 
       {/* phones: sticky action bar (the bottom tab bar steps aside on this page) */}
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
