@@ -4,19 +4,8 @@
 import { supabase } from "../supabase";
 import { analyzeSeo, citationReadiness, normalizeConfig, normalizeEntity, stripHtml, type CompanyInfo, type PageModel, type SeoConfig, type SeoEntity, type SeoOverride } from "./core";
 import { listPublicUrls, loadSiteCtx, resolvePage, type Fetcher, type SiteCtx, type UrlEntry } from "./resolve";
-
-const SB_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/+$/, "") ?? "";
-const SB_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? "";
-
-export const publicFetch: Fetcher = async (q) => {
-  if (!SB_URL || !SB_KEY) return [];
-  try {
-    const r = await fetch(`${SB_URL}/rest/v1/${q}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
-    return r.ok ? await r.json() : [];
-  } catch {
-    return [];
-  }
-};
+import { publicFetch } from "./public";
+export { publicFetch };
 
 /** Same fetcher, but the page's SEO row is the unsaved form (live preview). */
 export function withDraft(f: Fetcher, path: string, draft: Partial<SeoOverride> | null): Fetcher {

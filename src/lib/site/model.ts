@@ -56,7 +56,7 @@ export interface Style {
   hide?: boolean;
 }
 
-export type NodeType = "page" | "section" | "box" | "text" | "image" | "button" | "slider";
+export type NodeType = "page" | "section" | "box" | "text" | "image" | "button" | "slider" | "seo";
 
 export type AnimType = "fade-in" | "slide-up" | "slide-down" | "slide-left" | "slide-right" | "zoom-in" | "zoom-out" | "rotate" | "bounce";
 export interface Anim {

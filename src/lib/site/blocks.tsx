@@ -2,6 +2,8 @@
 // built from these types, so a new block type is added here without touching the editor.
 import type { HTMLAttributes, ReactNode } from "react";
 import { Slider } from "../../components/site/Slider";
+import { SeoBlock } from "../../components/site/SeoBlock";
+import { KINDS, KIND_ORDER, type SeoKind } from "../seo/blocks";
 import { uid, type NodeType, type SiteNode, type Style } from "./model";
 
 export interface RenderCtx {
@@ -32,7 +34,7 @@ export const RENDER: Record<NodeType, (n: SiteNode, ctx: RenderCtx) => ReactNode
   box: (n, { attrs, children }) => <div id={str(n.props.anchor) || undefined} className={cls(n, "box")} {...attrs}>{children}</div>,
   text: (n, { attrs }) => {
     const Tag = (TEXT_TAGS as readonly string[]).includes(str(n.props.tag)) ? (n.props.tag as TextTag) : "p";
-    return <Tag className={cls(n, "text")} {...attrs}>{str(n.props.text)}</Tag>;
+    return <Tag id={Tag === "h2" || Tag === "h3" ? `h-${n.id}` : undefined} className={cls(n, "text")} {...attrs}>{str(n.props.text)}</Tag>;
   },
   image: (n, { attrs, editing }) => {
     const src = str(n.props.src);
@@ -54,10 +56,11 @@ export const RENDER: Record<NodeType, (n: SiteNode, ctx: RenderCtx) => ReactNode
     );
   },
   slider: (n, { attrs, editing }) => <Slider n={n} attrs={attrs} editing={editing} />,
+  seo: (n, { attrs, editing }) => <SeoBlock n={n} attrs={attrs} editing={editing} />,
 };
 
 export const TYPE_LABEL: Record<NodeType, string> = {
-  page: "หน้า", section: "Section", box: "กล่อง", text: "ข้อความ", image: "รูปภาพ", button: "ปุ่ม", slider: "สไลด์ภาพ",
+  page: "หน้า", section: "Section", box: "กล่อง", text: "ข้อความ", image: "รูปภาพ", button: "ปุ่ม", slider: "สไลด์ภาพ", seo: "บล็อก SEO",
 };
 
 export const nodeLabel = (n: SiteNode) =>
@@ -65,6 +68,7 @@ export const nodeLabel = (n: SiteNode) =>
   (n.type === "text" ? `${str(n.props.tag).toUpperCase() || "P"} · ${str(n.props.text).slice(0, 24) || "ข้อความ"}`
     : n.type === "button" ? `ปุ่ม · ${str(n.props.label).slice(0, 24)}`
     : n.type === "image" && str(n.props.alt) ? `รูป · ${str(n.props.alt).slice(0, 24)}`
+    : n.type === "seo" ? KINDS[n.props.kind as SeoKind]?.label ?? "บล็อก SEO"
     : TYPE_LABEL[n.type]);
 
 // ---------------------------------------------------------------------------- presets
@@ -117,7 +121,10 @@ const card = () =>
     buttonNode("outline", "ดูรายละเอียด"),
   ], { name: "การ์ด" });
 
-export type Category = "โครงสร้าง" | "ข้อความ" | "รูปภาพ" | "ปุ่ม";
+export type Category = "โครงสร้าง" | "ข้อความ" | "รูปภาพ" | "ปุ่ม" | "SEO / AEO";
+
+/** SEO / GEO / AEO blocks: content props come from the kind's defaults; padding so they breathe in a section. */
+export const seoNode = (kind: SeoKind) => node("seo", { kind, ...structuredClone(KINDS[kind].defaults) }, { margin: { t: 12, b: 12 }, ...(kind === "heading" ? { color: "#0b2545" } : {}) }, undefined, { name: KINDS[kind].label });
 export interface Preset { key: string; label: string; desc: string; category: Category; make: () => SiteNode }
 
 export const PRESETS: Preset[] = [
@@ -160,7 +167,9 @@ export const PRESETS: Preset[] = [
   { key: "btn-outline", category: "ปุ่ม", label: "ปุ่มเส้นขอบ", desc: "พื้นใส มีขอบ", make: () => buttonNode("outline", "ดูเพิ่มเติม") },
 ];
 
-export const CATEGORIES: Category[] = ["โครงสร้าง", "ข้อความ", "รูปภาพ", "ปุ่ม"];
+PRESETS.push(...KIND_ORDER.map((k): Preset => ({ key: `seo-${k}`, category: "SEO / AEO", label: KINDS[k].label, desc: KINDS[k].desc, make: () => seoNode(k) })));
+
+export const CATEGORIES: Category[] = ["โครงสร้าง", "ข้อความ", "รูปภาพ", "ปุ่ม", "SEO / AEO"];
 
 /** Non-section blocks dropped on the page itself get wrapped in a new section. */
 export const wrapInSection = (n: SiteNode) => section({}, [n], "Section");

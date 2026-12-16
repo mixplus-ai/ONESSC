@@ -8,6 +8,7 @@ import { ANIM_LABEL, FONTS } from "../../../../../lib/site/css";
 import { DEVICES, effectiveStyle, findNode, findParent, type Anim, type AnimType, type Box, type Device, type SiteNode, type Style } from "../../../../../lib/site/model";
 import { useEditor } from "../../../../../lib/site/store";
 import { sliderProps, type Slide, type SliderProps } from "../../../../../components/site/Slider";
+import { SeoContent } from "./SeoContent";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const DEVICE_NAME: Record<Device, string> = { desktop: "Desktop", tablet: "Tablet", mobile: "มือถือ" };
@@ -108,6 +109,7 @@ function ContentTab({ n }: { n: SiteNode }) {
       </>
     );
   if (n.type === "slider") return <SliderContent n={n} />;
+  if (n.type === "seo") return <SeoContent n={n} />;
   if (n.type === "button")
     return (
       <>

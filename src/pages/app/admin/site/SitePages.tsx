@@ -6,7 +6,7 @@ import { ArrowDownIcon, ArrowUpIcon, CopyIcon, EditIcon, TrashIcon } from "../..
 import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, Modal, PageTitle, Select } from "../../../../components/ui";
 import { useAuth } from "../../../../lib/auth";
 import { errorMessage } from "../../../../lib/supabase";
-import { createPage, deletePage, duplicatePage, listPages, publishedIds, slugProblem, slugify, updatePageMeta, type SitePage } from "../../../../lib/site/api";
+import { createPage, deletePage, duplicatePage, listPages, publishPage, publishedIds, slugProblem, slugify, unpublishPage, updatePageMeta, type SitePage } from "../../../../lib/site/api";
 
 interface Form { id?: string; title: string; slug: string; parent_id: string; hide_in_nav: boolean }
 const blank: Form = { title: "", slug: "", parent_id: "", hide_in_nav: false };
@@ -97,6 +97,15 @@ function SitePagesInner() {
     for (let k = 2; pages?.some((x) => x.slug === slug); k++) slug = `${p.slug}-copy-${k}`;
     await duplicatePage(p, slug, (pages?.length ?? 0) * 10);
   });
+  const canPublish = can("web.publish");
+  const pub = (p: SitePage) => {
+    if (!confirm(`เผยแพร่ฉบับร่างล่าสุดของ "${p.title}" ขึ้นเว็บจริงที่ /${p.slug} ?`)) return;
+    void act(() => publishPage(p.id));
+  };
+  const unpub = (p: SitePage) => {
+    if (!confirm(`ซ่อน "${p.title}" จากเว็บจริง? ฉบับร่างยังอยู่ เผยแพร่ใหม่ได้ภายหลัง`)) return;
+    void act(() => unpublishPage(p.id));
+  };
   const del = (p: SitePage) => {
     if (!confirm(`ลบหน้า "${p.title}"? เนื้อหาและประวัติเวอร์ชันของหน้านี้จะหายถาวร`)) return;
     void act(() => deletePage(p.id));
@@ -118,7 +127,7 @@ function SitePagesInner() {
         actions={manage && <Button onClick={() => open(blank)}>+ สร้างหน้าใหม่</Button>}
       />
       <Alert tone="navy">
-        รอบนี้ (1A) แก้และบันทึกฉบับร่างได้ ดูตัวอย่างได้ ปุ่มเผยแพร่ขึ้นเว็บจริงจะมาในรอบ 1C ระหว่างนี้หน้าเหล่านี้ยังไม่แสดงบนเว็บ
+        แก้ใน Editor จะบันทึกเป็นฉบับร่างเสมอ เว็บจริงไม่เปลี่ยนจนกว่าจะกด เผยแพร่ (ต้องมีสิทธิ์ web.publish) หน้าที่เผยแพร่แล้วจะอยู่ใน Sitemap และ Google/AI อ่านได้ทันที
       </Alert>
       {err && <div className="mt-3"><Alert>{err}</Alert></div>}
       <Card className="mt-4 overflow-hidden p-0">
@@ -137,11 +146,26 @@ function SitePagesInner() {
                     {p.hide_in_nav && <span className="ml-2 text-xs text-slate-400">ไม่แสดงในเมนู</span>}
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-slate-500">/{p.slug}</td>
-                  <td className="px-4 py-2.5">{live.has(p.id) ? <Badge tone="green">เผยแพร่แล้ว</Badge> : <Badge>ฉบับร่าง</Badge>}</td>
+                  <td className="px-4 py-2.5">
+                    {!live.has(p.id) ? <Badge>ฉบับร่าง</Badge> : (
+                      <div className="flex flex-col items-start gap-0.5">
+                        <a href={`/${p.slug}`} target="_blank" rel="noreferrer"><Badge tone="green">เผยแพร่แล้ว ↗</Badge></a>
+                        {Date.parse(p.updated_at) > Date.parse(live.get(p.id)!) + 2000 && <span className="text-[11px] text-amber-700">มีแก้ไขที่ยังไม่เผยแพร่</span>}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-2.5 text-xs text-slate-500">{new Date(p.updated_at).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}</td>
                   <td className="px-4 py-2.5">
                     <div className="flex items-center justify-end gap-1">
                       <Link to={`/app/site-editor/${p.id}`} className="rounded-lg bg-navy-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-navy-700">เปิด Editor</Link>
+                      {canPublish && (
+                        live.has(p.id)
+                          ? <>
+                              <button type="button" onClick={() => pub(p)} className="rounded-lg px-2 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50">อัปเดตเว็บ</button>
+                              <button type="button" onClick={() => unpub(p)} className="rounded-lg px-2 py-1.5 text-xs text-slate-500 hover:bg-slate-100">ซ่อนจากเว็บ</button>
+                            </>
+                          : <button type="button" onClick={() => pub(p)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500">เผยแพร่</button>
+                      )}
                       {manage && (
                         <>
                           <Icon label="เลื่อนขึ้น" onClick={() => move(p, -1)}><ArrowUpIcon className="h-4 w-4" /></Icon>
