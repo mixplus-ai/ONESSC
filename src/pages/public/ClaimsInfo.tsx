@@ -1,5 +1,6 @@
 import { AdSlot, PageBanner } from "../../components/banners";
-import { WrenchIcon } from "../../components/icons";
+import { Link } from "react-router-dom";
+import { ArrowRightIcon, BookIcon, WrenchIcon } from "../../components/icons";
 import { ButtonLink } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import { useSiteSettings } from "../../lib/content";
@@ -37,8 +38,17 @@ export default function ClaimsInfo() {
               </li>
             ))}
           </ol>
-          <div className="mt-10 flex flex-wrap justify-center gap-3">
+          <Link to="/claims/how-to" className="mt-8 flex items-center gap-4 rounded-2xl bg-sun-500/10 p-5 ring-1 ring-sun-500/40 transition hover:bg-sun-500/20">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-sun-500 text-navy-950"><BookIcon className="h-6 w-6" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold text-navy-900">ไม่แน่ใจว่าต้องเคลมอย่างไร? ดูวิธีการเคลมสินค้า</span>
+              <span className="block text-sm text-slate-600">ขั้นตอน การตรวจสอบเบื้องต้น ข้อมูลที่ต้องเตรียม และรูปตัวอย่างที่ต้องถ่าย แยกตามประเภทสินค้า</span>
+            </span>
+            <ArrowRightIcon className="h-5 w-5 shrink-0 text-navy-700" />
+          </Link>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
             <ButtonLink to="/app/claims/new" variant="sun">แจ้งเคลม</ButtonLink>
+            <ButtonLink to="/claims/how-to" variant="secondary">วิธีการเคลมสินค้า</ButtonLink>
             <ButtonLink to="/app/claims" variant="secondary">ติดตามสถานะเคลม</ButtonLink>
             {s.company.line_oa_url && <ButtonLink to={s.company.line_oa_url} variant="ghost">คุยกับฝ่ายบริการทาง LINE</ButtonLink>}
           </div>

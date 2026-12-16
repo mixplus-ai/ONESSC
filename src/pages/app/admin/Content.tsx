@@ -8,10 +8,11 @@ import { errorMessage, supabase } from "../../../lib/supabase";
 import type { AdBanner, AdPlacement, CompanyLocation, PageKey, SiteSettings } from "../../../lib/types";
 import { Tabs } from "../MyRequests";
 import { HomeBuilder } from "./HomeBuilder";
+import { ClaimGuideEditor } from "./ClaimGuideEditor";
 import { aboutSections, defaultAboutSections, defaultSections, homeSections } from "../../../lib/homeSections";
 import { SOCIALS } from "../../../components/Social";
 
-type Tab = "company" | "home" | "about" | "pages" | "ads";
+type Tab = "company" | "home" | "about" | "pages" | "ads" | "guide";
 
 const PAGE_PATH: Record<PageKey, string> = {
   about: "/about",
@@ -148,12 +149,12 @@ export default function Content() {
       <PageTitle
         title="เนื้อหาหน้าเว็บ"
         subtitle="ข้อมูลบริษัท โลโก้ แบนเนอร์และข้อความทุกหน้า และรูปโฆษณา"
-        actions={
+        actions={tab === "guide" ? undefined : (
           <div className="flex items-center gap-3">
             {dirty && <span className="text-sm text-amber-600">ยังไม่ได้บันทึก</span>}
             <Button onClick={save} loading={busy}>บันทึกทั้งหมด</Button>
           </div>
-        }
+        )}
       />
       {msg && <div className="mb-4"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
       <Tabs<Tab>
@@ -165,8 +166,11 @@ export default function Content() {
           { key: "about", label: "หน้าเกี่ยวกับเรา" },
           { key: "pages", label: "แบนเนอร์แต่ละหน้า" },
           { key: "ads", label: "โฆษณา", count: activeCount },
+          { key: "guide", label: "วิธีการเคลม" },
         ]}
       />
+
+      {tab === "guide" && <ClaimGuideEditor />}
 
       {tab === "company" && (
         <div className="space-y-6">
