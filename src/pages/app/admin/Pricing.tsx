@@ -5,7 +5,7 @@ import { ImageUpload } from "../../../components/ImageUpload";
 import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, PageTitle, Select, cx } from "../../../components/ui";
 import { useAuth } from "../../../lib/auth";
 import { formatBaht, formatDateTime, type PriceRank, type Variant } from "../../../lib/catalog";
-import { useRows } from "../../../lib/content";
+import { useRows, selectAll } from "../../../lib/content";
 import { errorMessage, supabase } from "../../../lib/supabase";
 import type { Company } from "../../../lib/types";
 import { NoSkuNotice } from "./NoSkuNotice";
@@ -216,7 +216,7 @@ function RankGrid({ ranks, variants, companies, plusSet, onRanksSaved }: { ranks
 export default function Pricing() {
   const { can } = useAuth();
   const ranks = useRows<PriceRank>(() => supabase.from("price_ranks").select("*").order("sort"));
-  const companies = useRows<Company>(() => supabase.from("companies").select("*").order("name"));
+  const companies = useRows<Company>(() => selectAll((a, b) => supabase.from("companies").select("*").order("name").order("id").range(a, b)));
   const variants = useRows<Row>(() => supabase.from("product_variants").select("*, products(name, brands(name))").order("sku"));
   const plusCompanies = useRows<{ company_id: string }>(() => supabase.from("company_prices").select("company_id"));
   const plusSet = useMemo(() => new Set(plusCompanies.rows.map((r) => r.company_id)), [plusCompanies.rows]);

@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Gate } from "../../../components/AppLayout";
 import { Alert, Badge, Button, Card, Empty, Input, Loading, PageTitle, cx } from "../../../components/ui";
 import { useAuth } from "../../../lib/auth";
-import { useRows } from "../../../lib/content";
+import { selectAll, useRows } from "../../../lib/content";
 import { errorMessage, supabase } from "../../../lib/supabase";
 import { Avatar } from "../../../components/Avatar";
 import { CARE_ROLE_LABEL, CareTeamPicker } from "../../../components/CareTeam";
@@ -16,7 +16,8 @@ function PendingList({ onChange }: { onChange: () => void }) {
   const pending = useRows<Profile>(() =>
     supabase.from("profiles").select("*").eq("company_status", "pending").order("updated_at"),
   );
-  const companies = useRows<Company>(() => supabase.from("companies").select("*"));
+  const taxIds = useMemo(() => [...new Set(pending.rows.map((u) => u.tax_id).filter(Boolean))] as string[], [pending.rows]);
+  const companies = useRows<Company>(() => (taxIds.length ? supabase.from("companies").select("*").in("tax_id", taxIds) : Promise.resolve({ data: [], error: null })), [taxIds.join(",")]);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
 
@@ -66,13 +67,21 @@ function PendingList({ onChange }: { onChange: () => void }) {
   );
 }
 
-function CarePerson({ role, m }: { role: "sales" | "support"; m: TeamMember | undefined }) {
+function CarePerson({ role, m, extra = [] }: { role: "sales" | "support"; m: TeamMember | undefined; extra?: TeamMember[] }) {
+  const all = [m, ...extra].filter(Boolean) as TeamMember[];
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-xl bg-slate-50 px-3 py-1.5 ring-1 ring-slate-200">
-      {m ? <Avatar url={m.photo_url} name={m.full_name} className="h-8 w-8 shrink-0 text-xs" /> : <span className="h-8 w-8 shrink-0 rounded-full bg-slate-200" />}
+    <div className="flex min-w-0 items-center gap-2 rounded-xl bg-slate-50 px-3 py-1.5 ring-1 ring-slate-200" title={all.map((x) => x.full_name).join(", ")}>
+      {all.length ? (
+        <div className="flex shrink-0 -space-x-2">
+          {all.slice(0, 3).map((x) => <Avatar key={x.id} url={x.photo_url} name={x.full_name} className="h-8 w-8 text-xs ring-2 ring-slate-50" />)}
+        </div>
+      ) : <span className="h-8 w-8 shrink-0 rounded-full bg-slate-200" />}
       <div className="min-w-0">
-        <p className="text-[11px] font-semibold text-sun-600">{CARE_ROLE_LABEL[role]}</p>
-        <p className={cx("truncate text-sm", m ? "font-medium text-navy-900" : "text-slate-400")}>{m ? m.full_name : "ยังไม่กำหนด"}</p>
+        <p className="text-[11px] font-semibold text-sun-600">{CARE_ROLE_LABEL[role]}{all.length > 1 ? ` (${all.length} คน)` : ""}</p>
+        <p className={cx("truncate text-sm", all.length ? "font-medium text-navy-900" : "text-slate-400")}>
+          {all.length ? all[0].full_name : "ยังไม่กำหนด"}
+          {all.length > 1 && <span className="font-normal text-slate-500"> +{all.slice(1).map((x) => x.full_name).join(", ")}</span>}
+        </p>
       </div>
     </div>
   );
@@ -109,7 +118,7 @@ function CompanyRow({ c, members, team, ranks, plus, onSaved }: { c: Company; me
           <p className="text-sm text-slate-500">เลขผู้เสียภาษี {c.tax_id}{c.phone ? ` · ${c.phone}` : ""}</p>
         </div>
         <div className="grid min-w-0 flex-1 gap-2 sm:max-w-md sm:grid-cols-2">
-          <CarePerson role="sales" m={c.sales_member_id ? team.get(c.sales_member_id) : undefined} />
+          <CarePerson role="sales" m={c.sales_member_id ? team.get(c.sales_member_id) : undefined} extra={(c.co_sales_member_ids ?? []).map((id) => team.get(id)).filter((x): x is TeamMember => !!x)} />
           <CarePerson role="support" m={c.support_member_id ? team.get(c.support_member_id) : undefined} />
         </div>
         <div className="flex items-center gap-2">
@@ -148,7 +157,7 @@ function CompanyRow({ c, members, team, ranks, plus, onSaved }: { c: Company; me
 export default function Companies() {
   const { can } = useAuth();
   const [tab, setTab] = useState<"pending" | "all">("pending");
-  const companies = useRows<Company>(() => supabase.from("companies").select("*").order("name"));
+  const companies = useRows<Company>(() => selectAll((a, b) => supabase.from("companies").select("*").order("name").order("id").range(a, b)));
   const members = useRows<Profile>(() => supabase.from("profiles").select("*").eq("company_status", "approved"));
   const teamRows = useRows<TeamMember>(() => supabase.from("team_members").select("*"));
   const team = useMemo(() => new Map(teamRows.rows.map((m) => [m.id, m])), [teamRows.rows]);
@@ -158,8 +167,12 @@ export default function Companies() {
   const [q, setQ] = useState("");
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return companies.rows.filter((c) => !s || c.name.toLowerCase().includes(s) || c.tax_id.includes(s));
-  }, [companies.rows, q]);
+    if (!s) return companies.rows;
+    const names = (c: Company) => [c.sales_member_id, ...(c.co_sales_member_ids ?? [])].map((id) => (id ? team.get(id)?.full_name ?? "" : "")).join(" ").toLowerCase();
+    return companies.rows.filter((c) => c.name.toLowerCase().includes(s) || c.tax_id.includes(s) || names(c).includes(s));
+  }, [companies.rows, q, team]);
+  const [limit, setLimit] = useState(100);
+  useEffect(() => setLimit(100), [q]);
 
   return (
     <Gate allow={can("companies")}>
@@ -176,14 +189,20 @@ export default function Companies() {
         <PendingList onChange={() => { companies.reload(); members.reload(); }} />
       ) : (
         <>
-          <Input placeholder="ค้นหาชื่อบริษัทหรือเลขผู้เสียภาษี" value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
+          <Input placeholder="ค้นหาชื่อบริษัท เลขผู้เสียภาษี หรือชื่อเซลล์" value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
           {companies.loading ? (
             <Loading />
           ) : shown.length ? (
             <div className="space-y-3">
-              {shown.map((c) => (
+              {shown.slice(0, limit).map((c) => (
                 <CompanyRow key={c.id} c={c} members={members.rows.filter((m) => m.company_id === c.id)} team={team} ranks={ranks.rows} plus={plusSet.has(c.id)} onSaved={companies.reload} />
               ))}
+              {shown.length > limit && (
+                <div className="flex items-center justify-center gap-3 pt-2 text-sm text-slate-500">
+                  แสดง {limit.toLocaleString()} จาก {shown.length.toLocaleString()} บริษัท
+                  <Button variant="secondary" onClick={() => setLimit((n) => n + 200)}>แสดงเพิ่ม</Button>
+                </div>
+              )}
             </div>
           ) : (
             <Empty>ยังไม่มีบริษัท</Empty>

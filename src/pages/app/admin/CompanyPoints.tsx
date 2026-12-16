@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Gate } from "../../../components/AppLayout";
 import { Alert, Badge, Button, Card, Empty, Field, Input, Loading, PageTitle, Select, Spinner, Textarea } from "../../../components/ui";
 import { useAuth } from "../../../lib/auth";
-import { useRows } from "../../../lib/content";
+import { useRows, selectAll } from "../../../lib/content";
 import { errorMessage, supabase } from "../../../lib/supabase";
 import {
   formatPoints,
@@ -450,7 +450,7 @@ function CompanyEdit({ company, used, members, loading, onChanged }: { company: 
 
 export default function CompanyPoints() {
   const { can } = useAuth();
-  const companies = useRows<Company>(() => supabase.from("companies").select("*").order("name"));
+  const companies = useRows<Company>(() => selectAll((a, b) => supabase.from("companies").select("*").order("name").order("id").range(a, b)));
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<Company | null>(null);
   const [adding, setAdding] = useState(false);

@@ -55,7 +55,7 @@ export function MyCareTeam() {
     <Card>
       <h3 className="font-semibold text-navy-900">ทีมงานที่ดูแลคุณ</h3>
       {rows.length ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">{rows.map((m) => <CareMemberCard key={m.role} m={m} role={m.role} />)}</div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">{rows.map((m, i) => <CareMemberCard key={`${m.role}-${i}`} m={m} role={m.role} />)}</div>
       ) : (
         <p className="mt-2 text-sm text-slate-500">
           {approved ? "ทีมงานกำลังจัดผู้ดูแลให้บริษัทของคุณ ระหว่างนี้ติดต่อเราได้ทาง " : "ผูกบัญชีกับบริษัทด้วยเลขผู้เสียภาษีด้านล่าง เมื่ออนุมัติแล้วจะเห็นเซลล์และซัพพอร์ตที่ดูแล หรือติดต่อเราได้ทาง "}
@@ -66,30 +66,42 @@ export function MyCareTeam() {
   );
 }
 
-/** Staff side: pick the sales and support person for a company (saves immediately). */
+/** Staff side: pick the main sales, extra sales and the support person for a company (saves immediately). */
 export function CareTeamPicker({ company, onSaved }: { company: Company; onSaved?: (c: Company) => void }) {
   const team = useRows<TeamMember>(() => supabase.from("team_members").select("*").order("sort").order("full_name"));
   const [val, setVal] = useState({ sales: company.sales_member_id ?? "", support: company.support_member_id ?? "" });
+  const [co, setCo] = useState<string[]>(company.co_sales_member_ids ?? []);
   const [msg, setMsg] = useState("");
-  useEffect(() => setVal({ sales: company.sales_member_id ?? "", support: company.support_member_id ?? "" }), [company]);
+  useEffect(() => {
+    setVal({ sales: company.sales_member_id ?? "", support: company.support_member_id ?? "" });
+    setCo(company.co_sales_member_ids ?? []);
+  }, [company]);
+  const byId = useMemo(() => new Map(team.rows.map((m) => [m.id, m])), [team.rows]);
   const sorted = (dept: string[]) => [...team.rows].sort((a, b) => Number(!dept.includes(a.department)) - Number(!dept.includes(b.department)));
   const salesOpts = useMemo(() => sorted(["sales"]), [team.rows]); // eslint-disable-line react-hooks/exhaustive-deps
   const supportOpts = useMemo(() => sorted(["service", "coordination"]), [team.rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function save(role: "sales" | "support", id: string) {
-    setVal((v) => ({ ...v, [role]: id }));
+  async function update(patch: Partial<Company>) {
     setMsg("กำลังบันทึก…");
-    const col = role === "sales" ? "sales_member_id" : "support_member_id";
-    const { data, error } = await supabase.from("companies").update({ [col]: id || null }).eq("id", company.id).select().single();
+    const { data, error } = await supabase.from("companies").update(patch).eq("id", company.id).select().single();
     if (error) return setMsg(errorMessage(error));
     setMsg("บันทึกแล้ว ลูกค้าเห็นในหน้าข้อมูลส่วนตัว");
+    setCo((data as Company).co_sales_member_ids ?? []);
     onSaved?.(data as Company);
+  }
+  function save(role: "sales" | "support", id: string) {
+    setVal((v) => ({ ...v, [role]: id }));
+    return update(role === "sales" ? { sales_member_id: id || null } : { support_member_id: id || null });
+  }
+  function setCoSales(next: string[]) {
+    setCo(next);
+    return update({ co_sales_member_ids: next });
   }
   const opt = (m: TeamMember) => <option key={m.id} value={m.id}>{m.full_name}{m.position ? ` · ${m.position}` : ` · ${DEPARTMENT_LABEL[m.department] ?? ""}`}{m.is_published ? "" : " (ไม่แสดงบนหน้าทีมงาน)"}</option>;
   return (
     <div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={CARE_ROLE_LABEL.sales}>
+        <Field label={`${CARE_ROLE_LABEL.sales} (หลัก)`}>
           <Select value={val.sales} onChange={(e) => save("sales", e.target.value)} disabled={team.loading}>
             <option value="">— ยังไม่กำหนด —</option>
             {salesOpts.map(opt)}
@@ -101,6 +113,25 @@ export function CareTeamPicker({ company, onSaved }: { company: Company; onSaved
             {supportOpts.map(opt)}
           </Select>
         </Field>
+      </div>
+      <div className="mt-3">
+        <p className="mb-1.5 text-sm font-medium text-slate-700">เซลล์ร่วมดูแล <span className="font-normal text-slate-400">(เพิ่มได้หลายคน เห็นและดูแลบริษัทนี้ได้เหมือนเซลล์หลัก)</span></p>
+        <div className="flex flex-wrap items-center gap-2">
+          {co.map((id) => {
+            const m = byId.get(id);
+            return (
+              <span key={id} className="inline-flex items-center gap-2 rounded-full bg-white py-1 pl-1 pr-2 text-sm ring-1 ring-slate-200">
+                <Avatar url={m?.photo_url ?? null} name={m?.full_name ?? "?"} className="h-6 w-6 text-[10px]" />
+                {m?.full_name ?? "ไม่พบในทีมงาน"}
+                <button type="button" onClick={() => setCoSales(co.filter((x) => x !== id))} className="text-slate-400 hover:text-red-600" aria-label="เอาออก">×</button>
+              </span>
+            );
+          })}
+          <Select value="" onChange={(e) => e.target.value && setCoSales([...co, e.target.value])} disabled={team.loading} className="!w-56">
+            <option value="">+ เพิ่มเซลล์ร่วมดูแล</option>
+            {salesOpts.filter((m) => m.id !== val.sales && !co.includes(m.id)).map(opt)}
+          </Select>
+        </div>
       </div>
       {!team.loading && !team.rows.length && <p className="mt-2 text-xs text-amber-700">ยังไม่มีรายชื่อทีมงาน เพิ่มได้ที่เมนู หน้าเว็บ → ทีมงาน</p>}
       {msg && <p className="mt-2 text-xs text-slate-500">{msg}</p>}

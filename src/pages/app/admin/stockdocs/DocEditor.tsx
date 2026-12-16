@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, Card, Field, Input, Loading, Select, cx } from "../../../../components/ui";
 import { useAuth } from "../../../../lib/auth";
 import { fmtWarranty, formatDate, formatDateTime } from "../../../../lib/catalog";
-import { useRows } from "../../../../lib/content";
+import { useRows, selectAll } from "../../../../lib/content";
 import { errorMessage, supabase } from "../../../../lib/supabase";
 import {
   CONDITION_LABEL, DIR, DOC_LABEL, DOC_STATUS_LABEL, DOC_STATUS_TONE, DOC_TYPES, PARTNER_LABEL, REF_LABEL, SERIAL_STATUS_LABEL,
@@ -69,7 +69,7 @@ export function DocEditor({ id, type, warehouses, deliveryId, claimId, reservati
   const dir = DIR[t];
   const locked = !!head.status && head.status !== "draft";
   const stock = useRows<StockRow>(() => supabase.from("stock_levels").select("sku, description").order("sku"));
-  const companies = useRows<CompanyOpt>(() => supabase.from("companies").select("id, name, tax_id").order("name"));
+  const companies = useRows<CompanyOpt>(() => selectAll((a, b) => supabase.from("companies").select("id, name, tax_id").order("name").order("id").range(a, b)));
   const outDocs = useRows<StockDoc>(
     () => t === "RT" ? supabase.from("stock_docs").select("*").in("doc_type", ["SO", "BR", "WD"]).eq("status", "posted").order("doc_date", { ascending: false }).limit(300) : Promise.resolve({ data: [], error: null }),
     [t],
