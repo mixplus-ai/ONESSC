@@ -1,22 +1,25 @@
-// SEO & AI Visibility Center (round 1): overview + site scan, per-page SEO, company entity, Q&A (AEO),
+// SEO & AI Visibility Center (rounds 1–3): overview + site scan, per-page SEO, company entity, Q&A (AEO),
 // experts & references (GEO), redirects, robots / AI crawlers / sitemap / llms.txt.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Gate } from "../../../../components/AppLayout";
 import { Alert, Badge, Button, Card, PageTitle, cx } from "../../../../components/ui";
 import { useAuth } from "../../../../lib/auth";
 import { cachedScan, scanSite, type ScanResult } from "../../../../lib/seo/admin";
+import { loadRuns, type MonitorRun } from "../../../../lib/seo/monitor";
 import { PagesTab } from "./PagesTab";
 import { EntityTab } from "./EntityTab";
 import { CrawlersTab } from "./CrawlersTab";
 import { RedirectsTab } from "./RedirectsTab";
 import { QaTab } from "./QaTab";
 import { LibraryTab } from "./LibraryTab";
+import { TechnicalTab } from "./TechnicalTab";
 
-type Tab = "overview" | "pages" | "entity" | "qa" | "library" | "redirects" | "crawlers";
+type Tab = "overview" | "pages" | "technical" | "entity" | "qa" | "library" | "redirects" | "crawlers";
 const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "ภาพรวม" },
   { key: "pages", label: "SEO รายหน้า" },
+  { key: "technical", label: "ตรวจเทคนิคและ IndexNow" },
   { key: "entity", label: "ข้อมูลบริษัท (Entity)" },
   { key: "qa", label: "คำถาม-คำตอบ (AEO)" },
   { key: "library", label: "ผู้เชี่ยวชาญและแหล่งอ้างอิง" },
@@ -45,6 +48,7 @@ export default function SeoCenter() {
       </div>
       {tab === "overview" && <Overview scan={scan} setScan={setScan} goto={(t) => setParams({ tab: t }, { replace: true })} />}
       {tab === "pages" && <PagesTab scan={scan} />}
+      {tab === "technical" && <TechnicalTab scan={scan} setScan={setScan} />}
       {tab === "entity" && <EntityTab />}
       {tab === "qa" && <QaTab />}
       {tab === "library" && <LibraryTab />}
@@ -70,6 +74,8 @@ const tone = (n: number) => (n >= 80 ? "green" : n >= 60 ? "amber" : "red") as "
 function Overview({ scan, setScan, goto }: { scan: ScanResult | null; setScan: (s: ScanResult) => void; goto: (t: Tab) => void }) {
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
   const [err, setErr] = useState("");
+  const [last, setLast] = useState<MonitorRun | null | undefined>(undefined);
+  useEffect(() => { loadRuns(1).then((r) => setLast(r[0] ?? null)).catch(() => setLast(null)); }, []);
   const run = async () => {
     setErr("");
     setBusy({ done: 0, total: 0 });
@@ -115,6 +121,21 @@ function Overview({ scan, setScan, goto }: { scan: ScanResult | null; setScan: (
         </div>
         {err && <div className="mt-3"><Alert>{err}</Alert></div>}
       </Card>
+
+      {last !== undefined && (
+        <Card className="flex flex-wrap items-center gap-3 p-5">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-semibold text-navy-900">ตรวจ Technical SEO ล่าสุด</h2>
+            <p className="text-sm text-slate-500">{last ? `${new Date(last.started_at).toLocaleString("th-TH")} · ${last.pages} หน้า` : "ยังไม่เคยตรวจจากเว็บจริง"}</p>
+          </div>
+          {last && (["error", "warn", "info"] as const).map((l) => (
+            <Badge key={l} tone={l === "error" ? (last.summary.error ? "red" : "green") : l === "warn" ? "amber" : "slate"}>
+              {l === "error" ? "ต้องแก้" : l === "warn" ? "ควรแก้" : "แนะนำ"} {last.summary[l] ?? 0}
+            </Badge>
+          ))}
+          <Button variant="secondary" onClick={() => goto("technical")}>ดูรายละเอียด</Button>
+        </Card>
+      )}
 
       {scan && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
