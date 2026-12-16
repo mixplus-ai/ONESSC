@@ -6,6 +6,7 @@ import { useAuth } from "../../../lib/auth";
 import { useRows } from "../../../lib/content";
 import { errorMessage, supabase } from "../../../lib/supabase";
 import { PROJECT_TYPE_LABEL, type PortfolioProject } from "../../../lib/types";
+import PortfolioBulk from "./PortfolioBulk";
 
 const blank: Omit<PortfolioProject, "id"> = {
   title: "",
@@ -94,9 +95,17 @@ export default function PortfolioAdmin() {
   const { can } = useAuth();
   const list = useRows<PortfolioProject>(() => supabase.from("portfolio_projects").select("*").order("sort").order("created_at", { ascending: false }));
   const [editing, setEditing] = useState<Partial<PortfolioProject> | null>(null);
+  const [bulk, setBulk] = useState(false);
+  const nextSort = list.rows.reduce((m, p) => Math.max(m, p.sort + 1), 0);
   return (
     <Gate allow={can("site_content")}>
-      <PageTitle title="ผลงาน" subtitle="โครงการที่ติดตั้ง แสดงบนหน้าแรกและหน้าผลงาน" actions={!editing && <Button onClick={() => setEditing({})}>+ เพิ่มผลงาน</Button>} />
+      <PageTitle title="ผลงาน" subtitle="โครงการที่ติดตั้ง แสดงบนหน้าแรกและหน้าผลงาน" actions={!editing && !bulk && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => setBulk(true)}>+ เพิ่มหลายรายการ</Button>
+          <Button onClick={() => setEditing({})}>+ เพิ่มผลงาน</Button>
+        </div>
+      )} />
+      {bulk && <PortfolioBulk nextSort={nextSort} onClose={(saved) => { setBulk(false); if (saved) list.reload(); }} />}
       {editing && <Editor key={editing.id ?? "new"} initial={editing} onClose={(saved) => { setEditing(null); if (saved) list.reload(); }} />}
       {list.loading ? (
         <Loading />
