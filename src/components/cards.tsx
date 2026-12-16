@@ -14,8 +14,24 @@ export function SectionHeading({ eyebrow, title, subtitle }: { eyebrow?: string;
   );
 }
 
-export function PortfolioCard({ p }: { p: PortfolioProject }) {
+export function PortfolioCard({ p, compact }: { p: PortfolioProject; compact?: boolean }) {
   const cover = p.cover_url || p.images[0];
+  if (compact)
+    return (
+      <Link to={`/portfolio/${p.id}`} className="group relative block aspect-[4/3] overflow-hidden rounded-xl bg-navy-50 shadow-sm ring-1 ring-slate-200">
+        {cover ? (
+          <img src={cover} alt={p.title} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+        ) : (
+          <div className="grid h-full place-items-center text-navy-200"><ImageIcon className="h-8 w-8" /></div>
+        )}
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/40 to-transparent p-3 pt-8 text-white">
+          <p className="line-clamp-1 text-sm font-semibold">{p.title}</p>
+          <p className="line-clamp-1 text-xs text-white/80">
+            {[PROJECT_TYPE_LABEL[p.project_type], p.size_kwp != null && `${Number(p.size_kwp).toLocaleString("th-TH")} kWp`, p.province].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      </Link>
+    );
   return (
     <Link
       to={`/portfolio/${p.id}`}

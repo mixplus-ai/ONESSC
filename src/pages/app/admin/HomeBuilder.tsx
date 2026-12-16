@@ -3,7 +3,9 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { FileUpload, GalleryUpload, ImageUpload } from "../../../components/ImageUpload";
 import { HomeSections } from "../../../components/home/Sections";
 import { Badge, Button, Field, Input, Modal, Select, Textarea, cx } from "../../../components/ui";
-import { uploadSiteImage } from "../../../lib/content";
+import { uploadSiteImage, useRows } from "../../../lib/content";
+import { supabase } from "../../../lib/supabase";
+import type { PortfolioProject } from "../../../lib/types";
 import {
   ANIM_LABEL, BG_LABEL, ICON_LABEL, SECTION_TYPES, newSection, sectionLabel, uid,
   type Anim, type Bg, type Btn, type HomeSection, type IconKey, type SectionType,
@@ -31,7 +33,7 @@ const FEED_HINT: Partial<Record<SectionType, string>> = {
   products: "แสดงลิงก์สินค้า/โปรโมชั่น และรอบอบรมที่กำลังจะมาถึง",
   shop: "ช่องค้นหา + ไอคอนหมวดสินค้า + สินค้าที่ติดดาว “แนะนำ” ในเมนูสินค้า",
   training: "การ์ดดึงจากรอบอบรมที่เปิดรับสมัคร",
-  portfolio: "ผลงานแก้ที่เมนู “ผลงาน”",
+  portfolio: "เพิ่ม/แก้ผลงานที่เมนู “ผลงาน” แล้วเลือกผลงานที่จะแสดงบนหน้านี้ด้านบน",
   team: "รายชื่อแก้ที่เมนู “ทีมงาน”",
   contact: "ที่อยู่ เบอร์ และแผนที่ แก้ที่แท็บ “ข้อมูลบริษัท”",
   ad: "รูปโฆษณาแก้ที่แท็บ “โฆษณา”",
@@ -491,13 +493,100 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
       return (
         <div className="space-y-3">
           {s.type !== "contact" && <Heads s={s} set={p} />}
-          {(s.type === "portfolio" || s.type === "team" || s.type === "training" || s.type === "shop") && (
+          {s.type === "portfolio" && <PortfolioPick s={s} set={p} />}
+          {(s.type === "team" || s.type === "training" || s.type === "shop" || (s.type === "portfolio" && !s.ids?.length)) && (
             <Field label="จำนวนที่แสดง"><Input type="number" min={1} max={24} value={s.limit} onChange={(e) => p({ limit: Number(e.target.value) })} /></Field>
           )}
           <p className="text-sm text-slate-500">{FEED_HINT[s.type]}</p>
         </div>
       );
   }
+}
+
+/** Hand-pick which portfolio projects the block shows, and how many per row. */
+function PortfolioPick({ s, set }: { s: { ids?: string[]; cols?: number }; set: (p: Record<string, unknown>) => void }) {
+  const all = useRows<PortfolioProject>(() =>
+    supabase.from("portfolio_projects").select("*").eq("is_published", true).order("sort").order("year", { ascending: false }),
+  );
+  const ids = s.ids ?? [];
+  const [q, setQ] = useState("");
+  const byId = new Map(all.rows.map((r) => [r.id, r]));
+  const toggle = (id: string) => set({ ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] });
+  const shift = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= ids.length) return;
+    const next = [...ids];
+    [next[i], next[j]] = [next[j], next[i]];
+    set({ ids: next });
+  };
+  const term = q.trim().toLowerCase();
+  const list = all.rows.filter((r) => !term || [r.title, r.province].filter(Boolean).join(" ").toLowerCase().includes(term));
+  const thumb = (r: PortfolioProject) => r.cover_url || r.images[0];
+  return (
+    <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="รูปต่อแถว (จอคอม)">
+          <Select value={s.cols || 3} onChange={(e) => set({ cols: Number(e.target.value) })}>
+            {[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} รูป</option>)}
+          </Select>
+        </Field>
+        <p className="pb-2 text-sm text-slate-500">
+          {ids.length ? `เลือกไว้ ${ids.length} ผลงาน` : "ยังไม่ได้เลือก: แสดงผลงานล่าสุดตามจำนวนที่ตั้งไว้"}
+          {" · "}แนะนำ 4–6 ผลงาน (2 แถว)
+        </p>
+        {ids.length > 0 && <Button type="button" variant="ghost" onClick={() => set({ ids: [] })}>ล้างที่เลือก</Button>}
+      </div>
+      {ids.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs font-semibold text-slate-600">ลำดับที่แสดง (กดลูกศรเพื่อย้าย)</p>
+          <div className="flex flex-wrap gap-2">
+            {ids.map((id, i) => {
+              const r = byId.get(id);
+              return (
+                <div key={id} className="w-28 overflow-hidden rounded-lg ring-1 ring-slate-200">
+                  <div className="relative aspect-[4/3] bg-navy-50">
+                    {r && thumb(r) && <img src={thumb(r)!} alt="" className="h-full w-full object-cover" />}
+                    <span className="absolute left-1 top-1 rounded bg-navy-800 px-1.5 text-xs font-bold text-white">{i + 1}</span>
+                  </div>
+                  <p className="truncate px-1 pt-1 text-xs">{r?.title ?? "(ซ่อน/ลบแล้ว)"}</p>
+                  <div className="flex justify-between px-1 pb-1 text-sm">
+                    <button type="button" className="px-1 text-slate-500 hover:text-navy-800 disabled:opacity-30" disabled={i === 0} onClick={() => shift(i, -1)}>◀</button>
+                    <button type="button" className="px-1 text-red-500 hover:text-red-700" onClick={() => toggle(id)}>✕</button>
+                    <button type="button" className="px-1 text-slate-500 hover:text-navy-800 disabled:opacity-30" disabled={i === ids.length - 1} onClick={() => shift(i, 1)}>▶</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <div>
+        <p className="mb-1 text-xs font-semibold text-slate-600">คลิกรูปเพื่อเลือก / เอาออก (เฉพาะผลงานที่เผยแพร่แล้ว)</p>
+        <Input placeholder="ค้นหาชื่อผลงานหรือจังหวัด" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="mt-2 grid max-h-80 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
+          {all.loading && <p className="col-span-full text-sm text-slate-500">กำลังโหลด…</p>}
+          {!all.loading && !list.length && <p className="col-span-full text-sm text-slate-500">ไม่พบผลงาน</p>}
+          {list.map((r) => {
+            const n = ids.indexOf(r.id);
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => toggle(r.id)}
+                className={cx("overflow-hidden rounded-lg text-left ring-2 transition", n >= 0 ? "ring-sun-500" : "ring-transparent hover:ring-slate-300")}
+              >
+                <div className="relative aspect-[4/3] bg-navy-50">
+                  {thumb(r) && <img src={thumb(r)!} alt="" loading="lazy" className="h-full w-full object-cover" />}
+                  {n >= 0 && <span className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-sun-500 text-xs font-bold text-white">{n + 1}</span>}
+                </div>
+                <p className="truncate px-1 py-0.5 text-xs">{r.title}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function WidthPick({ value, on }: { value: Width; on: (v: Width) => void }) {

@@ -99,6 +99,10 @@ export interface FeedSection extends Base {
   title: string;
   subtitle: string;
   limit: number;
+  /** Portfolio only: projects picked by hand, in display order (empty = latest published). */
+  ids?: string[];
+  /** Portfolio only: cards per row on desktop (default 3). */
+  cols?: number;
 }
 export interface AdSection extends Base {
   type: "ad";
