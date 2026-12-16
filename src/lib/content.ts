@@ -45,7 +45,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
     products_text: "ดูสินค้า ราคา สต๊อก และโปรโมชั่นล่าสุด พร้อมขอใบเสนอราคาออนไลน์",
     products_button: "ดูสินค้าทั้งหมด",
     portfolio_title: "โครงการที่เราติดตั้ง",
-    portfolio_subtitle: "ตัวอย่างงานบ้านพักอาศัย โรงงาน และอาคารพาณิชย์",
+    portfolio_subtitle: "ตัวอย่างงานบ้านพักอาศัย โรงงาน Solar Farm และ Solar Floating",
     team_title: "ติดต่อพนักงานได้โดยตรง",
     team_subtitle: "ฝ่ายขาย ฝ่ายบริการ และฝ่ายประสานงาน พร้อมช่วยเหลือคุณ",
   },
