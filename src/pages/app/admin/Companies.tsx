@@ -12,6 +12,7 @@ import type { PriceRank } from "../../../lib/catalog";
 import { Select } from "../../../components/ui";
 import { SalesScopeNote } from "../../../components/SalesScope";
 import { PROVINCES } from "../../../lib/provinces";
+import { CompaniesTable } from "./CompaniesTable";
 
 function PendingList({ onChange }: { onChange: () => void }) {
   const pending = useRows<Profile>(() =>
@@ -173,7 +174,7 @@ const BULK_LABEL: Record<BulkAction, string> = {
 };
 
 /** Sticky bar: apply one change to every selected company. */
-function BulkBar({ ids, salesTeam, supportTeam, onDone }: { ids: string[]; salesTeam: TeamMember[]; supportTeam: TeamMember[]; onDone: () => void }) {
+function BulkBar({ ids, salesTeam, supportTeam, onDone, canDelete, memberCount, names }: { ids: string[]; salesTeam: TeamMember[]; supportTeam: TeamMember[]; onDone: (deleted?: string[]) => void; canDelete: boolean; memberCount: (id: string) => number; names: (id: string) => string }) {
   const [action, setAction] = useState<BulkAction>("sales");
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -202,6 +203,31 @@ function BulkBar({ ids, salesTeam, supportTeam, onDone }: { ids: string[]; sales
     onDone();
   }
 
+  async function remove() {
+    const withUsers = ids.filter((id) => memberCount(id) > 0);
+    const del = ids.filter((id) => memberCount(id) === 0);
+    if (!del.length) return setMsg("บริษัทที่เลือกมีผู้ใช้ผูกอยู่ทั้งหมด จึงลบไม่ได้");
+    const sample = del.slice(0, 5).map(names).join(", ") + (del.length > 5 ? ` และอีก ${del.length - 5} บริษัท` : "");
+    const ok = window.confirm(
+      `ลบถาวร ${del.length.toLocaleString()} บริษัท: ${sample}\n\n` +
+      "แต้มบริษัทและราคาเฉพาะบริษัทของบริษัทเหล่านี้จะถูกลบไปด้วย และกู้คืนไม่ได้" +
+      (withUsers.length ? `\n(ข้าม ${withUsers.length} บริษัทที่มีผู้ใช้ผูกอยู่)` : "") + "\n\nยืนยันลบ?",
+    );
+    if (!ok) return;
+    setBusy(true);
+    setMsg("");
+    const done: string[] = [];
+    for (let i = 0; i < del.length; i += 200) {
+      const part = del.slice(i, i + 200);
+      const { data, error } = await supabase.from("companies").delete().in("id", part).select("id");
+      if (error) { setBusy(false); setMsg(errorMessage(error)); onDone(done); return; }
+      done.push(...((data ?? []) as { id: string }[]).map((r) => r.id));
+    }
+    setBusy(false);
+    setMsg(`ลบแล้ว ${done.length.toLocaleString()} บริษัท${withUsers.length ? ` · ข้าม ${withUsers.length} บริษัทที่มีผู้ใช้` : ""}`);
+    onDone(done);
+  }
+
   return (
     <div className="sticky top-2 z-20 mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-navy-900 p-3 text-sm text-white shadow-lg">
       <span className="font-semibold">เลือก {ids.length.toLocaleString()} บริษัท</span>
@@ -220,18 +246,25 @@ function BulkBar({ ids, salesTeam, supportTeam, onDone }: { ids: string[]; sales
         </Select>
       )}
       <Button onClick={apply} loading={busy} className="!bg-sun-500 !text-navy-900">ใช้กับที่เลือก</Button>
+      {canDelete && <Button variant="secondary" onClick={remove} disabled={busy} className="!bg-red-600 !text-white !ring-0 hover:!bg-red-700">ลบที่เลือก</Button>}
       {msg && <span className="text-white/80">{msg}</span>}
     </div>
   );
 }
 
 export default function Companies() {
-  const { can } = useAuth();
+  const { can, isAdmin } = useAuth();
+  const [view, setView] = useState<"cards" | "table">("cards");
   const [tab, setTab] = useState<"pending" | "all">("pending");
   const companies = useRows<Company>(() => selectAll((a, b) => supabase.from("companies").select("*").order("name").order("id").range(a, b)));
-  const members = useRows<Profile>(() => supabase.from("profiles").select("*").eq("company_status", "approved"));
+  const members = useRows<Profile>(() => selectAll((a, b) => supabase.from("profiles").select("*").eq("company_status", "approved").order("id").range(a, b)));
   const teamRows = useRows<TeamMember>(() => supabase.from("team_members").select("*"));
   const team = useMemo(() => new Map(teamRows.rows.map((m) => [m.id, m])), [teamRows.rows]);
+  const memberCount = useMemo(() => {
+    const n = new Map<string, number>();
+    members.rows.forEach((m) => m.company_id && n.set(m.company_id, (n.get(m.company_id) ?? 0) + 1));
+    return n;
+  }, [members.rows]);
   const ranks = useRows<PriceRank>(() => supabase.from("price_ranks").select("*").order("sort"));
   const own = useRows<{ company_id: string }>(() => supabase.from("company_prices").select("company_id"));
   const plusSet = useMemo(() => new Set(own.rows.map((r) => r.company_id)), [own.rows]);
@@ -316,10 +349,33 @@ export default function Companies() {
               เลือกทั้งหมดที่แสดง ({shown.length.toLocaleString()})
             </label>
             {sel.size > 0 && <button className="font-semibold text-slate-500 hover:underline" onClick={() => setSel(new Set())}>ยกเลิกที่เลือก</button>}
+            <div className="ml-auto inline-flex rounded-lg bg-slate-200/60 p-1">
+              {(["cards", "table"] as const).map((v) => (
+                <button key={v} onClick={() => setView(v)} className={cx("rounded-md px-3 py-1 text-sm font-medium", view === v ? "bg-white text-navy-900 shadow-sm" : "text-slate-600")}>
+                  {v === "cards" ? "การ์ด" : "ตาราง (แก้ไขหลายแถว)"}
+                </button>
+              ))}
+            </div>
           </div>
-          {sel.size > 0 && <BulkBar ids={[...sel]} salesTeam={salesTeam} supportTeam={supportTeam} onDone={() => { companies.reload(); }} />}
+          {sel.size > 0 && (
+            <BulkBar ids={[...sel]} salesTeam={salesTeam} supportTeam={supportTeam} canDelete={isAdmin}
+              memberCount={(id) => memberCount.get(id) ?? 0} names={(id) => companies.rows.find((c) => c.id === id)?.name ?? id}
+              onDone={(deleted) => { if (deleted?.length) setSel((x) => { const n = new Set(x); deleted.forEach((d) => n.delete(d)); return n; }); companies.reload(); }} />
+          )}
           {companies.loading ? (
             <Loading />
+          ) : shown.length && view === "table" ? (
+            <>
+              <CompaniesTable rows={shown.slice(0, limit)} team={team} salesTeam={salesTeam} supportTeam={supportTeam} sel={sel} onToggle={toggle}
+                onToggleAll={() => setSel((x) => { const n = new Set(x); const page = shown.slice(0, limit); const all = page.every((c) => n.has(c.id)); page.forEach((c) => (all ? n.delete(c.id) : n.add(c.id))); return n; })}
+                onSaved={companies.reload} />
+              {shown.length > limit && (
+                <div className="flex items-center justify-center gap-3 pt-3 text-sm text-slate-500">
+                  แสดง {limit.toLocaleString()} จาก {shown.length.toLocaleString()} บริษัท
+                  <Button variant="secondary" onClick={() => setLimit((n) => n + 200)}>แสดงเพิ่ม</Button>
+                </div>
+              )}
+            </>
           ) : shown.length ? (
             <div className="space-y-3">
               {shown.slice(0, limit).map((c) => (
