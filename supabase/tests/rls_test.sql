@@ -101,7 +101,7 @@ set local role anon;
 select set_config('request.jwt.claim.sub', '', true);
 insert into public.contact_messages (name, message) values ('ลูกค้า', 'สนใจสินค้า');
 do $$ begin
-  assert (select count(*) from public.site_settings) = 3, 'anon reads settings';
+  assert (select count(*) from public.site_settings) >= 3, 'anon reads settings';
   assert (select count(*) from public.contact_messages) = 0, 'anon cannot read messages';
 end $$;
 

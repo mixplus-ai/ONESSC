@@ -9,6 +9,7 @@ import { useCart } from "../lib/cart";
 import { MobileTabBar, hidesTabBar } from "./MobileTabBar";
 import { SocialLinks } from "./Social";
 import { openCookieSettings } from "../lib/consent";
+import { useSeoHead } from "../lib/seo/client";
 
 export const NAV = [
   { to: "/", label: "หน้าแรก", end: true },
@@ -209,6 +210,7 @@ function LineButton() {
 
 export default function PublicLayout() {
   const { pathname } = useLocation();
+  useSeoHead();
   // braces matter: newer Chrome returns a Promise from scrollTo, which React would call as a cleanup
   useEffect(() => {
     window.scrollTo(0, 0);

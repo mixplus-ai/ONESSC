@@ -15,7 +15,6 @@ import Products from "./pages/public/Products";
 import ProductDetail from "./pages/public/ProductDetail";
 import Promotions, { PackageDetail } from "./pages/public/Promotions";
 import { CartProvider } from "./lib/cart";
-import NotFound from "./pages/public/NotFound";
 import Portfolio, { PortfolioDetail } from "./pages/public/Portfolio";
 import Privacy from "./pages/public/Privacy";
 import Cookies from "./pages/public/Cookies";
@@ -60,6 +59,8 @@ const NewClaim = lazy(() => import("./pages/app/claims/NewClaim"));
 const ClaimsAdmin = lazy(() => import("./pages/app/admin/claims/ClaimsAdmin"));
 const DeliveriesAdmin = lazy(() => import("./pages/app/admin/deliveries/DeliveriesAdmin"));
 const Reports = lazy(() => import("./pages/app/admin/Reports"));
+const SeoCenter = lazy(() => import("./pages/app/admin/seo/SeoCenter"));
+const BuilderPage = lazy(() => import("./pages/public/BuilderPage"));
 const PdpaAdmin = lazy(() => import("./pages/app/admin/pdpa/PdpaAdmin"));
 const SitePages = lazy(() => import("./pages/app/admin/site/SitePages"));
 const SiteEditor = lazy(() => import("./pages/app/admin/site/SiteEditor"));
@@ -91,7 +92,7 @@ export default function App() {
             <Route path="verify" element={<VerifyCert />} />
             <Route path="verify/:certNo" element={<VerifyCert />} />
             <Route path="claims" element={<ClaimsInfo />} />
-            <Route path="*" element={<NotFound />} />
+            <Route path="*" element={<BuilderPage />} />
           </Route>
           <Route path="login" element={<Login />} />
           <Route path="register" element={<Register />} />
@@ -135,6 +136,7 @@ export default function App() {
             <Route path="admin/logs" element={<Logs />} />
             <Route path="admin/site-pages" element={<SitePages />} />
             <Route path="admin/pdpa" element={<PdpaAdmin />} />
+            <Route path="admin/seo" element={<SeoCenter />} />
           </Route>
         </Routes>
         </Suspense>
