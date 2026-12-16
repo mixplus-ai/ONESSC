@@ -189,7 +189,7 @@ export function newSection(type: SectionType): HomeSection {
     case "training":
       return feed("training", "อบรมและกิจกรรม", "รอบอบรมที่เปิดรับสมัคร", "", 3);
     case "portfolio":
-      return feed("portfolio", "ผลงาน", "โครงการที่เราติดตั้ง", "ตัวอย่างงานบ้านพักอาศัย โรงงาน และอาคารพาณิชย์");
+      return feed("portfolio", "ผลงาน", "โครงการที่เราติดตั้ง", "ตัวอย่างงานบ้านพักอาศัย โรงงาน Solar Farm และ Solar Floating");
     case "team":
       return { ...feed("team", "ทีมงาน", "ติดต่อพนักงานได้โดยตรง", "ฝ่ายขาย ฝ่ายบริการ และฝ่ายประสานงาน พร้อมช่วยเหลือคุณ"), bg: "white" };
     case "contact":

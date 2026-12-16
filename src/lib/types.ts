@@ -51,7 +51,7 @@ export interface PermissionKey {
 export interface PortfolioProject {
   id: string;
   title: string;
-  project_type: "residential" | "factory" | "commercial" | "other";
+  project_type: "residential" | "factory" | "solar_farm" | "solar_floating" | "other";
   size_kwp: number | null;
   province: string | null;
   year: number | null;
@@ -224,7 +224,8 @@ export const DEPARTMENT_LABEL: Record<string, string> = {
 export const PROJECT_TYPE_LABEL: Record<PortfolioProject["project_type"], string> = {
   residential: "บ้านพักอาศัย",
   factory: "โรงงาน",
-  commercial: "อาคารพาณิชย์",
+  solar_farm: "Solar Farm",
+  solar_floating: "Solar Floating",
   other: "อื่น ๆ",
 };
 

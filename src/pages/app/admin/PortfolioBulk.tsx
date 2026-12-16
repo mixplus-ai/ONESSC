@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
+import { useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
 import { ImageIcon, XIcon } from "../../../components/icons";
 import { Alert, Button, Card, Spinner } from "../../../components/ui";
 import { uploadSiteImage } from "../../../lib/content";
@@ -8,6 +8,9 @@ import { PROJECT_TYPE_LABEL, type PortfolioProject } from "../../../lib/types";
 type Kind = PortfolioProject["project_type"];
 interface Row {
   key: string;
+  /** Set when the row is an existing project being edited. */
+  id?: string;
+  sort: string;
   title: string;
   project_type: Kind;
   size_kwp: string;
@@ -23,6 +26,7 @@ interface Row {
 const thisYear = String(new Date().getFullYear());
 const newRow = (over: Partial<Row> = {}): Row => ({
   key: crypto.randomUUID(),
+  sort: "",
   title: "",
   project_type: "residential",
   size_kwp: "",
@@ -54,7 +58,8 @@ function parseKind(s: string): Kind {
   if (!t) return "residential";
   for (const [k, v] of Object.entries(PROJECT_TYPE_LABEL)) if (t === k || t === v.toLowerCase()) return k as Kind;
   if (/โรงงาน|factory|industr/.test(t)) return "factory";
-  if (/พาณิชย์|อาคาร|commercial|office|ห้าง|โรงแรม|ร้าน/.test(t)) return "commercial";
+  if (/float|ลอยน้ำ|ทุ่นลอย/.test(t)) return "solar_floating";
+  if (/farm|ฟาร์ม/.test(t)) return "solar_farm";
   if (/บ้าน|ที่พัก|home|house|resid/.test(t)) return "residential";
   return "other";
 }
@@ -71,6 +76,22 @@ const parseKwp = (s: string) => {
   return s.trim() && Number.isFinite(n) ? n : null;
 };
 
+const fromProject = (p: PortfolioProject): Row => ({
+  key: p.id,
+  id: p.id,
+  sort: String(p.sort ?? 0),
+  title: p.title,
+  project_type: p.project_type,
+  size_kwp: p.size_kwp == null ? "" : String(p.size_kwp),
+  province: p.province ?? "",
+  year: p.year == null ? "" : String(p.year),
+  equipment: p.equipment ?? "",
+  description: p.description ?? "",
+  cover_url: p.cover_url ?? "",
+  images: p.images ?? [],
+  is_published: p.is_published,
+});
+
 const fileTitle = (name: string) => name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
 
 const cell = "block w-full min-w-0 rounded-md border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 ring-inset focus:ring-2 focus:ring-navy-600";
@@ -85,8 +106,11 @@ async function uploadAll(files: File[]) {
 }
 
 /** Add many portfolio projects on one page: type in a table, paste rows from Excel, or drop many photos (1 photo = 1 project). */
-export default function PortfolioBulk({ nextSort, onClose }: { nextSort: number; onClose: (saved: boolean) => void }) {
-  const [rows, setRows] = useState<Row[]>(() => Array.from({ length: 5 }, () => newRow()));
+export default function PortfolioBulk({ nextSort, existing, onClose }: { nextSort: number; existing?: PortfolioProject[]; onClose: (saved: boolean) => void }) {
+  const editMode = !!existing;
+  const [rows, setRows] = useState<Row[]>(() => (existing ? existing.map(fromProject) : Array.from({ length: 5 }, () => newRow())));
+  const original = useMemo(() => new Map((existing ?? []).map((p) => [p.id, JSON.stringify(fromProject(p))])), [existing]);
+  const [removed, setRemoved] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [uploading, setUploading] = useState<Record<string, boolean>>({});
@@ -95,6 +119,14 @@ export default function PortfolioBulk({ nextSort, onClose }: { nextSort: number;
   const set = (key: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const add = (n: number) => setRows((rs) => [...rs, ...Array.from({ length: n }, () => newRow({ project_type: rs.at(-1)?.project_type, year: rs.at(-1)?.year || thisYear }))]);
   const filled = rows.filter((r) => r.title.trim());
+  const changed = filled.filter((r) => !r.id || original.get(r.id) !== JSON.stringify(r));
+  const removeRow = (r: Row) => {
+    if (r.id) {
+      if (!confirm(`ลบผลงาน “${r.title}” ออกจากเว็บ? (จะลบจริงเมื่อกดบันทึก)`)) return;
+      setRemoved((x) => [...x, r.id!]);
+    }
+    setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [newRow()]));
+  };
 
   /** Paste a block copied from Excel: fills rows from the cell pasted into, adding rows as needed. */
   function paste(e: ClipboardEvent<HTMLInputElement>, rowIdx: number, colIdx: number) {
@@ -171,10 +203,10 @@ export default function PortfolioBulk({ nextSort, onClose }: { nextSort: number;
   }
 
   async function saveAll() {
-    if (!filled.length) return setErr("ยังไม่มีแถวที่กรอกชื่อโครงการ");
-    setBusy(`กำลังบันทึก ${filled.length} ผลงาน…`);
+    if (!changed.length && !removed.length) return editMode ? onClose(false) : setErr("ยังไม่มีแถวที่กรอกชื่อโครงการ");
+    setBusy(`กำลังบันทึก ${changed.length + removed.length} รายการ…`);
     setErr("");
-    const payload = filled.map((r, i) => ({
+    const toRow = (r: Row, i: number) => ({
       title: r.title.trim(),
       project_type: r.project_type,
       size_kwp: parseKwp(r.size_kwp),
@@ -185,11 +217,27 @@ export default function PortfolioBulk({ nextSort, onClose }: { nextSort: number;
       cover_url: r.cover_url || null,
       images: r.images,
       is_published: r.is_published,
-      sort: nextSort + i,
-    }));
-    const { error } = await supabase.from("portfolio_projects").insert(payload);
+      sort: r.sort.trim() !== "" && Number.isFinite(Number(r.sort)) ? Number(r.sort) : nextSort + i,
+    });
+    try {
+      const fresh = changed.filter((r) => !r.id);
+      if (fresh.length) {
+        const { error } = await supabase.from("portfolio_projects").insert(fresh.map(toRow));
+        if (error) throw error;
+      }
+      for (const r of changed.filter((x) => x.id)) {
+        const { error } = await supabase.from("portfolio_projects").update(toRow(r, 0)).eq("id", r.id!);
+        if (error) throw error;
+      }
+      if (removed.length) {
+        const { error } = await supabase.from("portfolio_projects").delete().in("id", removed);
+        if (error) throw error;
+      }
+    } catch (x) {
+      setBusy("");
+      return setErr(errorMessage(x));
+    }
     setBusy("");
-    if (error) return setErr(errorMessage(error));
     onClose(true);
   }
 
@@ -197,7 +245,7 @@ export default function PortfolioBulk({ nextSort, onClose }: { nextSort: number;
     <Card className="mb-6">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold text-navy-900">เพิ่มผลงานหลายรายการ</h2>
+          <h2 className="font-semibold text-navy-900">{editMode ? `แก้ไขผลงานทั้งหมด (${existing!.length} รายการ)` : "เพิ่มผลงานหลายรายการ"}</h2>
           <p className="mt-1 text-sm text-slate-500">
             กรอกในตารางได้เลย หรือคัดลอกจาก Excel / Google Sheets แล้ววางที่ช่องแรก (เรียงคอลัมน์: {COLS.map((c) => COL_LABEL[c]).join(" · ")})
             <br />
@@ -236,13 +284,14 @@ export default function PortfolioBulk({ nextSort, onClose }: { nextSort: number;
               <th className="w-20 py-2">ปี</th>
               <th className="py-2">อุปกรณ์ที่ใช้</th>
               <th className="py-2">รายละเอียด</th>
+              <th className="w-16 py-2" title="เลขน้อยแสดงก่อน">ลำดับ</th>
               <th className="w-14 py-2 text-center">แสดง</th>
               <th className="w-8 py-2" />
             </tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={r.key} className="border-t border-slate-100 align-top">
+              <tr key={r.key} className={`border-t border-slate-100 align-top ${r.id && original.get(r.id) !== JSON.stringify(r) ? "bg-amber-50" : ""}`}>
                 <td className="py-2 pr-2 text-slate-400">{i + 1}</td>
                 <td className="py-2 pr-2">
                   <RowPhotos row={r} busy={!!uploading[r.key]} onCover={(f) => rowPhotos(r.key, f, false)} onGallery={(f) => rowPhotos(r.key, f, true)} onClear={() => set(r.key, { cover_url: "", images: [] })} />
@@ -258,9 +307,10 @@ export default function PortfolioBulk({ nextSort, onClose }: { nextSort: number;
                 <td className="py-2 pr-2"><input className={cell} inputMode="numeric" value={r.year} onChange={(e) => set(r.key, { year: e.target.value })} onPaste={(e) => paste(e, i, 4)} title="ค.ศ. หรือ พ.ศ. ก็ได้" /></td>
                 <td className="py-2 pr-2"><input className={cell} value={r.equipment} onChange={(e) => set(r.key, { equipment: e.target.value })} onPaste={(e) => paste(e, i, 5)} /></td>
                 <td className="py-2 pr-2"><input className={cell} value={r.description} onChange={(e) => set(r.key, { description: e.target.value })} onPaste={(e) => paste(e, i, 6)} /></td>
+                <td className="py-2 pr-2"><input className={cell} inputMode="numeric" value={r.sort} placeholder="auto" onChange={(e) => set(r.key, { sort: e.target.value })} /></td>
                 <td className="py-2 text-center"><input type="checkbox" className="mt-2 h-4 w-4" checked={r.is_published} onChange={(e) => set(r.key, { is_published: e.target.checked })} /></td>
                 <td className="py-2">
-                  <button type="button" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [newRow()]))} className="mt-1 rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="ลบแถว">
+                  <button type="button" onClick={() => removeRow(r)} className="mt-1 rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={r.id ? "ลบผลงาน" : "ลบแถว"}>
                     <XIcon className="h-4 w-4" />
                   </button>
                 </td>
@@ -280,10 +330,10 @@ export default function PortfolioBulk({ nextSort, onClose }: { nextSort: number;
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
         <Button type="button" onClick={saveAll} loading={busy.startsWith("กำลังบันทึก")} disabled={!!busy || Object.values(uploading).some(Boolean)}>
-          บันทึก {filled.length || ""} ผลงาน
+          {editMode ? `บันทึก${changed.length || removed.length ? ` (${[changed.length && `แก้/เพิ่ม ${changed.length}`, removed.length && `ลบ ${removed.length}`].filter(Boolean).join(" · ")})` : ""}` : `บันทึก ${filled.length || ""} ผลงาน`}
         </Button>
         <Button type="button" variant="ghost" onClick={() => onClose(false)}>ยกเลิก</Button>
-        <span className="text-xs text-slate-500">แถวที่ไม่มีชื่อโครงการจะถูกข้าม</span>
+        <span className="text-xs text-slate-500">{editMode ? "แถวสีเหลือง = มีการแก้ไข · บันทึกเฉพาะแถวที่เปลี่ยน · " : ""}แถวที่ไม่มีชื่อโครงการจะถูกข้าม</span>
       </div>
     </Card>
   );

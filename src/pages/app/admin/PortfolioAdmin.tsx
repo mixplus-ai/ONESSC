@@ -95,19 +95,20 @@ export default function PortfolioAdmin() {
   const { can } = useAuth();
   const list = useRows<PortfolioProject>(() => supabase.from("portfolio_projects").select("*").order("sort").order("created_at", { ascending: false }));
   const [editing, setEditing] = useState<Partial<PortfolioProject> | null>(null);
-  const [bulk, setBulk] = useState(false);
+  const [bulk, setBulk] = useState<false | "add" | "edit">(false);
   const nextSort = list.rows.reduce((m, p) => Math.max(m, p.sort + 1), 0);
   return (
     <Gate allow={can("site_content")}>
       <PageTitle title="ผลงาน" subtitle="โครงการที่ติดตั้ง แสดงบนหน้าแรกและหน้าผลงาน" actions={!editing && !bulk && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setBulk(true)}>+ เพิ่มหลายรายการ</Button>
+          {list.rows.length > 0 && <Button variant="secondary" onClick={() => setBulk("edit")}>แก้ไขหลายรายการ</Button>}
+          <Button variant="secondary" onClick={() => setBulk("add")}>+ เพิ่มหลายรายการ</Button>
           <Button onClick={() => setEditing({})}>+ เพิ่มผลงาน</Button>
         </div>
       )} />
-      {bulk && <PortfolioBulk nextSort={nextSort} onClose={(saved) => { setBulk(false); if (saved) list.reload(); }} />}
+      {bulk && <PortfolioBulk key={bulk} nextSort={nextSort} existing={bulk === "edit" ? list.rows : undefined} onClose={(saved) => { setBulk(false); if (saved) list.reload(); }} />}
       {editing && <Editor key={editing.id ?? "new"} initial={editing} onClose={(saved) => { setEditing(null); if (saved) list.reload(); }} />}
-      {list.loading ? (
+      {bulk === "edit" ? null : list.loading ? (
         <Loading />
       ) : list.rows.length ? (
         <div className="grid gap-3 md:grid-cols-2">

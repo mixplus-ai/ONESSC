@@ -16,7 +16,7 @@ export default function Portfolio() {
       <div className="container-x py-16">
         <PageHeading page="portfolio" />
         <div className="mb-6 flex flex-wrap gap-2">
-          {(["all", "residential", "factory", "commercial", "other"] as const).map((t) => (
+          {(["all", ...(Object.keys(PROJECT_TYPE_LABEL) as PortfolioProject["project_type"][])] as const).map((t) => (
             <button
               key={t}
               onClick={() => setType(t)}
