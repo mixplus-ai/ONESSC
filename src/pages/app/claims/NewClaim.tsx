@@ -435,7 +435,7 @@ export default function NewClaim() {
   const step = !type ? 1 : !brandId ? 2 : 3;
   return (
     <>
-      <PageTitle title="แจ้งเคลมสินค้า" subtitle="กรอกข้อมูลให้ครบ ส่งแล้วได้เลขเคลมทันที และติดตามสถานะได้ที่หน้าเคลมของฉัน" actions={<Link to="/app/claims" className="text-sm font-semibold text-navy-700 hover:underline">เคลมของฉัน</Link>} />
+      <PageTitle title="แจ้งเคลมสินค้า" subtitle="กรอกข้อมูลให้ครบ ส่งแล้วได้เลขเคลมทันที และติดตามสถานะได้ที่หน้าเคลมของฉัน" actions={<div className="flex flex-wrap items-center gap-4"><a href="/claims/how-to" target="_blank" rel="noreferrer" className="text-sm font-semibold text-sun-700 hover:underline">📖 วิธีการเคลมสินค้า</a><Link to="/app/claims" className="text-sm font-semibold text-navy-700 hover:underline">เคลมของฉัน</Link></div>} />
       {restored && (
         <div className="mb-4"><Alert tone="navy">
           กู้คืนแบบฟอร์มที่กรอกค้างไว้เมื่อ {new Date(restored).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })} แล้ว (ไฟล์แนบต้องเลือกใหม่)
@@ -479,6 +479,11 @@ export default function NewClaim() {
             ))}
           </div>
           {type && <p className="mt-1.5 text-xs text-slate-500">เปลี่ยนประเภทการเคลม ข้อ 2–3 จะล้างและเริ่มกรอกใหม่</p>}
+          {type && (
+            <a href={`/claims/how-to?type=${type}#types`} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-sun-500/10 px-3 py-1.5 text-xs font-semibold text-navy-800 ring-1 ring-sun-500/40 hover:bg-sun-500/20">
+              ดูวิธีตรวจสอบและรูปตัวอย่างที่ต้องแนบ ({PRODUCT_TYPES.find((t) => t.key === type)?.label})
+            </a>
+          )}
 
           {step >= 2 && (
             <div className="mt-5 max-w-md">

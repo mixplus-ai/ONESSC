@@ -55,6 +55,7 @@ export const AcademicIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><p
 export const WrenchIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.5 2.5-2.5-2.5 2.5-2.5z" /></svg>
 );
+export const BookIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2V5z" /><path d="M4 19a2 2 0 012-2h13M9 7h6M9 11h4" /></svg>;
 export const BoxIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8" /></svg>;
 export const CartIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><path d="M3 4h2l2.4 11.2a1 1 0 001 .8h9.2a1 1 0 001-.8L20 8H6.2" /><circle cx="9" cy="20" r="1.3" /><circle cx="17" cy="20" r="1.3" /></svg>
