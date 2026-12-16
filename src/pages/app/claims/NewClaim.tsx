@@ -135,7 +135,7 @@ function InverterGroups({ groups, onChange, optionsFor, strict, brand, defaultKi
             </Field>
             {g.claimed && showPos && <Field label="ตำแหน่งที่เสีย (แผง)" hint="0.0.0.0 แก้ได้ช่องละ 3 หลัก"><PosInput value={g.pos} onChange={(v) => upd(g.key, { pos: v })} /></Field>}
           </div>
-          {(
+          {needCase && g.claimed && (
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <Field label="หมายเลข Case (จาก Engineer)" required={needCase}><Input value={g.case_no ?? ""} onChange={(e) => upd(g.key, { case_no: e.target.value })} maxLength={100} /></Field>
               <Field label="Issue" required={needCase} hint="หัวข้อปัญหาตาม Case เช่น Isolation fault, Error 3x9A"><Input value={g.issue ?? ""} onChange={(e) => upd(g.key, { issue: e.target.value })} maxLength={200} /></Field>
@@ -307,7 +307,7 @@ export default function NewClaim() {
   const isSE = /solar\s*edge/i.test(brand?.name ?? "");
   const grouped = Boolean(type && GROUPED.has(type));
   const claimedInv = grouped && groups.some((g) => g.claimed);
-  // Case no. / Issue / Description: required for SolarEdge inverters only; staff fill them in for other claims
+  // Case no. / Issue / Description (owner 2026-12-16): shown and required only for claimed SolarEdge inverters; staff fill them in for other claims
   const seInv = isSE && (type === "inverter" || claimedInv);
   // model options per product type: the claim model list for the type + brand, then the brand's codes from the stock sheet
   // (SolarEdge: brand-specific models only, no generic ones)
@@ -364,9 +364,9 @@ export default function NewClaim() {
         if (!g.sn.trim()) return setErr(`กรุณากรอก S/N ของ ${n}`);
         if (g.claimed && !g.model.trim()) return setErr(`กรุณาเลือกรุ่นของ ${n}`);
         if (!g.manager_sn?.trim()) return setErr(`กรุณากรอก S/N Manager ของ ${n}`);
-        if (!g.case_no?.trim()) return setErr(`กรุณากรอกหมายเลข Case จาก Engineer ของ ${n} (ยังไม่มีเลข กดติดต่อ Support)`);
-        if (!g.issue?.trim()) return setErr(`กรุณากรอก Issue ของ ${n}`);
-        if (!g.description?.trim()) return setErr(`กรุณากรอก Description ของ ${n}`);
+        if (isSE && g.claimed && !g.case_no?.trim()) return setErr(`กรุณากรอกหมายเลข Case จาก Engineer ของ ${n} (ยังไม่มีเลข กดติดต่อ Support)`);
+        if (isSE && g.claimed && !g.issue?.trim()) return setErr(`กรุณากรอก Issue ของ ${n}`);
+        if (isSE && g.claimed && !g.description?.trim()) return setErr(`กรุณากรอก Description ของ ${n}`);
         if (g.model.trim() && !inList("inverter", g.model)) return setErr(`${n}: เลือกได้เฉพาะสินค้า ${brand?.name} จากรายการ`);
         for (const [i, it] of g.items.entries()) {
           if (!it.model.trim()) return setErr(`กรุณาเลือกรุ่นของชิ้นที่ ${i + 1} ใน${n}`);
@@ -376,17 +376,17 @@ export default function NewClaim() {
       }
       if (type === "inverter" && !claimedInv) return setErr("ติ๊ก \"เคลม Inverter ตัวนี้\" อย่างน้อย 1 ตัว");
       details.inverters = groups.map((g) => ({ sn: g.sn.trim().toUpperCase(), model: g.model.trim() || undefined, pos: g.claimed && !isSE ? g.pos : undefined, claimed: g.claimed,
-        manager_sn: g.manager_sn?.trim(), case_no: g.case_no?.trim(), issue: g.issue?.trim(), description: g.description?.trim() }));
+        manager_sn: g.manager_sn?.trim(), ...(isSE && g.claimed ? { case_no: g.case_no?.trim(), issue: g.issue?.trim(), description: g.description?.trim() } : {}) }));
       rows = groups.flatMap((g): Row[] => [
         ...(g.claimed ? [{ kind: "inverter" as const, model: g.model.trim(), sn: g.sn.trim(), symptom: g.symptom.trim(), pos: isSE ? undefined : g.pos,
-          manager_sn: g.manager_sn?.trim() || undefined, case_no: g.case_no?.trim() || undefined, issue: g.issue?.trim() || undefined, description: g.description?.trim() || undefined }] : []),
+          manager_sn: g.manager_sn?.trim() || undefined, ...(isSE ? { case_no: g.case_no?.trim() || undefined, issue: g.issue?.trim() || undefined, description: g.description?.trim() || undefined } : {}) }] : []),
         ...g.items.map((it) => ({ kind: it.kind, model: it.model.trim(), sn: it.sn.trim(), symptom: it.symptom.trim(), pos: it.pos, inv_sn: g.sn.trim().toUpperCase(),
           ...(it.kind === "optimizer" ? { volt: it.volt.trim(), ohm: it.ohm.trim() } : {}) })),
       ]);
       if (!rows.length) return setErr("กรุณาเพิ่มสินค้าที่เคลมอย่างน้อย 1 ชิ้น");
       // first claimed inverter's case also kept at the top level (older screens read these)
       const first = groups.find((g) => g.claimed);
-      if (first) Object.assign(details, { case_no: first.case_no?.trim() || undefined, issue: first.issue?.trim() || undefined, description: first.description?.trim() || undefined, manager_sn: first.manager_sn?.trim() || undefined });
+      if (first) Object.assign(details, isSE ? { case_no: first.case_no?.trim() || undefined, issue: first.issue?.trim() || undefined, description: first.description?.trim() || undefined } : {}, { manager_sn: first.manager_sn?.trim() || undefined });
     } else {
       const model = f.model.trim();
       if (!model) return setErr("กรุณาเลือกหรือพิมพ์รุ่นสินค้า");
@@ -510,9 +510,9 @@ export default function NewClaim() {
                       ? `เพิ่ม Inverter ได้หลายตัว ใส่ S/N${isSE ? "" : " และตำแหน่งที่เสีย"} ถ้ามี Optimizer / อุปกรณ์ / แผงเสียในสตริงเดียวกัน เพิ่มไว้ใต้ Inverter ตัวนั้น`
                       : "ระบุ Inverter ที่สินค้าแต่ละชิ้นต่ออยู่ (ไม่ต้องติ๊กเคลม ถ้า Inverter ไม่เสีย) แล้วเพิ่มชิ้นที่เสียไว้ใต้ Inverter ตัวนั้น"}
                   </p>
-                  <div className="max-w-md"><SupportContact /></div>
+                  {seInv && <div className="max-w-md"><SupportContact /></div>}
                   <InverterGroups groups={groups} onChange={setGroups} optionsFor={optionsFor} strict={isSE} brand={brand?.name ?? ""}
-                    defaultKind={type !== "inverter" && GROUPED.has(type as ProductType) ? (type as ItemKind) : "optimizer"} needSn={isSE} needCase needManager showPos={!isSE} />
+                    defaultKind={type !== "inverter" && GROUPED.has(type as ProductType) ? (type as ItemKind) : "optimizer"} needSn={isSE} needCase={isSE} needManager showPos={!isSE} />
                 </div>
               )}
 
