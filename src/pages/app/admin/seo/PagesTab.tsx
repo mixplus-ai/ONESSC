@@ -6,6 +6,7 @@ import { useAuth } from "../../../../lib/auth";
 import { errorMessage, supabase } from "../../../../lib/supabase";
 import { analyzeSeo, citationReadiness, validateJsonLd, type PageModel, type SeoOverride } from "../../../../lib/seo/core";
 import { listPublicUrls, resolvePage, type SiteCtx, type UrlEntry } from "../../../../lib/seo/resolve";
+import { askAi, pageText, type AiResult, type MetaSuggestion } from "../../../../lib/seo/monitor";
 import { deleteOverride, entityCompleteness, fetchServedHtml, loadCtx, loadOverride, publicFetch, saveOverride, withDraft, type ScanResult } from "../../../../lib/seo/admin";
 
 const GROUP_LABEL: Record<UrlEntry["group"], string> = { pages: "หน้าหลัก / หน้าที่สร้าง", products: "สินค้า แบรนด์ แพ็กเกจ", training: "หลักสูตรอบรม", portfolio: "ผลงาน" };
@@ -129,6 +130,7 @@ function PageEditor({ entry, onClose }: { entry: UrlEntry; onClose: () => void }
       <div className="grid gap-6 lg:grid-cols-2">
         <fieldset disabled={!editable} className="space-y-3">
           <p className="text-xs text-slate-500">เว้นว่าง = ใช้ค่าที่ระบบสร้างจากข้อมูลจริงของหน้า · URL: <a className="text-navy-700 underline" href={entry.path} target="_blank" rel="noreferrer">{entry.path}</a></p>
+          {model && <AiMeta path={entry.path} model={model} keyword={form.primary_keyword ?? ""} onApply={(x) => setForm({ ...form, title: x.title, description: x.description, primary_keyword: form.primary_keyword || x.primary_keyword, keywords: form.keywords?.length ? form.keywords : x.keywords })} />}
           <Field label={`SEO Title (${tl} ตัวอักษรหลังเติมชื่อเว็บ)`} hint="แนะนำ 15–65 ตัวอักษร"><Input value={form.title ?? ""} onChange={(e) => set("title", e.target.value)} placeholder={model?.title} /></Field>
           <Field label={`Meta Description (${dl})`} hint="แนะนำ 60–160 ตัวอักษร"><Textarea rows={3} value={form.description ?? ""} onChange={(e) => set("description", e.target.value)} placeholder={model?.description} /></Field>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -275,6 +277,36 @@ function Checks({ title, checks }: { title: string; checks: { id: string; ok: bo
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+// AI writing assistant: drafts a title + description from the page's own public content.
+// It only fills the form; a person reads it and presses บันทึก.
+function AiMeta({ path, model, keyword, onApply }: { path: string; model: PageModel; keyword: string; onApply: (x: MetaSuggestion) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<AiResult<MetaSuggestion> | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setRes(await askAi<MetaSuggestion>("meta", path, `${model.h1}\n${pageText(model.bodyHtml)}`, { keyword }));
+    setBusy(false);
+  };
+  return (
+    <div className="rounded-lg bg-violet-50 p-3 text-sm ring-1 ring-violet-200">
+      <div className="flex items-center gap-2">
+        <span className="flex-1 text-violet-900">ผู้ช่วย AI ร่าง Title และ Description จากเนื้อหาจริงของหน้านี้ (ร่างเท่านั้น ตรวจก่อนบันทึก)</span>
+        <Button type="button" variant="secondary" className="px-3 py-1" loading={busy} onClick={run}>✨ ให้ AI ร่าง</Button>
+      </div>
+      {res && !res.ok && <p className={res.notConnected ? "mt-2 text-amber-700" : "mt-2 text-red-700"}>{res.notConnected ? `Not Connected: ${res.error}` : res.error}</p>}
+      {res?.ok && (
+        <div className="mt-2 space-y-1 rounded-md bg-white p-2.5 ring-1 ring-violet-100">
+          <p><b>Title:</b> {res.result.title} <span className="text-xs text-slate-400">({res.result.title.length})</span></p>
+          <p><b>Description:</b> {res.result.description} <span className="text-xs text-slate-400">({res.result.description.length})</span></p>
+          <p className="text-xs text-slate-500">Keyword: {res.result.primary_keyword} · {res.result.keywords.join(", ")}</p>
+          {res.result.notes && <p className="text-xs text-slate-500">หมายเหตุจาก AI: {res.result.notes}</p>}
+          <Button type="button" className="mt-1 px-3 py-1" onClick={() => onApply(res.result)}>ใช้ร่างนี้ในฟอร์ม</Button>
+        </div>
+      )}
     </div>
   );
 }
