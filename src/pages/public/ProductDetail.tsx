@@ -58,6 +58,23 @@ export default function ProductDetail() {
   const off = discountPct(lowest);
   const synced = variants.map((v) => stock.get(v.sku)?.synced_at).find(Boolean);
 
+  const aboutBlocks = (
+    <>
+      {p.description && (
+        <details open className="group rounded-2xl bg-white p-4 ring-1 ring-slate-200 lg:p-6">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-lg font-bold text-navy-900">รายละเอียดสินค้า<span className="text-slate-400 transition group-open:rotate-180">⌄</span></summary>
+          <p className="mt-3 whitespace-pre-line text-slate-700">{p.description}</p>
+        </details>
+      )}
+      {p.specs.length > 0 && (
+        <details open className="group rounded-2xl bg-white p-4 ring-1 ring-slate-200 lg:p-6">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-lg font-bold text-navy-900">สเปก<span className="text-slate-400 transition group-open:rotate-180">⌄</span></summary>
+          <SpecTable specs={p.specs} className="mt-3" />
+        </details>
+      )}
+    </>
+  );
+
   return (
     <div className="container-x py-4 sm:py-10">
       <nav className="mb-4 hidden text-sm sm:block text-slate-500" aria-label="breadcrumb">
@@ -66,8 +83,8 @@ export default function ProductDetail() {
         {" / "}<span className="text-slate-700">{p.name}</span>
       </nav>
 
-      <div className="grid items-start gap-x-10 gap-y-6 lg:grid-cols-2">
-        <div className="lg:col-start-1 lg:row-start-1">
+      <div className="grid gap-10 lg:grid-cols-2">
+        <div>
           {/* phones: swipeable photos with dots */}
           <div className="relative -mx-4 sm:mx-0 lg:hidden">
             <div className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto bg-gradient-to-b from-slate-50 to-slate-100 sm:rounded-2xl" onScroll={(e) => setSlide(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
@@ -98,9 +115,15 @@ export default function ProductDetail() {
               </div>
             )}
           </div>
+          {/* desktop: รายละเอียดสินค้า + สเปก right under the photos */}
+          {(p.description || p.specs.length > 0) && (
+            <div className="mt-6 hidden space-y-4 lg:block">
+              {aboutBlocks}
+            </div>
+          )}
         </div>
 
-        <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <div>
           <p className="text-sm font-semibold tracking-wide text-sun-600">{p.brands?.name}{p.product_categories && ` · ${p.product_categories.name}`}</p>
           <h1 className="mt-1 text-3xl font-bold text-navy-900">{p.name}</h1>
           {p.summary && <p className="mt-3 text-slate-600">{p.summary}</p>}
@@ -164,24 +187,13 @@ export default function ProductDetail() {
             {variants.length > 0 && <p className="text-xs text-slate-500">สถานะสินค้าอ้างอิงตามสต๊อก{synced ? ` ณ วันที่ ${formatDateTime(synced)}` : "ล่าสุด"} กรุณาจองหรือติดต่อพนักงานขายเพื่อยืนยัน</p>}
           </div>
 
+          {/* phones: after the codes */}
+          {(p.description || p.specs.length > 0) && (
+            <div className="mt-6 space-y-4 lg:hidden">
+              {aboutBlocks}
+            </div>
+          )}
         </div>
-        {/* รายละเอียดสินค้า + สเปก: under the photos (phones: after the price/codes) */}
-        {(p.description || p.specs.length > 0) && (
-          <div className="space-y-4 lg:col-start-1 lg:row-start-2">
-            {p.description && (
-              <details open className="group rounded-2xl bg-white p-4 ring-1 ring-slate-200 lg:p-6">
-                <summary className="flex cursor-pointer list-none items-center justify-between text-lg font-bold text-navy-900">รายละเอียดสินค้า<span className="text-slate-400 transition group-open:rotate-180">⌄</span></summary>
-                <p className="mt-3 whitespace-pre-line text-slate-700">{p.description}</p>
-              </details>
-            )}
-            {p.specs.length > 0 && (
-              <details open className="group rounded-2xl bg-white p-4 ring-1 ring-slate-200 lg:p-6">
-                <summary className="flex cursor-pointer list-none items-center justify-between text-lg font-bold text-navy-900">สเปก<span className="text-slate-400 transition group-open:rotate-180">⌄</span></summary>
-                <SpecTable specs={p.specs} className="mt-3" />
-              </details>
-            )}
-          </div>
-        )}
       </div>
 
       {/* phones: sticky action bar (the bottom tab bar steps aside on this page) */}
