@@ -192,16 +192,27 @@ export interface MetaSuggestion { title: string; description: string; primary_ke
 export interface QaSuggestion { question: string; short_answer: string; detailed_answer: string; source_quote: string }
 export type AiResult<T> = { ok: true; result: T } | { ok: false; notConnected?: boolean; error: string };
 
-export async function askAi<T>(task: "meta" | "qa", target: string, content: string, extra: { keyword?: string; count?: number } = {}): Promise<AiResult<T>> {
-  const { data, error } = await supabase.functions.invoke("seo-ai", { body: { task, target, content, ...extra } });
-  if (error) {
-    // function not deployed yet = not connected
-    const status = (error as { context?: { status?: number } }).context?.status;
-    if (status === 404) return { ok: false, notConnected: true, error: "ยังไม่ได้ติดตั้งผู้ช่วย AI" };
-    return { ok: false, error: error.message };
+/** Calls one of the SEO server functions (Netlify) with the signed-in user's session. 404 = not deployed here. */
+export async function serverCall<T>(fn: "seo-ai" | "seo-data", body: object): Promise<{ status: number; data: T | null }> {
+  const { data: s } = await supabase.auth.getSession();
+  try {
+    const r = await fetch(`/.netlify/functions/${fn}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${s.session?.access_token ?? ""}` },
+      body: JSON.stringify(body),
+    });
+    const ct = r.headers.get("content-type") ?? "";
+    return { status: r.status, data: ct.includes("json") ? ((await r.json()) as T) : null };
+  } catch {
+    return { status: 0, data: null };
   }
-  if (data?.error === "not_connected") return { ok: false, notConnected: true, error: "ยังไม่ได้ตั้งค่า API key ของ AI" };
-  if (data?.error) return { ok: false, error: String(data.error) };
+}
+
+export async function askAi<T>(task: "meta" | "qa", target: string, content: string, extra: { keyword?: string; count?: number } = {}): Promise<AiResult<T>> {
+  const { status, data } = await serverCall<{ result?: T; error?: string }>("seo-ai", { task, target, content, ...extra });
+  if (!data) return { ok: false, notConnected: true, error: status === 404 || status === 0 ? "ฟังก์ชัน AI ใช้ได้บนเว็บจริงหรือ Deploy Preview เท่านั้น" : `HTTP ${status}` };
+  if (data.error === "not_connected") return { ok: false, notConnected: true, error: "ยังไม่ได้ใส่ ANTHROPIC_API_KEY ใน Netlify" };
+  if (data.error) return { ok: false, error: data.error };
   return { ok: true, result: data.result as T };
 }
 

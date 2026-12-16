@@ -20,6 +20,8 @@ export interface SeoConfig {
   llms_enabled: boolean;
   indexnow_enabled: boolean;
   indexnow_key: string;
+  ga4_measurement_id: string;   // G-XXXXXXX (public id; the tag loads only after analytics cookie consent)
+  gtm_container_id: string;     // GTM-XXXXXXX (same rule)
 }
 
 export interface ProductType { key: string; name_th: string; name_en: string; description: string; category_ids: string[] }
@@ -74,6 +76,8 @@ export const DEFAULT_SEO_CONFIG: SeoConfig = {
   llms_enabled: false,
   indexnow_enabled: false,
   indexnow_key: "",
+  ga4_measurement_id: "",
+  gtm_container_id: "",
 };
 
 export const DEFAULT_SEO_ENTITY: SeoEntity = {
@@ -91,7 +95,12 @@ export const DEFAULT_SEO_ENTITY: SeoEntity = {
 
 export function normalizeConfig(v: unknown): SeoConfig {
   const o = (v && typeof v === "object" ? v : {}) as Partial<SeoConfig>;
-  return { ...DEFAULT_SEO_CONFIG, ...o, crawlers: { ...(o.crawlers ?? {}) } };
+  const id = (x: unknown, re: RegExp) => (typeof x === "string" && re.test(x.trim()) ? x.trim().toUpperCase() : "");
+  return {
+    ...DEFAULT_SEO_CONFIG, ...o, crawlers: { ...(o.crawlers ?? {}) },
+    ga4_measurement_id: id(o.ga4_measurement_id, /^G-[A-Z0-9]{4,20}$/i),
+    gtm_container_id: id(o.gtm_container_id, /^GTM-[A-Z0-9]{4,12}$/i),
+  };
 }
 export function normalizeEntity(v: unknown): SeoEntity {
   const o = (v && typeof v === "object" ? v : {}) as Partial<SeoEntity>;

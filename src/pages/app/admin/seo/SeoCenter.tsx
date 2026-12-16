@@ -14,12 +14,15 @@ import { RedirectsTab } from "./RedirectsTab";
 import { QaTab } from "./QaTab";
 import { LibraryTab } from "./LibraryTab";
 import { TechnicalTab } from "./TechnicalTab";
+import { ConnectionsTab } from "./ConnectionsTab";
+import { fmtNum, fmtPct, latestSnapshots, type Snapshot, type Source } from "../../../../lib/seo/connections";
 
-type Tab = "overview" | "pages" | "technical" | "entity" | "qa" | "library" | "redirects" | "crawlers";
+type Tab = "overview" | "pages" | "technical" | "connections" | "entity" | "qa" | "library" | "redirects" | "crawlers";
 const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "ภาพรวม" },
   { key: "pages", label: "SEO รายหน้า" },
   { key: "technical", label: "ตรวจเทคนิคและ IndexNow" },
+  { key: "connections", label: "การเชื่อมต่อและสถิติ" },
   { key: "entity", label: "ข้อมูลบริษัท (Entity)" },
   { key: "qa", label: "คำถาม-คำตอบ (AEO)" },
   { key: "library", label: "ผู้เชี่ยวชาญและแหล่งอ้างอิง" },
@@ -49,6 +52,7 @@ export default function SeoCenter() {
       {tab === "overview" && <Overview scan={scan} setScan={setScan} goto={(t) => setParams({ tab: t }, { replace: true })} />}
       {tab === "pages" && <PagesTab scan={scan} />}
       {tab === "technical" && <TechnicalTab scan={scan} setScan={setScan} />}
+      {tab === "connections" && <ConnectionsTab />}
       {tab === "entity" && <EntityTab />}
       {tab === "qa" && <QaTab />}
       {tab === "library" && <LibraryTab />}
@@ -59,15 +63,29 @@ export default function SeoCenter() {
 }
 
 // ---------------------------------------------------------------------------
-const CONNECTIONS = [
-  { name: "Google Search Console", data: "Indexed Pages, Impressions, Clicks, CTR, Average Position, Top Keywords" },
-  { name: "Google Analytics 4", data: "Organic Traffic, AI Referral Traffic, Organic Leads, Conversion Rate (โหลดหลังผู้ใช้ยินยอมคุกกี้เท่านั้น)" },
-  { name: "Google Tag Manager", data: "จัดการ Tag ติดตามผล (โหลดหลังผู้ใช้ยินยอมคุกกี้เท่านั้น)" },
-  { name: "Bing Webmaster Tools", data: "Indexed Pages, Clicks, Impressions จาก Bing" },
-  { name: "Bing AI Performance", data: "การแสดงผล / อ้างอิงใน Microsoft Copilot" },
-  { name: "PageSpeed Insights", data: "Core Web Vitals (LCP, INP, CLS) รายหน้า" },
+type Snaps = Partial<Record<Source, Snapshot>>;
+const CONNECTIONS: { name: string; source: Source | null; data: string }[] = [
+  { name: "Google Search Console", source: "gsc", data: "Impressions, Clicks, CTR, Average Position, Top Keywords" },
+  { name: "Google Analytics 4", source: "ga4", data: "Organic Traffic, AI Referral Traffic, Organic Leads, Conversion Rate (แท็กโหลดหลังผู้ใช้ยินยอมคุกกี้เท่านั้น)" },
+  { name: "Bing Webmaster Tools", source: "bing", data: "Indexed Pages, Clicks, Impressions จาก Bing" },
+  { name: "PageSpeed Insights", source: "psi", data: "Core Web Vitals (LCP, INP, CLS) รายหน้า" },
+  { name: "AI Citations / Brand Mentions", source: null, data: "ยังไม่มี API ทางการจาก Google หรือแพลตฟอร์ม AI ที่ให้ข้อมูลนี้ จึงแสดงเป็น Data Unavailable" },
 ];
-const METRICS = ["Indexed Pages", "Organic Traffic", "Impressions", "Clicks", "CTR", "Average Position", "Top Keywords", "AI Referral Traffic", "AI Citations", "Brand Mentions", "Organic Leads", "Conversion Rate"];
+// value or null (= Data Unavailable). Every number comes from a saved pull, never estimated.
+const METRICS: { label: string; get: (s: Snaps) => string | null }[] = [
+  { label: "Indexed Pages (Bing)", get: (s) => (s.bing?.data.indexed_pages != null ? fmtNum(s.bing.data.indexed_pages) : null) },
+  { label: "Organic Traffic", get: (s) => (s.ga4 ? fmtNum(s.ga4.data.organic_sessions) : null) },
+  { label: "Impressions (Google)", get: (s) => (s.gsc ? fmtNum(s.gsc.data.impressions) : null) },
+  { label: "Clicks (Google)", get: (s) => (s.gsc ? fmtNum(s.gsc.data.clicks) : null) },
+  { label: "CTR", get: (s) => (s.gsc ? fmtPct(s.gsc.data.ctr) : null) },
+  { label: "Average Position", get: (s) => (s.gsc?.data.position != null ? fmtNum(s.gsc.data.position) : null) },
+  { label: "Top Keyword", get: (s) => s.gsc?.data.top_queries?.[0]?.key ?? null },
+  { label: "AI Referral Traffic", get: (s) => (s.ga4 ? fmtNum(s.ga4.data.ai_referral_sessions) : null) },
+  { label: "AI Citations", get: () => null },
+  { label: "Brand Mentions", get: () => null },
+  { label: "Organic Leads", get: (s) => (s.ga4 ? fmtNum(s.ga4.data.organic_leads) : null) },
+  { label: "Conversion Rate", get: (s) => (s.ga4 ? fmtPct(s.ga4.data.organic_conversion_rate) : null) },
+];
 
 const tone = (n: number) => (n >= 80 ? "green" : n >= 60 ? "amber" : "red") as "green" | "amber" | "red";
 
@@ -75,7 +93,11 @@ function Overview({ scan, setScan, goto }: { scan: ScanResult | null; setScan: (
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
   const [err, setErr] = useState("");
   const [last, setLast] = useState<MonitorRun | null | undefined>(undefined);
-  useEffect(() => { loadRuns(1).then((r) => setLast(r[0] ?? null)).catch(() => setLast(null)); }, []);
+  const [snaps, setSnaps] = useState<Snaps>({});
+  useEffect(() => {
+    loadRuns(1).then((r) => setLast(r[0] ?? null)).catch(() => setLast(null));
+    latestSnapshots().then((x) => setSnaps({ ...x.bySource, ...(x.psi[0] ? { psi: x.psi[0] } : {}) })).catch(() => undefined);
+  }, []);
   const run = async () => {
     setErr("");
     setBusy({ done: 0, total: 0 });
@@ -175,20 +197,23 @@ function Overview({ scan, setScan, goto }: { scan: ScanResult | null; setScan: (
 
       <Card className="p-5">
         <h2 className="font-semibold text-navy-900">ข้อมูลจาก Search Engine และ Analytics</h2>
-        <p className="mb-3 text-sm text-slate-500">ข้อมูลเหล่านี้มาจากบริการภายนอกเท่านั้น ระบบจะไม่สร้างตัวเลขจำลองขึ้นเอง เชื่อมต่อได้ในรอบถัดไปผ่านบัญชีที่บริษัทอนุญาต (API Key เก็บฝั่ง Server)</p>
+        <p className="mb-3 text-sm text-slate-500">ตัวเลขทุกตัวมาจากบริการภายนอกที่เชื่อมต่อไว้ (ข้อมูลที่ดึงล่าสุด ช่วง 28–30 วัน) ระบบไม่สร้างตัวเลขจำลองขึ้นเอง ตั้งค่าและดึงข้อมูลได้ที่แท็บ การเชื่อมต่อและสถิติ</p>
         <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
-          {METRICS.map((m) => (
-            <div key={m} className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
-              <p className="text-xs text-slate-500">{m}</p>
-              <p className="mt-1 text-sm font-semibold text-slate-400">Data Unavailable</p>
-            </div>
-          ))}
+          {METRICS.map((m) => {
+            const v = m.get(snaps);
+            return (
+              <div key={m.label} className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
+                <p className="text-xs text-slate-500">{m.label}</p>
+                <p className={cx("mt-1 truncate font-semibold", v == null ? "text-sm text-slate-400" : "text-lg text-navy-900")}>{v ?? "Data Unavailable"}</p>
+              </div>
+            );
+          })}
         </div>
         <ul className="mt-4 divide-y divide-slate-100 text-sm">
           {CONNECTIONS.map((c) => (
             <li key={c.name} className="flex flex-wrap items-center gap-2 py-2">
               <span className="font-medium text-slate-800">{c.name}</span>
-              <Badge tone="slate">Not Connected</Badge>
+              {c.source && snaps[c.source] ? <Badge tone="green">มีข้อมูล · {new Date(snaps[c.source]!.fetched_at).toLocaleDateString("th-TH")}</Badge> : <Badge tone="slate">{c.source ? "Not Connected" : "Data Unavailable"}</Badge>}
               <span className="w-full text-xs text-slate-500 sm:ml-auto sm:w-auto">{c.data}</span>
             </li>
           ))}
