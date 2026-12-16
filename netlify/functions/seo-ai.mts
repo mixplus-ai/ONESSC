@@ -1,23 +1,12 @@
-// SEO & AI Visibility Center: AI writing assistant (round 3).
-// Writes DRAFTS only: page title/description suggestions and Q&A drafts, from the page's own public content
-// that the caller sends (the same text crawlers get). Nothing is published from here: Q&A drafts are saved by
-// the browser as status "draft", ai_generated = true, and the database refuses to publish them before a
-// person with seo.publish approves them.
-//
-// Deploy: supabase functions deploy seo-ai
-// Secret (server-side only, never in the browser): supabase secrets set ANTHROPIC_API_KEY=...
-// Without the secret the function answers { error: "not_connected" } and the SEO Center shows "Not Connected".
-import { createClient } from "jsr:@supabase/supabase-js@2";
-import Anthropic from "npm:@anthropic-ai/sdk@^1.21.0";
+// POST /.netlify/functions/seo-ai  — SEO Center AI writing assistant.
+// Writes DRAFTS only: title/description suggestions and Q&A drafts from the page's own public content that
+// the caller sends (the same text crawlers get). Q&A drafts are saved by the browser as status "draft",
+// ai_generated = true; the database refuses to publish them before someone with seo.publish approves.
+// Netlify env (server-side only): ANTHROPIC_API_KEY. Without it the answer is { error: "not_connected" }.
+import Anthropic from "@anthropic-ai/sdk";
+import { asCaller, env, json, requirePerm } from "../lib/seo-auth.mts";
 
 const MODEL = "claude-opus-5-5";
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
 const SYSTEM = `You help the SEO team of SIAM SOLAR CELL, a Thai importer and distributor of solar panels, solar inverters and battery energy storage systems, write search and AI-answer friendly text.
 Rules you must follow:
@@ -60,17 +49,11 @@ const QA_SCHEMA = {
   },
 };
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+export default async (req: Request) => {
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
-
-  const url = Deno.env.get("SUPABASE_URL")!;
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-  const caller = createClient(url, anonKey, { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
-  const { data: allowed } = await caller.rpc("has_perm", { p_perm: "seo" });
-  if (allowed !== true) return json({ error: "ต้องมีสิทธิ์ SEO" }, 403);
-
-  const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+  const token = await requirePerm(req, "seo");
+  if (!token) return json({ error: "ต้องมีสิทธิ์ SEO" }, 403);
+  const apiKey = env("ANTHROPIC_API_KEY");
   if (!apiKey) return json({ error: "not_connected" });
 
   let body: Record<string, unknown>;
@@ -86,8 +69,9 @@ Deno.serve(async (req) => {
     ? `Suggest an SEO title and meta description for the page ${target}.${keyword ? ` The main keyword the team wants is "${keyword}".` : ""}\n\nPage content:\n<page>\n${content}\n</page>`
     : `Write up to ${count} questions customers really ask that this page answers, with answers taken only from the page. Skip any question the page cannot answer. Page: ${target}\n\nPage content:\n<page>\n${content}\n</page>`;
 
+  const log = (row: Record<string, unknown>) =>
+    asCaller(token, "seo_ai_log", { method: "POST", body: JSON.stringify({ task, target, model: MODEL, ...row }) }).catch(() => undefined);
   const client = new Anthropic({ apiKey });
-  const log = (row: Record<string, unknown>) => caller.from("seo_ai_log").insert({ task, target, model: MODEL, ...row });
   try {
     const res = await client.beta.messages.create({
       model: MODEL,
@@ -114,4 +98,4 @@ Deno.serve(async (req) => {
     await log({ ok: false, error: msg });
     return json({ error: msg }, 502);
   }
-});
+};

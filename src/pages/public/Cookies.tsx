@@ -1,8 +1,11 @@
 import { Link } from "react-router-dom";
 import { Button } from "../../components/ui";
-import { openCookieSettings, useConsent } from "../../lib/consent";
+import { USED_CATEGORIES, openCookieSettings, useConsent } from "../../lib/consent";
 import { H2, LegalPage, UL, thaiDate, useController } from "./Privacy";
 
+const ANALYTICS_ROWS = [
+  { name: "_ga, _ga_<ID>", kind: "เพื่อการวิเคราะห์ (ขอความยินยอม)", who: "Google Analytics", purpose: "แยกผู้เข้าชมแต่ละคนแบบไม่ระบุตัวตน เพื่อนับจำนวนและช่องทางที่เข้ามา", life: "สูงสุด 2 ปี" },
+];
 const ROWS: { name: string; kind: string; who: string; purpose: string; life: string }[] = [
   { name: "sb-…-auth-token", kind: "จำเป็น · Local Storage", who: "เว็บไซต์นี้ (Supabase Auth)", purpose: "จำการเข้าสู่ระบบ ให้คุณไม่ต้องล็อกอินทุกหน้า", life: "จนกว่าจะออกจากระบบ" },
   { name: "ssc_cookie_consent", kind: "จำเป็น · Local Storage", who: "เว็บไซต์นี้", purpose: "จำตัวเลือกคุกกี้ของคุณ และตัวระบุแบบสุ่มเพื่อบันทึกหลักฐานความยินยอม", life: "12 เดือน" },
@@ -26,7 +29,7 @@ export default function Cookies() {
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl bg-navy-50 p-4 text-sm">
         <span className="flex-1">
-          ตัวเลือกปัจจุบันของคุณ: {consent ? <>คุกกี้เพื่อการใช้งาน <b>{consent.functional ? "อนุญาต" : "ไม่อนุญาต"}</b> (บันทึกเมื่อ {new Date(consent.at).toLocaleString("th-TH")})</> : <b>ยังไม่ได้เลือก</b>}
+          ตัวเลือกปัจจุบันของคุณ: {consent ? <>คุกกี้เพื่อการใช้งาน <b>{consent.functional ? "อนุญาต" : "ไม่อนุญาต"}</b>{USED_CATEGORIES.includes("analytics") && <> · เพื่อการวิเคราะห์ <b>{consent.analytics ? "อนุญาต" : "ไม่อนุญาต"}</b></>} (บันทึกเมื่อ {new Date(consent.at).toLocaleString("th-TH")})</> : <b>ยังไม่ได้เลือก</b>}
         </span>
         <Button variant="secondary" onClick={openCookieSettings}>ตั้งค่าคุกกี้</Button>
       </div>
@@ -35,7 +38,10 @@ export default function Cookies() {
       <UL>
         <li><b>คุกกี้ที่จำเป็น</b> ทำให้เว็บไซต์ทำงานได้ เช่น ระบบเข้าสู่ระบบและตะกร้า ใช้ฐานประโยชน์โดยชอบด้วยกฎหมาย/สัญญา จึงไม่ต้องขอความยินยอม และปิดไม่ได้</li>
         <li><b>คุกกี้เพื่อการใช้งาน</b> ใช้เมื่อแสดงเนื้อหาจาก Google Maps และ YouTube ซึ่งผู้ให้บริการอาจตั้งคุกกี้ของตนเอง <b>จะโหลดเมื่อคุณยินยอมเท่านั้น</b> ถ้าไม่ยินยอม จะเห็นกรอบให้กดโหลดเฉพาะครั้งนั้นแทน</li>
-        <li><b>คุกกี้เพื่อการวิเคราะห์และการตลาด</b> ปัจจุบัน<b>ไม่ได้ใช้</b> หากเริ่มใช้ในอนาคต เราจะปรับนโยบายนี้และขอความยินยอมจากคุณก่อน</li>
+        {USED_CATEGORIES.includes("analytics")
+          ? <li><b>คุกกี้เพื่อการวิเคราะห์</b> Google Analytics 4 / Google Tag Manager ใช้นับจำนวนผู้เข้าชมและช่องทางที่เข้ามา <b>จะโหลดเมื่อคุณยินยอมเท่านั้น</b> ไม่ใช้เพื่อโฆษณา</li>
+          : <li><b>คุกกี้เพื่อการวิเคราะห์</b> ปัจจุบัน<b>ไม่ได้ใช้</b> หากเริ่มใช้ เราจะขอความยินยอมจากคุณก่อน</li>}
+        <li><b>คุกกี้เพื่อการตลาด</b> ปัจจุบัน<b>ไม่ได้ใช้</b> หากเริ่มใช้ในอนาคต เราจะปรับนโยบายนี้และขอความยินยอมจากคุณก่อน</li>
       </UL>
       <p>ฟอนต์ของเว็บไซต์โหลดจากเซิร์ฟเวอร์ของเราเอง ไม่ส่งข้อมูลไปยัง Google Fonts</p>
 
@@ -44,7 +50,7 @@ export default function Cookies() {
         <table className="w-full min-w-[40rem] text-left text-sm">
           <thead className="bg-slate-100 text-navy-900"><tr><th className="p-2">ชื่อ</th><th className="p-2">ประเภท</th><th className="p-2">ของใคร</th><th className="p-2">ใช้ทำอะไร</th><th className="p-2">อายุ</th></tr></thead>
           <tbody className="divide-y divide-slate-100 align-top">
-            {ROWS.map((r) => (
+            {[...ROWS, ...(USED_CATEGORIES.includes("analytics") ? ANALYTICS_ROWS : [])].map((r) => (
               <tr key={r.name}><td className="p-2 font-mono text-xs">{r.name}</td><td className="p-2">{r.kind}</td><td className="p-2">{r.who}</td><td className="p-2">{r.purpose}</td><td className="p-2">{r.life}</td></tr>
             ))}
           </tbody>

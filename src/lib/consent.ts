@@ -5,7 +5,9 @@ import { supabase, supabaseConfigured } from "./supabase";
  * Cookie / local-storage consent (PDPA + PDPC cookie guideline).
  * - necessary: login session, cart, banner choice — always on, no consent needed
  * - functional: third-party embeds that set their own cookies (Google Maps, YouTube)
- * - analytics / marketing: none used today; kept so the banner is ready if they are added later
+ * - analytics: Google Analytics 4 / Google Tag Manager, only when an ID is set in the SEO Center (then the
+ *   banner asks again, because the choice made earlier didn't cover it)
+ * - marketing: not used
  * The choice lives in this browser for 12 months, and every choice is logged in consent_records.
  */
 export type ConsentCategory = "functional" | "analytics" | "marketing";
@@ -16,6 +18,7 @@ export interface ConsentState {
   functional: boolean;
   analytics: boolean;
   marketing: boolean;
+  offered?: ConsentCategory[];   // categories the banner showed when this choice was made
 }
 
 export const CONSENT_VERSION = 1;
@@ -33,7 +36,7 @@ export const CATEGORY_INFO: Record<"necessary" | ConsentCategory, { label: strin
   },
   analytics: {
     label: "คุกกี้เพื่อการวิเคราะห์",
-    text: "ช่วยให้เรารู้ว่าหน้าไหนมีคนใช้มาก เพื่อปรับปรุงเว็บไซต์ (ตอนนี้ยังไม่ได้ใช้)",
+    text: "Google Analytics / Google Tag Manager ช่วยให้เรารู้ว่าหน้าไหนมีคนใช้มากและมาจากช่องทางใด เพื่อปรับปรุงเว็บไซต์ ไม่ใช้ระบุตัวตนและไม่ใช้โฆษณา",
   },
   marketing: {
     label: "คุกกี้เพื่อการตลาด",
@@ -62,7 +65,7 @@ function anonId(): string {
 }
 
 export function saveConsent(choice: Record<ConsentCategory, boolean>) {
-  const next: ConsentState = { v: CONSENT_VERSION, at: new Date().toISOString(), id: anonId(), ...choice };
+  const next: ConsentState = { v: CONSENT_VERSION, at: new Date().toISOString(), id: anonId(), ...choice, offered: [...USED_CATEGORIES] };
   current = next;
   try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* storage blocked: choice lasts this visit */ }
   settingsOpen = false;
@@ -82,7 +85,17 @@ export function saveConsent(choice: Record<ConsentCategory, boolean>) {
 }
 
 /** Categories the site actually uses today (the banner only lists these, per the PDPC cookie guideline). */
-export const USED_CATEGORIES: ConsentCategory[] = ["functional"];
+export let USED_CATEGORIES: ConsentCategory[] = ["functional"];
+
+/** Turned on by the analytics loader when the site has a GA4 / GTM id. */
+export function setAnalyticsInUse(on: boolean) {
+  const has = USED_CATEGORIES.includes("analytics");
+  if (on === has) return;
+  USED_CATEGORIES = on ? [...USED_CATEGORIES, "analytics"] : USED_CATEGORIES.filter((c) => c !== "analytics");
+  emit();
+}
+/** A choice counts only if it covered every category in use now. */
+const covers = (c: ConsentState | null) => !!c && USED_CATEGORIES.every((k) => (c.offered ?? ["functional"]).includes(k));
 
 export const acceptAll = () => saveConsent({ functional: USED_CATEGORIES.includes("functional"), analytics: USED_CATEGORIES.includes("analytics"), marketing: USED_CATEGORIES.includes("marketing") });
 export const rejectAll = () => saveConsent({ functional: false, analytics: false, marketing: false });
@@ -104,5 +117,5 @@ export function useConsent() {
     listeners.add(l);
     return () => { listeners.delete(l); };
   }, []);
-  return { consent: current, decided: current !== null, settingsOpen };
+  return { consent: current, decided: covers(current), settingsOpen };
 }

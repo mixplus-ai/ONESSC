@@ -17,6 +17,7 @@ export function CookieBanner() {
           <div className="mx-auto flex max-w-5xl flex-col gap-3 rounded-2xl bg-white p-4 text-sm text-slate-700 shadow-2xl ring-1 ring-slate-200 sm:flex-row sm:items-center sm:gap-5 sm:p-5">
             <p className="flex-1">
               เว็บไซต์นี้ใช้คุกกี้ที่จำเป็นเพื่อให้เข้าสู่ระบบและใช้ตะกร้าได้ และขอความยินยอมก่อนแสดงแผนที่หรือวิดีโอจากผู้ให้บริการภายนอกซึ่งอาจตั้งคุกกี้ของตัวเอง
+              {USED_CATEGORIES.includes("analytics") && " รวมถึงคุกกี้เพื่อการวิเคราะห์ (Google Analytics) ซึ่งจะเปิดเมื่อคุณยินยอมเท่านั้น "}
               อ่าน <Link to="/cookies" className="font-medium text-navy-700 underline">นโยบายคุกกี้</Link> และ{" "}
               <Link to="/privacy" className="font-medium text-navy-700 underline">นโยบายความเป็นส่วนตัว</Link>
             </p>
@@ -67,7 +68,7 @@ function CookieSettings({ onClose }: { onClose: () => void }) {
         ))}
       </div>
       <p className="mt-4 text-xs text-slate-500">
-        เว็บไซต์นี้ไม่ใช้คุกกี้วิเคราะห์หรือคุกกี้โฆษณา รายละเอียดใน <Link to="/cookies" onClick={onClose} className="underline">นโยบายคุกกี้</Link>
+        {USED_CATEGORIES.includes("analytics") ? "เว็บไซต์นี้ไม่ใช้คุกกี้โฆษณา คุกกี้วิเคราะห์จะเปิดเมื่อคุณยินยอมเท่านั้น" : "เว็บไซต์นี้ไม่ใช้คุกกี้วิเคราะห์หรือคุกกี้โฆษณา"} รายละเอียดใน <Link to="/cookies" onClick={onClose} className="underline">นโยบายคุกกี้</Link>
       </p>
     </Modal>
   );

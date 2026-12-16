@@ -11,6 +11,7 @@ import { SocialLinks } from "./Social";
 import { openCookieSettings } from "../lib/consent";
 import { useSeoHead } from "../lib/seo/client";
 import { PageQa } from "./PageQa";
+import { Analytics } from "./Analytics";
 
 export const NAV = [
   { to: "/", label: "หน้าแรก", end: true },
@@ -229,6 +230,7 @@ export default function PublicLayout() {
       </div>
       <LineButton />
       <MobileTabBar />
+      <Analytics />
     </div>
   );
 }
