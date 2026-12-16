@@ -7,7 +7,7 @@ import {
   AcademicIcon, ArrowRightIcon, BoltIcon, BoxIcon, BuildingIcon, ChartIcon, GiftIcon, SearchIcon, ShieldIcon, StarIcon, SunIcon, TruckIcon, UsersIcon, WrenchIcon, XIcon,
 } from "../icons";
 import { ButtonLink, Empty, cx } from "../ui";
-import { usePublishedPortfolio, usePublishedTeam, useRows, useSiteSettings } from "../../lib/content";
+import { usePickedPortfolio, usePublishedPortfolio, usePublishedTeam, useRows, useSiteSettings } from "../../lib/content";
 import { productImage, usePricing, type Category, type PriceInfo, type Product } from "../../lib/catalog";
 import { supabase } from "../../lib/supabase";
 import { ProductCard } from "../catalog";
@@ -572,8 +572,16 @@ function Training({ s }: { s: FeedSection }) {
   );
 }
 
+const PORTFOLIO_COLS: Record<number, string> = {
+  2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 4: "lg:grid-cols-4", 5: "lg:grid-cols-5", 6: "lg:grid-cols-6",
+};
+
 function Portfolio({ s }: { s: FeedSection }) {
-  const portfolio = usePublishedPortfolio(s.limit || 6);
+  const picked = s.ids?.length ? s.ids : null;
+  const latest = usePublishedPortfolio(picked ? 1 : s.limit || 6);
+  const chosen = usePickedPortfolio(picked ?? []);
+  const portfolio = picked ? chosen : latest;
+  const cols = Math.min(6, Math.max(2, s.cols || 3));
   return (
     <Shell s={s}>
       <div className="container-x">
@@ -582,8 +590,8 @@ function Portfolio({ s }: { s: FeedSection }) {
           <Link to="/portfolio" className="mb-10 inline-flex items-center gap-1 text-sm font-semibold text-navy-700 hover:underline">ดูผลงานทั้งหมด <ArrowRightIcon className="h-4 w-4" /></Link>
         </div>
         {portfolio.rows.length ? (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {portfolio.rows.map((p, n) => <Reveal key={p.id} anim={s.anim} delay={(n % 3) * 90}><PortfolioCard p={p} /></Reveal>)}
+          <div className={cx("mx-auto grid max-w-5xl grid-cols-2 gap-3 sm:gap-4", cols >= 3 && "sm:grid-cols-3", PORTFOLIO_COLS[cols], cols >= 4 && "max-w-6xl")}>
+            {portfolio.rows.map((p, n) => <Reveal key={p.id} anim={s.anim} delay={(n % cols) * 90}><PortfolioCard p={p} compact /></Reveal>)}
           </div>
         ) : <Empty>ผลงานจะแสดงที่นี่เมื่อ Admin เพิ่มโครงการจากหลังบ้าน</Empty>}
       </div>

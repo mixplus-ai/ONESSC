@@ -228,6 +228,15 @@ export const usePublishedPortfolio = (limit?: number) =>
     return q;
   }, [limit]);
 
+/** Portfolio projects picked by hand (published only), kept in the picked order. */
+export const usePickedPortfolio = (ids: string[]) =>
+  useRows<PortfolioProject>(async () => {
+    if (!ids.length) return { data: [], error: null };
+    const { data, error } = await supabase.from("portfolio_projects").select("*").in("id", ids).eq("is_published", true);
+    const order = new Map(ids.map((id, n) => [id, n]));
+    return { data: (data ?? []).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)), error };
+  }, [ids.join(",")]);
+
 export const usePublishedTeam = () =>
   useRows<TeamMember>(() =>
     supabase.from("team_members").select("*").eq("is_published", true).order("sort").order("full_name"),
