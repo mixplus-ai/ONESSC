@@ -104,6 +104,7 @@ export function ClaimGuideEditor() {
         <div className="grid gap-4 lg:grid-cols-2">
           <Field label="ตรวจสอบเบื้องต้น (บรรทัดละ 1 ข้อ)"><Textarea rows={7} value={lines(t.checks)} onChange={(e) => setType_({ checks: toArr(e.target.value) })} /></Field>
           <Field label="ข้อมูลที่ต้องกรอก (บรรทัดละ 1 ข้อ)"><Textarea rows={7} value={lines(t.info)} onChange={(e) => setType_({ info: toArr(e.target.value) })} /></Field>
+          <div className="lg:col-span-2"><Field label="ลิงก์คลิปวิธีลงทะเบียน / แจ้งเคลมของประเภทนี้" hint="YouTube หรือ Vimeo จะเล่นในหน้าเลย ลิงก์อื่น (เช่น Google Drive, Facebook) จะเป็นปุ่มเปิดคลิป"><Input value={t.video_url} placeholder="https://www.youtube.com/watch?v=..." onChange={(e) => setType_({ video_url: e.target.value })} /></Field></div>
           <div className="lg:col-span-2"><Field label="ข้อควรระวัง (ไม่บังคับ)" hint="แสดงเป็นกรอบสีเหลือง"><Input value={t.note} onChange={(e) => setType_({ note: e.target.value })} /></Field></div>
         </div>
         <p className="mb-2 mt-5 text-sm font-medium text-slate-700">รูปที่ต้องถ่าย / รูปตัวอย่าง</p>

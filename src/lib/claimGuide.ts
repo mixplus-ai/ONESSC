@@ -13,6 +13,7 @@ export interface GuideType {
   info: string[];     // ข้อมูลที่ต้องกรอก
   photos: GuidePhoto[]; // รูปที่ต้องถ่าย + รูปตัวอย่าง
   note: string;
+  video_url: string;  // คลิปวิธีลงทะเบียน / แจ้งเคลมของประเภทนี้ (YouTube / Vimeo / ลิงก์อื่น)
 }
 export interface ClaimGuide {
   intro: string;
@@ -58,6 +59,7 @@ export const DEFAULT_CLAIM_GUIDE: ClaimGuide = {
       info: ["S/N Inverter", "S/N Manager (บอร์ดสื่อสาร)", "รุ่น / รหัส Inverter", "อาการเสีย / รหัส Error", "SolarEdge: หมายเลข Case, Issue, Description"],
       photos: ph("ป้าย S/N ข้างเครื่อง (อ่านตัวเลขได้ชัด)", "หน้าจอหรือแอปที่แสดงรหัส Error", "ภาพรวมเครื่องที่ติดตั้งหน้างาน", "ขั้วต่อสาย DC / AC ใต้เครื่อง", "หน้าจอระบบมอนิเตอร์ที่แสดงอาการ"),
       note: "",
+      video_url: "",
     },
     {
       key: "optimizer",
@@ -70,6 +72,7 @@ export const DEFAULT_CLAIM_GUIDE: ClaimGuide = {
       info: ["S/N ของ Optimizer ทุกตัวที่เสีย", "ตำแหน่งที่เสีย (เช่น 1.1.2.5)", "S/N Inverter ที่ต่ออยู่", "ค่าแรงดัน (V) ที่วัดได้"],
       photos: ph("ป้าย / บาร์โค้ด S/N บนตัว Optimizer", "หน้าจอ Layout ในระบบมอนิเตอร์ที่แสดงตำแหน่งที่เสีย", "มิเตอร์ที่วัดแรงดันขาออก", "ขั้วต่อและสายของ Optimizer"),
       note: "",
+      video_url: "",
     },
     {
       key: "panel",
@@ -82,6 +85,7 @@ export const DEFAULT_CLAIM_GUIDE: ClaimGuide = {
       info: ["S/N ของแผงทุกแผ่นที่เสีย", "รุ่น / วัตต์ของแผง", "อาการเสีย", "ค่า Voc / Isc ที่วัดได้"],
       photos: ph("ป้ายสเปกด้านหลังแผงที่มี S/N และรุ่น", "ด้านหน้าแผงทั้งแผ่น", "ภาพใกล้จุดที่เสีย (รอยแตก รอยไหม้)", "กล่องต่อสาย (Junction box)", "มิเตอร์ที่วัดค่า Voc / Isc", "ภาพจากกล้องความร้อน (ถ้ามี)"),
       note: "",
+      video_url: "",
     },
     {
       key: "battery",
@@ -94,6 +98,7 @@ export const DEFAULT_CLAIM_GUIDE: ClaimGuide = {
       info: ["S/N แบตเตอรี่ทุกก้อนที่เสีย", "รุ่น / ความจุ", "รหัส Error ของ BMS", "S/N Inverter ที่ต่ออยู่"],
       photos: ph("ป้าย S/N บนตัวแบตเตอรี่", "หน้าจอหรือแอปที่แสดง Error / SOC", "ภาพรวมการติดตั้ง", "สายไฟและสายสื่อสาร"),
       note: "ถ้าแบตเตอรี่บวม มีควัน หรือมีกลิ่นไหม้ ให้ตัดระบบและแจ้งทีมงานทันที ห้ามขนส่งเอง",
+      video_url: "",
     },
     {
       key: "accessory",
@@ -105,6 +110,7 @@ export const DEFAULT_CLAIM_GUIDE: ClaimGuide = {
       info: ["รหัส / รุ่นอุปกรณ์", "S/N (ถ้ามี)", "อาการเสีย"],
       photos: ph("ป้ายรหัสสินค้า / S/N", "จุดที่เสียหาย", "ภาพการติดตั้งหน้างาน"),
       note: "",
+      video_url: "",
     },
     {
       key: "other",
@@ -112,6 +118,7 @@ export const DEFAULT_CLAIM_GUIDE: ClaimGuide = {
       info: ["รหัส / รุ่นสินค้า", "S/N (ถ้ามี)", "อาการเสีย"],
       photos: ph("ป้ายรหัสสินค้า / S/N", "จุดที่เสียหาย"),
       note: "",
+      video_url: "",
     },
   ],
   footer_note: "ไม่แน่ใจว่าต้องเตรียมอะไร ทักฝ่ายบริการทาง LINE ได้เลย",

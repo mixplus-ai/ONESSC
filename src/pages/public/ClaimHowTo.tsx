@@ -41,6 +41,7 @@ export default function ClaimHowTo() {
   useEffect(() => {
     if (window.location.hash === "#types") setTimeout(() => document.getElementById("types")?.scrollIntoView({ behavior: "smooth" }), 300);
   }, []);
+  const typeVideo = t.video_url ? videoEmbed(t.video_url) : null;
   const video = g.video_url ? videoEmbed(g.video_url) : null;
 
   return (
@@ -93,10 +94,23 @@ export default function ClaimHowTo() {
             {PRODUCT_TYPES.map((x) => (
               <button key={x.key} type="button" role="tab" aria-selected={type === x.key} onClick={() => setType(x.key)}
                 className={cx("rounded-xl px-4 py-2 text-sm font-semibold ring-1", type === x.key ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-slate-700 ring-slate-200 hover:ring-navy-300")}>
-                {x.label}
+                {x.label}{g.types.find((y) => y.key === x.key)?.video_url ? " ▶" : ""}
               </button>
             ))}
           </div>
+
+          {t.video_url && (
+            <div className="mt-6">
+              <h3 className="font-semibold text-navy-900">คลิปวิธีลงทะเบียนและแจ้งเคลม ({label})</h3>
+              {typeVideo ? (
+                <div className="mt-3 max-w-3xl overflow-hidden rounded-2xl shadow-sm ring-1 ring-slate-200">
+                  <iframe key={typeVideo} src={typeVideo} title={`คลิปวิธีลงทะเบียน ${label}`} className="aspect-video w-full" allowFullScreen loading="lazy" />
+                </div>
+              ) : (
+                <a href={t.video_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">▶ ดูคลิป {label}</a>
+              )}
+            </div>
+          )}
 
           <div className="mt-6 grid gap-5 lg:grid-cols-2">
             <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
