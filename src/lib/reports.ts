@@ -1,3 +1,4 @@
+import { logDataAccess } from "./privacy";
 // Reports: one definition per dataset (what to load, which columns can be exported).
 // Rows are read with the signed-in user's own rights (RLS), so a report never shows more
 // than that person could already see in the app.
@@ -574,6 +575,7 @@ export async function exportXlsx(fileName: string, sheets: Sheet[]) {
     ],
   }));
   await writeXlsxFile(out).toFile(fileName);
+  logDataAccess("export_xlsx", fileName.slice(0, 80), { sheets: sheets.map((s) => ({ name: s.name, rows: s.body.length })) });
 }
 
 export function exportCsv(fileName: string, s: Sheet) {
@@ -582,6 +584,7 @@ export function exportCsv(fileName: string, s: Sheet) {
     const t = String(v);
     return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
+  logDataAccess("export_csv", fileName.slice(0, 80), { rows: s.body.length });
   const text = [s.header, ...s.body].map((r) => r.map(esc).join(",")).join("\r\n");
   // BOM so Excel opens Thai text correctly
   const blob = new Blob(["﻿", text], { type: "text/csv;charset=utf-8" });

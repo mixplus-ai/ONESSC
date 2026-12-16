@@ -69,6 +69,14 @@ export default function AppLayout() {
     ]).then(([a, b]) => setStockAlert((a.count ?? 0) + (b.count ?? 0)));
   }, [stockOk, loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // PDPA: open data-subject requests (30-day deadline) for the DPO
+  const [pdpaOpen, setPdpaOpen] = useState(0);
+  useEffect(() => {
+    if (!can("pdpa")) return;
+    supabase.from("account_requests").select("id", { count: "exact", head: true }).in("status", ["pending", "in_progress"])
+      .then(({ count }) => setPdpaOpen(count ?? 0));
+  }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const isCustomer = profile?.role === "user";
   const mine: Item[] = [
         { to: "/app/cart", label: count ? `ตะกร้า (${count})` : "ตะกร้า", icon: CartIcon, show: true },
@@ -141,6 +149,7 @@ export default function AppLayout() {
         { to: "/app/admin/users", label: "ผู้ใช้และสิทธิ์", icon: KeyIcon, show: isAdmin },
         { to: "/app/admin/reports", label: "รายงานและส่งออก", icon: ChartIcon, show: can("reports") },
         { to: "/app/admin/logs", label: "Log การใช้งาน", icon: LogIcon, show: isAdmin },
+        { to: "/app/admin/pdpa", label: pdpaOpen ? `PDPA ข้อมูลส่วนบุคคล (${pdpaOpen})` : "PDPA ข้อมูลส่วนบุคคล", icon: ShieldIcon, show: can("pdpa") },
       ],
     },
     ...(isCustomer ? [] : [{ title: "ของฉัน (ในฐานะลูกค้า)", items: mine, fold: true }]),

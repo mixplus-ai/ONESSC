@@ -17,6 +17,10 @@ export interface Profile {
   company_status: CompanyLinkStatus;
   company_reviewed_at: string | null;
   pdpa_consent_at: string | null;
+  marketing_consent?: boolean;
+  marketing_consent_at?: string | null;
+  privacy_version?: string | null;
+  erased_at?: string | null;
   name_en: string | null;
   legacy_cerssc_id: string | null;
   avatar_url: string | null;

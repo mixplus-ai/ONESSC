@@ -1,3 +1,5 @@
+import { useConsent } from "../../lib/consent";
+import { ConsentEmbed } from "../privacy/CookieBanner";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { SiteRenderer } from "../site/SiteRenderer";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -90,8 +92,14 @@ function CountUp({ value, suffix }: { value: number; suffix: string }) {
 
 /** Image, uploaded video or YouTube/Vimeo, filling its box. */
 function Media({ image, video, className, background, controls, poster }: { image?: string; video?: string; className?: string; background?: boolean; controls?: boolean; poster?: string }) {
+  const functionalOk = Boolean(useConsent().consent?.functional);
   if (video) {
     const embed = embedUrl(video, background);
+    if (embed && !functionalOk) {
+      // no cookie consent yet: a background video falls back to its image, a player waits for a click
+      if (background) return image || poster ? <img src={image || poster} alt="" className={cx("object-cover", className)} /> : null;
+      return <ConsentEmbed provider={/vimeo/.test(embed) ? "Vimeo" : "YouTube"} link={video} className={className}><iframe src={embed} title="video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen className={className} /></ConsentEmbed>;
+    }
     if (embed) {
       return background ? (
         <div className={cx("pointer-events-none overflow-hidden", className)}>

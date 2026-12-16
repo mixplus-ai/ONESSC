@@ -7,7 +7,7 @@ import { supabase } from "../../../lib/supabase";
 import type { ContactMessage } from "../../../lib/types";
 
 const STATUS = { new: "ใหม่", in_progress: "กำลังดำเนินการ", closed: "ปิดแล้ว" } as const;
-const TOPIC: Record<string, string> = { general: "ทั่วไป", quotation: "ใบเสนอราคา", product: "สินค้า", training: "อบรม", service: "บริการ/เคลม" };
+const TOPIC: Record<string, string> = { general: "ทั่วไป", quotation: "ใบเสนอราคา", product: "สินค้า", training: "อบรม", service: "บริการ/เคลม", privacy: "PDPA / ข้อมูลส่วนบุคคล" };
 
 export default function Messages() {
   const { can, session } = useAuth();

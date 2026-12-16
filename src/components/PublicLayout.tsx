@@ -8,6 +8,7 @@ import { CartIcon, ChatIcon, MailIcon, MenuIcon, PhoneIcon, PinIcon, SunIcon, XI
 import { useCart } from "../lib/cart";
 import { MobileTabBar, hidesTabBar } from "./MobileTabBar";
 import { SocialLinks } from "./Social";
+import { openCookieSettings } from "../lib/consent";
 
 export const NAV = [
   { to: "/", label: "หน้าแรก", end: true },
@@ -159,6 +160,9 @@ function Footer() {
             ))}
             <Link to="/team" className="text-navy-200 hover:text-white">ทีมงาน</Link>
             <Link to="/privacy" className="text-navy-200 hover:text-white">นโยบายความเป็นส่วนตัว</Link>
+            <Link to="/cookies" className="text-navy-200 hover:text-white">นโยบายคุกกี้</Link>
+            <Link to="/terms" className="text-navy-200 hover:text-white">ข้อกำหนดการใช้งาน</Link>
+            <button type="button" onClick={openCookieSettings} className="text-left text-navy-200 hover:text-white">ตั้งค่าคุกกี้</button>
           </div>
         </div>
       </div>

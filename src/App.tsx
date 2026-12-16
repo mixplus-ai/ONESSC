@@ -18,6 +18,9 @@ import { CartProvider } from "./lib/cart";
 import NotFound from "./pages/public/NotFound";
 import Portfolio, { PortfolioDetail } from "./pages/public/Portfolio";
 import Privacy from "./pages/public/Privacy";
+import Cookies from "./pages/public/Cookies";
+import Terms from "./pages/public/Terms";
+import { CookieBanner } from "./components/privacy/CookieBanner";
 import Team from "./pages/public/Team";
 import Training from "./pages/public/Training";
 const CourseDetail = lazy(() => import("./pages/public/CourseDetail"));
@@ -57,6 +60,7 @@ const NewClaim = lazy(() => import("./pages/app/claims/NewClaim"));
 const ClaimsAdmin = lazy(() => import("./pages/app/admin/claims/ClaimsAdmin"));
 const DeliveriesAdmin = lazy(() => import("./pages/app/admin/deliveries/DeliveriesAdmin"));
 const Reports = lazy(() => import("./pages/app/admin/Reports"));
+const PdpaAdmin = lazy(() => import("./pages/app/admin/pdpa/PdpaAdmin"));
 const SitePages = lazy(() => import("./pages/app/admin/site/SitePages"));
 const SiteEditor = lazy(() => import("./pages/app/admin/site/SiteEditor"));
 const SitePreview = lazy(() => import("./pages/app/admin/site/SitePreview"));
@@ -76,6 +80,8 @@ export default function App() {
             <Route path="team" element={<Team />} />
             <Route path="contact" element={<Contact />} />
             <Route path="privacy" element={<Privacy />} />
+            <Route path="cookies" element={<Cookies />} />
+            <Route path="terms" element={<Terms />} />
             <Route path="products" element={<Products />} />
             <Route path="products/:slug" element={<ProductDetail />} />
             <Route path="promotions" element={<Promotions />} />
@@ -128,9 +134,11 @@ export default function App() {
             <Route path="admin/team" element={<TeamAdmin />} />
             <Route path="admin/logs" element={<Logs />} />
             <Route path="admin/site-pages" element={<SitePages />} />
+            <Route path="admin/pdpa" element={<PdpaAdmin />} />
           </Route>
         </Routes>
         </Suspense>
+        <CookieBanner />
       </BrowserRouter>
       </CartProvider>
     </AuthProvider>
