@@ -8,6 +8,8 @@ import { useAuth } from "../../lib/auth";
 import { companyLocations, mapEmbedSrc, mapLink, usePublishedTeam, useSiteSettings } from "../../lib/content";
 import type { CompanyLocation } from "../../lib/types";
 import { SOCIALS, SocialLinks } from "../../components/Social";
+import { ConsentEmbed } from "../../components/privacy/CookieBanner";
+import { Link } from "react-router-dom";
 import { errorMessage, supabase, supabaseConfigured } from "../../lib/supabase";
 
 const TOPICS: Record<string, string> = {
@@ -16,6 +18,7 @@ const TOPICS: Record<string, string> = {
   product: "สอบถามสินค้า",
   training: "อบรมและกิจกรรม",
   service: "งานบริการ / เคลม",
+  privacy: "ข้อมูลส่วนบุคคล / ใช้สิทธิ์ตาม PDPA",
 };
 
 function ContactForm() {
@@ -74,6 +77,9 @@ function ContactForm() {
           <Textarea name="message" required maxLength={5000} rows={5} placeholder="รายละเอียดที่ต้องการสอบถาม เช่น รุ่นสินค้า จำนวน สถานที่ติดตั้ง" />
         </Field>
       </div>
+      <p className="text-xs text-slate-500 sm:col-span-2">
+        เราใช้ข้อมูลนี้เพื่อตอบกลับและติดต่อคุณเรื่องที่สอบถามเท่านั้น และเก็บไว้ไม่เกิน 2 ปีหลังปิดเรื่อง อ่าน <Link to="/privacy" target="_blank" className="underline">นโยบายความเป็นส่วนตัว</Link>
+      </p>
       {err && <div className="sm:col-span-2"><Alert>{err}</Alert></div>}
       <div className="sm:col-span-2">
         <Button type="submit" loading={busy}>ส่งข้อความ</Button>
@@ -88,7 +94,9 @@ function LocationCard({ l, n }: { l: CompanyLocation; n: number }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
       {src ? (
-        <iframe src={src} title={`แผนที่ ${l.name}`} className="aspect-[16/10] w-full border-0 bg-slate-100" loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen />
+        <ConsentEmbed provider="Google Maps" link={link} className="aspect-[16/10] w-full">
+          <iframe src={src} title={`แผนที่ ${l.name}`} className="aspect-[16/10] w-full border-0 bg-slate-100" loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen />
+        </ConsentEmbed>
       ) : (
         <div className="grid aspect-[16/10] place-items-center bg-navy-50 text-navy-300"><PinIcon className="h-10 w-10" /></div>
       )}

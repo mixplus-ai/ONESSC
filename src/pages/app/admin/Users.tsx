@@ -15,6 +15,7 @@ const PERM_GROUPS: { key: string; label: string; hint: string }[] = [
   { key: "customers", label: "ลูกค้า", hint: "บริษัทลูกค้า · ข้อความติดต่อ" },
   { key: "web", label: "เว็บไซต์", hint: "เนื้อหาเว็บและโฆษณา · ผลงาน · ทีมงาน" },
   { key: "reports", label: "รายงาน", hint: "" },
+  { key: "privacy", label: "ข้อมูลส่วนบุคคล (PDPA)", hint: "หน้า PDPA: คำขอใช้สิทธิ์ ความยินยอม เหตุละเมิด ROPA" },
   { key: "other", label: "อื่น ๆ", hint: "" },
 ];
 
@@ -221,7 +222,7 @@ interface CloseReq { id: string; user_id: string; reason: string | null; created
 
 /** PDPA: customers asking to close their account. Closing turns the login off; records stay for accounting. */
 function CloseRequests({ users, onDone }: { users: Profile[]; onDone: () => void }) {
-  const reqs = useRows<CloseReq>(() => supabase.from("account_requests").select("id, user_id, reason, created_at").eq("status", "pending").order("created_at"));
+  const reqs = useRows<CloseReq>(() => supabase.from("account_requests").select("id, user_id, reason, created_at").eq("status", "pending").eq("kind", "delete").order("created_at"));
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   if (!reqs.rows.length) return null;

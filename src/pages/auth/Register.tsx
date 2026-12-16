@@ -4,9 +4,11 @@ import { Alert, Button, Field, Input, PasswordInput } from "../../components/ui"
 import { useAuth } from "../../lib/auth";
 import { errorMessage, supabase } from "../../lib/supabase";
 import AuthShell from "./AuthShell";
+import { usePrivacySettings } from "../../lib/privacy";
 
 export default function Register() {
   const { session } = useAuth();
+  const privacy = usePrivacySettings();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [sentTo, setSentTo] = useState("");
@@ -19,7 +21,7 @@ export default function Register() {
     const password = String(f.get("password"));
     if (password.length < 8) return setErr("รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร");
     if (password !== String(f.get("password2"))) return setErr("รหัสผ่านทั้งสองช่องไม่ตรงกัน");
-    if (!f.get("consent")) return setErr("กรุณายอมรับนโยบายความเป็นส่วนตัว");
+    if (!f.get("consent")) return setErr("กรุณายอมรับข้อกำหนดการใช้งานและรับทราบนโยบายความเป็นส่วนตัว");
     const email = String(f.get("email")).trim().toLowerCase();
     setBusy(true);
     setErr("");
@@ -28,7 +30,13 @@ export default function Register() {
       password,
       options: {
         emailRedirectTo: `${window.location.origin}/app/profile`,
-        data: { full_name: String(f.get("full_name")).trim(), phone: String(f.get("phone")).trim(), pdpa_consent: "true" },
+        data: {
+          full_name: String(f.get("full_name")).trim(),
+          phone: String(f.get("phone")).trim(),
+          pdpa_consent: "true",
+          marketing_consent: f.get("marketing") ? "true" : "false",
+          privacy_version: privacy.policy_version,
+        },
       },
     });
     setBusy(false);
@@ -64,7 +72,11 @@ export default function Register() {
         </div>
         <label className="flex items-start gap-3 text-sm text-slate-600">
           <input type="checkbox" name="consent" className="mt-0.5 h-4 w-4 rounded border-slate-300 text-navy-700" />
-          <span>ข้าพเจ้ายินยอมให้เก็บและใช้ข้อมูลส่วนบุคคลตาม <Link to="/privacy" target="_blank" className="font-medium text-navy-700 underline">นโยบายความเป็นส่วนตัว</Link></span>
+          <span>ข้าพเจ้ายอมรับ <Link to="/terms" target="_blank" className="font-medium text-navy-700 underline">ข้อกำหนดการใช้งาน</Link> และรับทราบ <Link to="/privacy" target="_blank" className="font-medium text-navy-700 underline">นโยบายความเป็นส่วนตัว</Link> ซึ่งอธิบายการใช้ข้อมูลเพื่อให้บริการตามบัญชีของฉัน <span className="text-red-500">*</span></span>
+        </label>
+        <label className="flex items-start gap-3 text-sm text-slate-600">
+          <input type="checkbox" name="marketing" className="mt-0.5 h-4 w-4 rounded border-slate-300 text-navy-700" />
+          <span>ยินยอมรับข่าวสาร โปรโมชัน และกิจกรรมทางอีเมล โทรศัพท์ หรือ LINE (ไม่บังคับ ถอนได้ทุกเมื่อในหน้าโปรไฟล์)</span>
         </label>
         {err && <Alert>{err}</Alert>}
         <Button type="submit" loading={busy} className="w-full">สมัครสมาชิก</Button>
