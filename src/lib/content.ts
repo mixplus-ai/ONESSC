@@ -179,6 +179,17 @@ export function useSiteSettings(): SiteSettings {
 }
 
 /** Generic "load rows on mount" hook used by public and admin pages. */
+/** Read every row of a query past the API's 1,000-row cap: `make(from, to)` must return the query with .range(from, to) applied. */
+export async function selectAll<T>(make: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>, page = 1000): Promise<{ data: T[]; error: unknown }> {
+  const out: T[] = [];
+  for (let from = 0; ; from += page) {
+    const { data, error } = await make(from, from + page - 1);
+    if (error) return { data: out, error };
+    out.push(...(data ?? []));
+    if (!data || data.length < page) return { data: out, error: null };
+  }
+}
+
 export function useRows<T>(loader: () => PromiseLike<{ data: T[] | null; error: unknown }>, deps: unknown[] = []) {
   const [rows, setRows] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);

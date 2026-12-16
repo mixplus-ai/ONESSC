@@ -6,7 +6,7 @@ import { CareTeamPicker } from "../../../components/CareTeam";
 import { SalesScopeNote } from "../../../components/SalesScope";
 import { Badge, Card, Empty, Input, Loading, PageTitle, cx } from "../../../components/ui";
 import { useAuth } from "../../../lib/auth";
-import { useRows } from "../../../lib/content";
+import { useRows, selectAll } from "../../../lib/content";
 import { supabase } from "../../../lib/supabase";
 import { COMPANY_STATUS_LABEL, type Company, type Profile } from "../../../lib/types";
 
@@ -17,7 +17,7 @@ const STATUS_TONE = { none: "slate", pending: "amber", approved: "green", reject
 export default function Customers() {
   const { can } = useAuth();
   const users = useRows<Profile>(() => supabase.from("profiles").select("*").eq("role", "user").order("created_at", { ascending: false }));
-  const companies = useRows<Company>(() => supabase.from("companies").select("*"));
+  const companies = useRows<Company>(() => selectAll((a, b) => supabase.from("companies").select("*").order("id").range(a, b)));
   const [q, setQ] = useState("");
   const [selId, setSelId] = useState<string | null>(null);
   const byId = useMemo(() => new Map(companies.rows.map((c) => [c.id, c])), [companies.rows]);
