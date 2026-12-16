@@ -37,6 +37,8 @@ export interface Company {
   sales_member_id?: string | null;
   /** extra sales who also look after the company (migration 64) */
   co_sales_member_ids?: string[] | null;
+  /** จังหวัด (migration 64) */
+  province?: string | null;
   support_member_id?: string | null;
   /** price rank code (migration 41) */
   price_rank?: string | null;

@@ -11,6 +11,7 @@ import { RankBadge } from "../../../components/catalog";
 import type { PriceRank } from "../../../lib/catalog";
 import { Select } from "../../../components/ui";
 import { SalesScopeNote } from "../../../components/SalesScope";
+import { PROVINCES } from "../../../lib/provinces";
 
 function PendingList({ onChange }: { onChange: () => void }) {
   const pending = useRows<Profile>(() =>
@@ -87,7 +88,7 @@ function CarePerson({ role, m, extra = [] }: { role: "sales" | "support"; m: Tea
   );
 }
 
-function CompanyRow({ c, members, team, ranks, plus, onSaved }: { c: Company; members: Profile[]; team: Map<string, TeamMember>; ranks: PriceRank[]; plus: boolean; onSaved: () => void }) {
+function CompanyRow({ c, members, team, ranks, plus, onSaved, selected, onToggle }: { c: Company; members: Profile[]; team: Map<string, TeamMember>; ranks: PriceRank[]; plus: boolean; onSaved: () => void; selected: boolean; onToggle: () => void }) {
   const rank = ranks.find((r) => r.code === c.price_rank);
   async function setRank(code: string) {
     const { error } = await supabase.rpc("set_company_rank", { p_company_id: c.id, p_rank: code });
@@ -98,12 +99,13 @@ function CompanyRow({ c, members, team, ranks, plus, onSaved }: { c: Company; me
   const [name, setName] = useState(c.name);
   const [phone, setPhone] = useState(c.phone ?? "");
   const [address, setAddress] = useState(c.address ?? "");
+  const [province, setProvince] = useState(c.province ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   async function save() {
     setBusy(true);
-    const { error } = await supabase.from("companies").update({ name: name.trim(), phone: phone || null, address: address || null }).eq("id", c.id);
+    const { error } = await supabase.from("companies").update({ name: name.trim(), phone: phone || null, address: address || null, province: province || null }).eq("id", c.id);
     setBusy(false);
     if (error) return setErr(errorMessage(error));
     setEdit(false);
@@ -111,11 +113,14 @@ function CompanyRow({ c, members, team, ranks, plus, onSaved }: { c: Company; me
   }
 
   return (
-    <Card className="!p-4">
+    <Card className={cx("!p-4", selected && "ring-2 ring-navy-400")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="flex flex-wrap items-center gap-2 font-semibold text-navy-900">{c.name}{rank && <RankBadge rank={{ ...rank, plus }} />}</p>
-          <p className="text-sm text-slate-500">เลขผู้เสียภาษี {c.tax_id}{c.phone ? ` · ${c.phone}` : ""}</p>
+        <div className="flex min-w-0 items-start gap-3">
+          <input type="checkbox" checked={selected} onChange={onToggle} className="mt-1.5 h-4 w-4 shrink-0 accent-navy-700" aria-label="เลือกบริษัทนี้" />
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-2 font-semibold text-navy-900">{c.name}{rank && <RankBadge rank={{ ...rank, plus }} />}</p>
+            <p className="text-sm text-slate-500">เลขผู้เสียภาษี {c.tax_id}{c.phone ? ` · ${c.phone}` : ""}{c.province ? ` · จ.${c.province}` : ""}</p>
+          </div>
         </div>
         <div className="grid min-w-0 flex-1 gap-2 sm:max-w-md sm:grid-cols-2">
           <CarePerson role="sales" m={c.sales_member_id ? team.get(c.sales_member_id) : undefined} extra={(c.co_sales_member_ids ?? []).map((id) => team.get(id)).filter((x): x is TeamMember => !!x)} />
@@ -130,13 +135,17 @@ function CompanyRow({ c, members, team, ranks, plus, onSaved }: { c: Company; me
         <p className="mt-2 text-xs text-slate-500">สมาชิก: {members.map((m) => m.full_name || m.email).join(", ")}</p>
       )}
       {edit && (
-        <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
+        <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-4">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ชื่อบริษัท" />
           <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="เบอร์โทร" />
           <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="ที่อยู่" />
-          {err && <div className="sm:col-span-3"><Alert>{err}</Alert></div>}
-          <div className="sm:col-span-3"><Button onClick={save} loading={busy}>บันทึก</Button></div>
-          <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 sm:col-span-3">
+          <Select value={province} onChange={(e) => setProvince(e.target.value)}>
+            <option value="">— จังหวัด —</option>
+            {PROVINCES.map((p) => <option key={p} value={p}>{p}</option>)}
+          </Select>
+          {err && <div className="sm:col-span-4"><Alert>{err}</Alert></div>}
+          <div className="sm:col-span-4"><Button onClick={save} loading={busy}>บันทึก</Button></div>
+          <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 sm:col-span-4">
             <p className="text-sm font-semibold text-navy-900">Rank ราคา</p>
             <Select value={c.price_rank ?? ""} onChange={(e) => setRank(e.target.value)} className="!w-56">
               <option value="">ไม่มี Rank (ราคาปกติ)</option>
@@ -144,13 +153,75 @@ function CompanyRow({ c, members, team, ranks, plus, onSaved }: { c: Company; me
             </Select>
             <a href={`/app/admin/pricing?company=${c.id}`} className="text-sm font-semibold text-navy-700 hover:underline">ตั้งราคาเฉพาะบริษัท (Rank+)</a>
           </div>
-          <div className="border-t border-slate-200 pt-3 sm:col-span-3">
+          <div className="border-t border-slate-200 pt-3 sm:col-span-4">
             <p className="mb-2 text-sm font-semibold text-navy-900">ทีมงานที่ดูแล</p>
             <CareTeamPicker company={c} onSaved={onSaved} />
           </div>
         </div>
       )}
     </Card>
+  );
+}
+
+type BulkAction = "sales" | "add_co" | "remove_co" | "support" | "province";
+const BULK_LABEL: Record<BulkAction, string> = {
+  sales: "ตั้งเซลล์หลัก",
+  add_co: "เพิ่มเซลล์ร่วมดูแล",
+  remove_co: "เอาเซลล์ร่วมดูแลออก",
+  support: "ตั้งซัพพอร์ต",
+  province: "ตั้งจังหวัด",
+};
+
+/** Sticky bar: apply one change to every selected company. */
+function BulkBar({ ids, salesTeam, supportTeam, onDone }: { ids: string[]; salesTeam: TeamMember[]; supportTeam: TeamMember[]; onDone: () => void }) {
+  const [action, setAction] = useState<BulkAction>("sales");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => setValue(""), [action]);
+  const people = action === "support" ? supportTeam : salesTeam;
+  const needsValue = action === "add_co" || action === "remove_co";
+
+  async function apply() {
+    if (needsValue && !value) return setMsg("เลือกเซลล์ก่อน");
+    const patch: Record<string, string> =
+      action === "sales" ? { sales_member_id: value } :
+      action === "support" ? { support_member_id: value } :
+      action === "province" ? { province: value } :
+      action === "add_co" ? { add_co_sales: value } : { remove_co_sales: value };
+    setBusy(true);
+    setMsg("");
+    let changed = 0;
+    for (let i = 0; i < ids.length; i += 500) {
+      const { data, error } = await supabase.rpc("companies_bulk_update", { p_ids: ids.slice(i, i + 500), p_patch: patch });
+      if (error) { setBusy(false); return setMsg(errorMessage(error)); }
+      changed += (data as number) ?? 0;
+    }
+    setBusy(false);
+    setMsg(`บันทึกแล้ว ${changed.toLocaleString()} บริษัท`);
+    onDone();
+  }
+
+  return (
+    <div className="sticky top-2 z-20 mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-navy-900 p-3 text-sm text-white shadow-lg">
+      <span className="font-semibold">เลือก {ids.length.toLocaleString()} บริษัท</span>
+      <Select value={action} onChange={(e) => setAction(e.target.value as BulkAction)} className="!w-52 !text-slate-900">
+        {(Object.keys(BULK_LABEL) as BulkAction[]).map((k) => <option key={k} value={k}>{BULK_LABEL[k]}</option>)}
+      </Select>
+      {action === "province" ? (
+        <Select value={value} onChange={(e) => setValue(e.target.value)} className="!w-52 !text-slate-900">
+          <option value="">— ไม่ระบุจังหวัด —</option>
+          {PROVINCES.map((p) => <option key={p} value={p}>{p}</option>)}
+        </Select>
+      ) : (
+        <Select value={value} onChange={(e) => setValue(e.target.value)} className="!w-56 !text-slate-900">
+          <option value="">{needsValue ? "— เลือกเซลล์ —" : "— ไม่กำหนด (ล้างค่า) —"}</option>
+          {people.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+        </Select>
+      )}
+      <Button onClick={apply} loading={busy} className="!bg-sun-500 !text-navy-900">ใช้กับที่เลือก</Button>
+      {msg && <span className="text-white/80">{msg}</span>}
+    </div>
   );
 }
 
@@ -165,14 +236,44 @@ export default function Companies() {
   const own = useRows<{ company_id: string }>(() => supabase.from("company_prices").select("company_id"));
   const plusSet = useMemo(() => new Set(own.rows.map((r) => r.company_id)), [own.rows]);
   const [q, setQ] = useState("");
+  const [fSales, setFSales] = useState("");
+  const [fSupport, setFSupport] = useState("");
+  const [fProv, setFProv] = useState("");
+  const NONE = "__none__";
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!s) return companies.rows;
     const names = (c: Company) => [c.sales_member_id, ...(c.co_sales_member_ids ?? [])].map((id) => (id ? team.get(id)?.full_name ?? "" : "")).join(" ").toLowerCase();
-    return companies.rows.filter((c) => c.name.toLowerCase().includes(s) || c.tax_id.includes(s) || names(c).includes(s));
-  }, [companies.rows, q, team]);
+    return companies.rows.filter((c) => {
+      const sales = [c.sales_member_id, ...(c.co_sales_member_ids ?? [])].filter(Boolean);
+      if (fSales && (fSales === NONE ? sales.length > 0 : !sales.includes(fSales))) return false;
+      if (fSupport && (fSupport === NONE ? !!c.support_member_id : c.support_member_id !== fSupport)) return false;
+      if (fProv && (fProv === NONE ? !!c.province : c.province !== fProv)) return false;
+      return !s || c.name.toLowerCase().includes(s) || c.tax_id.includes(s) || names(c).includes(s);
+    });
+  }, [companies.rows, q, team, fSales, fSupport, fProv]);
   const [limit, setLimit] = useState(100);
-  useEffect(() => setLimit(100), [q]);
+  useEffect(() => setLimit(100), [q, fSales, fSupport, fProv]);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allShownSelected = shown.length > 0 && shown.every((c) => sel.has(c.id));
+  // people listed: their department, plus anyone already set in that role on some company
+  const usedIn = useMemo(() => {
+    const sales = new Set<string>(), support = new Set<string>();
+    companies.rows.forEach((c) => {
+      [c.sales_member_id, ...(c.co_sales_member_ids ?? [])].forEach((id) => id && sales.add(id));
+      if (c.support_member_id) support.add(c.support_member_id);
+    });
+    return { sales, support };
+  }, [companies.rows]);
+  const byName = (a: TeamMember, b: TeamMember) => a.full_name.localeCompare(b.full_name, "th");
+  const salesTeam = useMemo(() => teamRows.rows.filter((m) => m.department === "sales" || usedIn.sales.has(m.id)).sort(byName), [teamRows.rows, usedIn]);
+  const supportTeam = useMemo(() => teamRows.rows.filter((m) => m.department !== "sales" || usedIn.support.has(m.id)).sort(byName), [teamRows.rows, usedIn]);
+  const usedProv = useMemo(() => {
+    const n = new Map<string, number>();
+    companies.rows.forEach((c) => c.province && n.set(c.province, (n.get(c.province) ?? 0) + 1));
+    return PROVINCES.filter((p) => n.has(p)).map((p) => [p, n.get(p)!] as const);
+  }, [companies.rows]);
+  const filtered = !!(q || fSales || fSupport || fProv);
 
   return (
     <Gate allow={can("companies")}>
@@ -189,13 +290,40 @@ export default function Companies() {
         <PendingList onChange={() => { companies.reload(); members.reload(); }} />
       ) : (
         <>
-          <Input placeholder="ค้นหาชื่อบริษัท เลขผู้เสียภาษี หรือชื่อเซลล์" value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <Input placeholder="ค้นหาชื่อบริษัท เลขผู้เสียภาษี หรือชื่อเซลล์" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" />
+            <Select value={fSales} onChange={(e) => setFSales(e.target.value)} className="!w-48">
+              <option value="">เซลล์: ทั้งหมด</option>
+              <option value={NONE}>ยังไม่มีเซลล์</option>
+              {salesTeam.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+            </Select>
+            <Select value={fSupport} onChange={(e) => setFSupport(e.target.value)} className="!w-48">
+              <option value="">ซัพพอร์ต: ทั้งหมด</option>
+              <option value={NONE}>ยังไม่มีซัพพอร์ต</option>
+              {supportTeam.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+            </Select>
+            <Select value={fProv} onChange={(e) => setFProv(e.target.value)} className="!w-48">
+              <option value="">จังหวัด: ทั้งหมด</option>
+              <option value={NONE}>ยังไม่ระบุจังหวัด</option>
+              {usedProv.map(([p, n]) => <option key={p} value={p}>{p} ({n})</option>)}
+            </Select>
+            {filtered && <button className="text-sm font-semibold text-navy-700 hover:underline" onClick={() => { setQ(""); setFSales(""); setFSupport(""); setFProv(""); }}>ล้างตัวกรอง</button>}
+          </div>
+          <div className="mb-4 flex flex-wrap items-center gap-3 text-sm text-slate-600">
+            <label className="inline-flex items-center gap-2">
+              <input type="checkbox" className="h-4 w-4 accent-navy-700" checked={allShownSelected}
+                onChange={() => setSel((x) => { const n = new Set(x); shown.forEach((c) => (allShownSelected ? n.delete(c.id) : n.add(c.id))); return n; })} />
+              เลือกทั้งหมดที่แสดง ({shown.length.toLocaleString()})
+            </label>
+            {sel.size > 0 && <button className="font-semibold text-slate-500 hover:underline" onClick={() => setSel(new Set())}>ยกเลิกที่เลือก</button>}
+          </div>
+          {sel.size > 0 && <BulkBar ids={[...sel]} salesTeam={salesTeam} supportTeam={supportTeam} onDone={() => { companies.reload(); }} />}
           {companies.loading ? (
             <Loading />
           ) : shown.length ? (
             <div className="space-y-3">
               {shown.slice(0, limit).map((c) => (
-                <CompanyRow key={c.id} c={c} members={members.rows.filter((m) => m.company_id === c.id)} team={team} ranks={ranks.rows} plus={plusSet.has(c.id)} onSaved={companies.reload} />
+                <CompanyRow key={c.id} c={c} members={members.rows.filter((m) => m.company_id === c.id)} team={team} ranks={ranks.rows} plus={plusSet.has(c.id)} onSaved={companies.reload} selected={sel.has(c.id)} onToggle={() => toggle(c.id)} />
               ))}
               {shown.length > limit && (
                 <div className="flex items-center justify-center gap-3 pt-2 text-sm text-slate-500">
@@ -205,7 +333,7 @@ export default function Companies() {
               )}
             </div>
           ) : (
-            <Empty>ยังไม่มีบริษัท</Empty>
+            <Empty>{filtered ? "ไม่พบบริษัทตามตัวกรอง" : "ยังไม่มีบริษัท"}</Empty>
           )}
         </>
       )}

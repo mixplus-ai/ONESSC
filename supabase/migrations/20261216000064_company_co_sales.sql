@@ -164,3 +164,41 @@ as $$
 $$;
 revoke all on function public.my_care_team() from public, anon;
 grant execute on function public.my_care_team() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Province per company (filter / bulk edit on the บริษัทลูกค้า page)
+-- ---------------------------------------------------------------------------
+alter table public.companies add column if not exists province text;
+comment on column public.companies.province is 'จังหวัด';
+create index if not exists companies_province_idx on public.companies (province);
+create index if not exists companies_support_member_idx on public.companies (support_member_id);
+
+-- bulk edit many companies at once; runs as the caller so the companies_update policy (incl. sales scope) applies.
+-- p_patch keys (all optional): sales_member_id, support_member_id, province (""/null = clear),
+--   add_co_sales, remove_co_sales (team member id). Returns the number of companies changed.
+create or replace function public.companies_bulk_update(p_ids uuid[], p_patch jsonb)
+returns integer language plpgsql security invoker set search_path = ''
+as $$
+declare
+  n integer;
+  v_add uuid := nullif(p_patch->>'add_co_sales', '')::uuid;
+  v_remove uuid := nullif(p_patch->>'remove_co_sales', '')::uuid;
+begin
+  if not (public.has_perm('companies')) then
+    raise exception 'ไม่มีสิทธิ์แก้ไขบริษัท' using errcode = '42501';
+  end if;
+  if coalesce(cardinality(p_ids), 0) = 0 then return 0; end if;
+  update public.companies c set
+    sales_member_id   = case when p_patch ? 'sales_member_id'   then nullif(p_patch->>'sales_member_id', '')::uuid   else c.sales_member_id end,
+    support_member_id = case when p_patch ? 'support_member_id' then nullif(p_patch->>'support_member_id', '')::uuid else c.support_member_id end,
+    province          = case when p_patch ? 'province'          then nullif(trim(p_patch->>'province'), '')           else c.province end,
+    co_sales_member_ids = case
+      when v_add is not null and not v_add = any(c.co_sales_member_ids) then c.co_sales_member_ids || v_add
+      when v_remove is not null then array_remove(c.co_sales_member_ids, v_remove)
+      else c.co_sales_member_ids end
+  where c.id = any(p_ids);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke execute on function public.companies_bulk_update(uuid[], jsonb) from public, anon;
+grant execute on function public.companies_bulk_update(uuid[], jsonb) to authenticated;

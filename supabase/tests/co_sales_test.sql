@@ -53,6 +53,19 @@ do $$ begin
   assert (select array_agg(full_name) from public.my_care_team()) = array['Scope Two', 'Scope One'], 'care team order';
 end $$;
 
+-- bulk edit: the head sets province + support and adds co-sales on both; scoped sales two only reaches B
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000ab03', true);
+do $$ begin
+  assert public.companies_bulk_update(array['42000000-0000-0000-0000-0000000000a1', '42000000-0000-0000-0000-0000000000b1']::uuid[],
+           '{"province": "ชลบุรี", "support_member_id": "72000000-0000-0000-0000-0000000000a3", "add_co_sales": "72000000-0000-0000-0000-0000000000a3"}') = 2, 'bulk 2';
+  assert (select count(*) from public.companies where province = 'ชลบุรี' and '72000000-0000-0000-0000-0000000000a3' = any(co_sales_member_ids)) = 2, 'bulk applied';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000ab02', true);
+do $$ begin
+  assert public.companies_bulk_update(array['42000000-0000-0000-0000-0000000000a1', '42000000-0000-0000-0000-0000000000b1']::uuid[],
+           '{"remove_co_sales": "72000000-0000-0000-0000-0000000000a3", "province": ""}') = 1, 'scoped bulk only own';
+end $$;
+
 -- removing the team member clears the list
 reset role;
 delete from public.team_members where id = '72000000-0000-0000-0000-0000000000a1';
