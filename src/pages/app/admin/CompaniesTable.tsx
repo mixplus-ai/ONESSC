@@ -77,14 +77,14 @@ export function CompaniesTable({ rows, team, salesTeam, supportTeam, sel, onTogg
         <Alert>{Object.entries(errs).slice(0, 5).map(([id, e]) => `${byId.get(id)?.name ?? id}: ${e}`).join(" · ")}</Alert>
       )}
       <div className="overflow-x-auto rounded-xl ring-1 ring-slate-200">
-        <table className="w-full min-w-[1200px] bg-white text-left text-sm">
+        <table className="w-full min-w-[1650px] table-fixed bg-white text-left text-sm">
           <thead className="bg-slate-50 text-xs text-slate-500">
             <tr>
-              <th className="w-8 p-2"><input type="checkbox" className="h-4 w-4 accent-navy-700" checked={allSel} onChange={onToggleAll} aria-label="เลือกทั้งหมด" /></th>
-              <th className="p-2">ชื่อบริษัท</th>
-              <th className="w-36 p-2">เลขผู้เสียภาษี</th>
+              <th className="w-10 p-2"><input type="checkbox" className="h-4 w-4 accent-navy-700" checked={allSel} onChange={onToggleAll} aria-label="เลือกทั้งหมด" /></th>
+              <th className="w-[380px] p-2">ชื่อบริษัท</th>
+              <th className="w-40 p-2">เลขผู้เสียภาษี</th>
               <th className="w-36 p-2">เบอร์โทร</th>
-              <th className="p-2">ที่อยู่</th>
+              <th className="w-[320px] p-2">ที่อยู่</th>
               <th className="w-40 p-2">จังหวัด</th>
               <th className="w-44 p-2">เซลล์หลัก</th>
               <th className="w-40 p-2">เซลล์ร่วมดูแล</th>
@@ -95,7 +95,7 @@ export function CompaniesTable({ rows, team, salesTeam, supportTeam, sel, onTogg
             {rows.map((c) => (
               <tr key={c.id} className={cx(errs[c.id] ? "bg-red-50" : drafts[c.id] ? "bg-amber-50" : sel.has(c.id) ? "bg-navy-50" : "")}>
                 <td className="p-2"><input type="checkbox" className="h-4 w-4 accent-navy-700" checked={sel.has(c.id)} onChange={() => onToggle(c.id)} aria-label="เลือก" /></td>
-                <td className="p-1"><input className={cell} value={val(c, "name")} onChange={(e) => set(c, "name", e.target.value)} /></td>
+                <td className="p-1"><input className={cell} value={val(c, "name")} onChange={(e) => set(c, "name", e.target.value)} title={val(c, "name")} /></td>
                 <td className="p-1"><input className={cx(cell, "font-mono")} inputMode="numeric" value={val(c, "tax_id")} onChange={(e) => set(c, "tax_id", e.target.value.replace(/\D/g, "").slice(0, 13))} /></td>
                 <td className="p-1"><input className={cell} value={val(c, "phone")} onChange={(e) => set(c, "phone", e.target.value)} /></td>
                 <td className="p-1"><input className={cell} value={val(c, "address")} onChange={(e) => set(c, "address", e.target.value)} title={val(c, "address")} /></td>
