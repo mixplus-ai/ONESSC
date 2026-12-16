@@ -10,6 +10,7 @@ import { MobileTabBar, hidesTabBar } from "./MobileTabBar";
 import { SocialLinks } from "./Social";
 import { openCookieSettings } from "../lib/consent";
 import { useSeoHead } from "../lib/seo/client";
+import { PageQa } from "./PageQa";
 
 export const NAV = [
   { to: "/", label: "หน้าแรก", end: true },
@@ -221,6 +222,7 @@ export default function PublicLayout() {
       <Header />
       <main className="flex-1">
         <Outlet />
+        <PageQa />
       </main>
       <div className={hidesTabBar(pathname) ? "pb-24 lg:pb-0" : "pb-16 lg:pb-0"}>
         <Footer />

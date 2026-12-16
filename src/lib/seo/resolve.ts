@@ -9,6 +9,7 @@ import {
   specsHtml, stripHtml, truncate, websiteLd,
   type CompanyInfo, type Crumb, type ExpertLite, type Faq, type PageModel, type SeoConfig, type SeoEntity, type SeoOverride, type SitemapUrl,
 } from "./core.ts";
+import { blockStructured, loadBlockData, pageHeadings, seoBlockHtml, seoNodes, type BlockData, type SeoKind } from "./blocks.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -84,17 +85,18 @@ interface Draft {
   ld: Row[];                 // main entity JSON-LD (Product, Course, …)
   article: string;           // semantic HTML of the main content (without h1 / crumbs / faq)
   faqs?: Faq[];
+  inlineFaqs?: Faq[];        // FAQ already visible inside the article (builder FAQ blocks): JSON-LD only, no extra HTML
   lastmod?: string;
   index?: boolean;
   facts?: Partial<PageModel["facts"]>;
 }
 
 const OV_COLS = "path,title,description,primary_keyword,keywords,canonical_url,robots_index,robots_follow,og_title,og_description,og_image,image_alt,breadcrumb_label,hreflang,in_sitemap,sitemap_priority,sitemap_changefreq,author_id,reviewer_id,reviewed_at,updated_at";
-async function override(f: Fetcher, path: string): Promise<SeoOverride | null> {
+export async function override(f: Fetcher, path: string): Promise<SeoOverride | null> {
   const r = await f(`seo_pages?select=${OV_COLS}&path=eq.${enc(path)}`);
   return (r[0] as SeoOverride) ?? null;
 }
-async function qaFor(f: Fetcher, path: string, productId?: string): Promise<Faq[]> {
+export async function qaFor(f: Fetcher, path: string, productId?: string): Promise<Faq[]> {
   const base = "seo_qa?select=id,question,short_answer,detailed_answer,sort&status=eq.published&order=sort,created_at";
   const [a, b] = await Promise.all([
     f(`${base}&page_paths=cs.${enc(`{"${path}"}`)}`),
@@ -103,7 +105,7 @@ async function qaFor(f: Fetcher, path: string, productId?: string): Promise<Faq[
   const seen = new Set<string>();
   return [...a, ...b].filter((q) => !seen.has(q.id) && seen.add(q.id)).map((q) => ({ q: q.question, a: q.detailed_answer ? `${q.short_answer}\n\n${q.detailed_answer}` : q.short_answer }));
 }
-async function experts(f: Fetcher, ids: (string | null | undefined)[]): Promise<Map<string, ExpertLite>> {
+export async function experts(f: Fetcher, ids: (string | null | undefined)[]): Promise<Map<string, ExpertLite>> {
   const list = ids.filter((x): x is string => !!x && UUID.test(x));
   if (!list.length) return new Map();
   const r = await f(`seo_experts?select=id,full_name,full_name_en,job_title,bio,expertise,credentials,photo_url,same_as&id=in.(${list.join(",")})`);
@@ -143,7 +145,7 @@ function finish(ctx: SiteCtx, d: Draft, ov: SeoOverride | null, people: Map<stri
     reviewedBy: reviewer ? personLd(reviewer, siteUrl) : undefined,
     about: d.kind === "about" || d.kind === "contact" || d.kind === "home" ? { "@id": `${siteUrl}/#organization` } : undefined,
   });
-  const jsonLd = [page, ...d.ld, breadcrumbLd(crumbs, siteUrl), faqLd(faqs)].filter(Boolean) as Row[];
+  const jsonLd = [page, ...d.ld, breadcrumbLd(crumbs, siteUrl), faqLd([...(d.inlineFaqs ?? []), ...faqs])].filter(Boolean) as Row[];
 
   const byline = [
     author ? `<p>เขียนโดย ${escapeHtml(author.full_name)}${author.job_title ? ` (${escapeHtml(author.job_title)})` : ""}</p>` : "",
@@ -570,11 +572,13 @@ async function staticPage(f: Fetcher, ctx: SiteCtx, path: string): Promise<Draft
   };
 }
 
-/** Text of a builder page (site_published_pages.content) as semantic HTML. */
-export function builderHtml(doc: Row): { html: string; h1: string; image: string; imageAlt: string; text: string } {
+/** Text of a builder page (site_published_pages.content) as semantic HTML. SEO blocks use the same generator
+ *  as the browser, so crawlers read exactly what visitors see. */
+export function builderHtml(doc: Row, data?: BlockData): { html: string; h1: string; image: string; imageAlt: string; text: string } {
   let h1 = "";
   let image = "";
   let imageAlt = "";
+  const toc = pageHeadings(doc?.root);
   const walk = (n: Row): string => {
     if (!n || n.hidden) return "";
     const p = n.props ?? {};
@@ -585,7 +589,8 @@ export function builderHtml(doc: Row): { html: string; h1: string; image: string
         const t = clean(stripHtml(String(p.text ?? "")));
         if (!t) return "";
         if (tag === "h1" && !h1) { h1 = t; return ""; }
-        return `<${tag}>${escapeHtml(t)}</${tag}>`;
+        const id = tag === "h2" || tag === "h3" ? ` id="h-${escapeHtml(n.id)}"` : "";
+        return `<${tag}${id}>${escapeHtml(t)}</${tag}>`;
       }
       case "image":
         if (!p.src) return "";
@@ -594,7 +599,16 @@ export function builderHtml(doc: Row): { html: string; h1: string; image: string
       case "button":
         return p.href && /^(\/|https?:)/.test(String(p.href)) ? `<p><a href="${escapeHtml(p.href)}">${escapeHtml(clean(p.label) || "ดูเพิ่มเติม")}</a></p>` : "";
       case "slider":
-        return ((p.slides ?? []) as Row[]).map((s) => [s.title ? `<h2>${escapeHtml(s.title)}</h2>` : "", s.text ? `<p>${escapeHtml(s.text)}</p>` : "", s.image ? `<img src="${escapeHtml(s.image)}" alt="${escapeHtml(clean(s.alt || s.title))}" />` : ""].join("")).join("");
+        return ((p.slides ?? []) as Row[]).map((s) => [s.caption ? `<p>${escapeHtml(s.caption)}</p>` : "", s.src ? `<img src="${escapeHtml(s.src)}" alt="${escapeHtml(clean(s.alt || s.caption))}" />` : ""].join("")).join("");
+      case "seo": {
+        if (!data) return "";
+        // the page's first H1 heading block becomes the page H1 (rendered once, by the page shell)
+        if (p.kind === "heading" && p.level === "h1" && !h1 && clean(p.text)) {
+          h1 = clean(p.text);
+          return clean(p.subtitle) ? `<p>${escapeHtml(clean(p.subtitle))}</p>` : "";
+        }
+        return `<div>${seoBlockHtml(String(n.id), p.kind as SeoKind, p, data, { editing: false, toc })}</div>`;
+      }
       case "section":
         return kids ? `<section>${kids}</section>` : "";
       default:
@@ -602,21 +616,38 @@ export function builderHtml(doc: Row): { html: string; h1: string; image: string
     }
   };
   const html = walk(doc?.root ?? {});
-  return { html, h1, image, imageAlt, text: stripHtml(html) };
+  // the table of contents only repeats headings: keep it out of the summary text
+  return { html, h1, image, imageAlt, text: stripHtml(html.replace(/<nav class="sb-toc"[\s\S]*?<\/nav>/g, "")) };
 }
 
-async function builderPage(f: Fetcher, slug: string): Promise<Draft | null> {
+async function builderPage(f: Fetcher, ctx: SiteCtx, slug: string): Promise<Draft | null> {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/.test(slug)) return null;
   const [p] = await f(`site_published_pages?select=slug,title,seo,content,published_at&slug=eq.${enc(slug)}`);
   if (!p) return null;
-  const b = builderHtml(p.content ?? {});
+  const root = (p.content ?? {}).root;
+  const data = await loadBlockData(f, seoNodes(root));
+  const b = builderHtml(p.content ?? {}, data);
+  const st = blockStructured(root, data);
   const seo = (p.seo ?? {}) as Row;
   const title = clean(seo.title) || clean(p.title);
+  const ld: Row[] = [];
+  const seen = new Set<string>();
+  const products = st.products.filter((x) => x?.slug && !seen.has(x.slug) && seen.add(x.slug));
+  const list = itemListLd(products.map((x) => ({ name: String(x.name), path: `/products/${x.slug}` })), ctx.siteUrl);
+  if (list) ld.push({ "@context": "https://schema.org", ...list, name: "สินค้าที่กล่าวถึงในหน้านี้" });
+  if (st.terms.length)
+    ld.push({
+      "@context": "https://schema.org", "@type": "DefinedTermSet", name: `คำศัพท์ใน ${clean(p.title)}`, url: absUrl(`/${p.slug}`, ctx.siteUrl),
+      hasDefinedTerm: st.terms.map((t) => ({ "@type": "DefinedTerm", name: t.term, description: t.definition })),
+    });
+  const blockQ = new Set(st.faqs.map((x) => clean(x.q)));
   return {
     path: `/${p.slug}`, kind: "builder", pageType: "WebPage", title, description: clean(seo.description) || truncate(b.text, 160),
     h1: b.h1 || clean(p.title), image: clean(seo.og_image) || b.image, imageAlt: b.imageAlt,
-    crumbs: [home, { name: clean(p.title), path: `/${p.slug}` }], ld: [], article: b.html, lastmod: p.published_at,
-    faqs: await qaFor(f, `/${p.slug}`), facts: { summary: b.text.length > 60 },
+    crumbs: [home, { name: clean(p.title), path: `/${p.slug}` }], ld, article: b.html, lastmod: p.published_at,
+    inlineFaqs: st.faqs,
+    faqs: (await qaFor(f, `/${p.slug}`)).filter((x) => !blockQ.has(clean(x.q))),
+    facts: { summary: b.text.length > 60 },
   };
 }
 
@@ -639,7 +670,7 @@ export async function resolvePage(f: Fetcher, ctx: SiteCtx, url: URL): Promise<P
   else if ((m = path.match(/^\/packages\/([^/]+)$/))) d = await packagePage(f, ctx, m[1]);
   else if ((m = path.match(/^\/training\/course\/([^/]+)$/))) d = await coursePage(f, ctx, m[1]);
   else if ((m = path.match(/^\/portfolio\/([^/]+)$/))) d = await portfolioPage(f, ctx, m[1]);
-  else d = await builderPage(f, path.slice(1));
+  else d = await builderPage(f, ctx, path.slice(1));
 
   if (!d) d = { path, kind: "notfound", status: 404, pageType: "WebPage", title: "ไม่พบหน้าที่คุณค้นหา", description: "", h1: "ไม่พบหน้าที่คุณค้นหา", crumbs: [], ld: [], article: `<p><a href="/">กลับหน้าแรก</a> · <a href="/products">ดูสินค้า</a></p>`, index: false };
   const ov = d.kind === "notfound" || d.kind === "private" ? null : await override(f, d.path);

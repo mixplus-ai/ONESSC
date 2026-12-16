@@ -6,7 +6,7 @@ import { Alert, Loading } from "../../../../components/ui";
 import { ChevronLeftIcon, EyeIcon } from "../../../../components/icons";
 import { useAuth } from "../../../../lib/auth";
 import { errorMessage } from "../../../../lib/supabase";
-import { ConflictError, listPages, loadPage, saveDraft, saveVersion, type SitePage } from "../../../../lib/site/api";
+import { ConflictError, listPages, loadPage, publishPage, saveDraft, saveVersion, type SitePage } from "../../../../lib/site/api";
 import { useEditor } from "../../../../lib/site/store";
 import { Canvas } from "./editor/Canvas";
 import { DeviceZoom, PreviewToggle, TbBtn, UndoRedo, useEditorShortcuts } from "./editor/Controls";
@@ -23,6 +23,7 @@ export default function SiteEditor() {
   const [page, setPage] = useState<SitePage | null>(null);
   const [pages, setPages] = useState<SitePage[]>([]);
   const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
   const rev = useRef(0);
   const saving = useRef<Promise<void> | null>(null);
 
@@ -98,9 +99,26 @@ export default function SiteEditor() {
     if (w) w.location.href = `/app/site-preview/${id}`;
   };
 
+  const publish = can("web.publish")
+    ? async () => {
+        if (!confirm(`เผยแพร่หน้า "${page.title}" ขึ้นเว็บจริงที่ /${page.slug} ?`)) return;
+        await save(true);
+        if (useEditor.getState().status === "error") return;
+        try { await publishPage(id); setNotice(`เผยแพร่แล้ว ดูได้ที่ /${page.slug}`); }
+        catch (e) { setNotice(`เผยแพร่ไม่สำเร็จ: ${errorMessage(e)}`); }
+      }
+    : undefined;
+
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-100 text-slate-800">
-      <Toolbar page={page} pages={pages} onExit={exit} onSave={() => void save(true)} onPreview={openPreview} status={status} saveError={saveError} />
+      <Toolbar page={page} pages={pages} onExit={exit} onSave={() => void save(true)} onPreview={openPreview} onPublish={publish} status={status} saveError={saveError} />
+      {notice && (
+        <div className="flex items-center gap-3 bg-emerald-50 px-4 py-2 text-sm text-emerald-800">
+          <span className="flex-1">{notice}</span>
+          {notice.startsWith("เผยแพร่แล้ว") && <a href={`/${page.slug}`} target="_blank" rel="noreferrer" className="font-medium underline">เปิดหน้าเว็บจริง</a>}
+          <button type="button" className="font-medium underline" onClick={() => setNotice("")}>ปิด</button>
+        </div>
+      )}
       {status === "error" && (
         <div className="flex items-center gap-3 bg-red-50 px-4 py-2 text-sm text-red-700">
           <span className="flex-1">บันทึกไม่สำเร็จ: {saveError}</span>
@@ -122,8 +140,8 @@ export function PreviewAware({ children }: { children: React.ReactNode }) {
   return preview ? null : <>{children}</>;
 }
 
-function Toolbar({ page, pages, onExit, onSave, onPreview, status, saveError }: {
-  page: SitePage; pages: SitePage[]; onExit: () => void; onSave: () => void; onPreview: () => void; status: string; saveError: string;
+function Toolbar({ page, pages, onExit, onSave, onPreview, onPublish, status, saveError }: {
+  page: SitePage; pages: SitePage[]; onExit: () => void; onSave: () => void; onPreview: () => void; onPublish?: () => void; status: string; saveError: string;
 }) {
   const navigate = useNavigate();
   const statusText = { saved: "บันทึกร่างแล้ว", dirty: "มีการแก้ไข…", saving: "กำลังบันทึก…", error: "บันทึกไม่สำเร็จ" }[status] ?? "";
@@ -144,6 +162,7 @@ function Toolbar({ page, pages, onExit, onSave, onPreview, status, saveError }: 
       <PreviewToggle />
       <TbBtn label="เปิดตัวอย่างฉบับร่างในแท็บใหม่" onClick={onPreview}><EyeIcon className="h-4 w-4" /></TbBtn>
       <button type="button" onClick={onSave} title="บันทึกร่างและเก็บเป็นเวอร์ชัน (Ctrl+S)" className="rounded-lg bg-navy-800 px-3 py-1.5 text-sm font-semibold text-white hover:bg-navy-700">บันทึก</button>
+      {onPublish && <button type="button" onClick={onPublish} title="บันทึกแล้วเผยแพร่ขึ้นเว็บจริง" className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500">เผยแพร่</button>}
     </header>
   );
 }

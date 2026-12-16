@@ -85,3 +85,13 @@ export async function saveVersion(pageId: string, doc: SiteDoc, note?: string) {
   const { error } = await supabase.from("site_page_versions").insert({ page_id: pageId, content: doc, kind: "manual", note: note ?? null });
   if (error) throw error;
 }
+
+/** Copy the saved draft to the live site (server checks web.publish). */
+export async function publishPage(id: string) {
+  const { error } = await supabase.rpc("publish_site_page", { p_page: id });
+  if (error) throw error;
+}
+export async function unpublishPage(id: string) {
+  const { error } = await supabase.rpc("unpublish_site_page", { p_page: id });
+  if (error) throw error;
+}
