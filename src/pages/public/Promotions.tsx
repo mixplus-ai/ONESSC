@@ -8,8 +8,21 @@ import { formatDate, formatQty, packageFullPrice, productImage, usePricing, type
 import { useRows } from "../../lib/content";
 import { supabase, supabaseConfigured } from "../../lib/supabase";
 
-type VariantWithProduct = Variant & { products: Pick<Product, "id" | "name" | "slug" | "cover_url" | "images"> };
-const VARIANT_SELECT = "*, products!inner(id, name, slug, cover_url, images, is_published)";
+type VariantWithProduct = Variant & { products: Pick<Product, "id" | "name" | "slug" | "cover_url" | "images"> & { brands?: { id: string; name: string; logo_url: string | null } | null } };
+const VARIANT_SELECT = "*, products!inner(id, name, slug, cover_url, images, is_published, brands(id, name, logo_url))";
+
+type Brandish = { id: string; name: string; logo_url: string | null };
+/** Promotion items split by brand (A–Z, no brand last). */
+function byBrand<T>(items: T[], brandOf: (i: T) => Brandish | null | undefined) {
+  const m = new Map<string, { brand: Brandish | null; items: T[] }>();
+  for (const i of items) {
+    const b = brandOf(i) ?? null;
+    const k = b?.id ?? "-";
+    if (!m.has(k)) m.set(k, { brand: b, items: [] });
+    m.get(k)!.items.push(i);
+  }
+  return [...m.values()].sort((a, b) => (!a.brand ? 1 : !b.brand ? -1 : a.brand.name.localeCompare(b.brand.name)));
+}
 
 function period(x: { starts_at: string | null; ends_at: string | null }) {
   if (!x.starts_at && !x.ends_at) return null;
@@ -18,7 +31,7 @@ function period(x: { starts_at: string | null; ends_at: string | null }) {
 }
 
 export default function Promotions() {
-  const promos = useRows<Promotion>(() => supabase.from("promotions").select("*, promotion_items(variant_id, promo_price)").eq("is_published", true).order("sort").order("created_at", { ascending: false }));
+  const promos = useRows<Promotion>(() => supabase.from("promotions").select("*, promotion_items(*)").eq("is_published", true).order("sort").order("created_at", { ascending: false }));
   const packages = useRows<Package>(() => supabase.from("packages").select("*, package_items(variant_id, qty, sort, product_variants(base_price, show_price))").eq("is_published", true).order("sort").order("name"));
   const variantIds = useMemo(() => [...new Set(promos.rows.flatMap((p) => (p.promotion_items ?? []).map((i) => i.variant_id)))], [promos.rows]);
   const variants = useRows<VariantWithProduct>(
@@ -27,6 +40,13 @@ export default function Promotions() {
   );
   const byId = useMemo(() => new Map(variants.rows.map((v) => [v.id, v])), [variants.rows]);
   const { price, stock } = usePricing(variants.rows);
+  const [brand, setBrand] = useState("");
+  const allBrands = useMemo(() => {
+    const m = new Map<string, Brandish>();
+    for (const v of variants.rows) if (v.products.brands) m.set(v.products.brands.id, v.products.brands);
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [variants.rows]);
+  const shownPromos = brand ? promos.rows.filter((pr) => (pr.promotion_items ?? []).some((it) => byId.get(it.variant_id)?.products.brands?.id === brand)) : promos.rows;
 
   return (
     <>
@@ -38,7 +58,17 @@ export default function Promotions() {
         <Loading />
       ) : (
         <div className="mt-8 space-y-10">
-          {promos.rows.map((pr) => (
+          {allBrands.length > 1 && (
+            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4" role="group" aria-label="เลือกแบรนด์">
+              <BrandChip on={!brand} onClick={() => setBrand("")}>ทุกแบรนด์</BrandChip>
+              {allBrands.map((b) => (
+                <BrandChip key={b.id} on={brand === b.id} onClick={() => setBrand(brand === b.id ? "" : b.id)}>
+                  {b.logo_url && <img src={b.logo_url} alt="" className="h-4 w-auto max-w-10 object-contain" />}{b.name}
+                </BrandChip>
+              ))}
+            </div>
+          )}
+          {shownPromos.map((pr) => (
             <section key={pr.id} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
               {pr.banner_url && <img src={pr.banner_url} alt="" className="max-h-72 w-full object-cover" />}
               <div className="p-5 sm:p-6">
@@ -47,29 +77,40 @@ export default function Promotions() {
                   {period(pr) && <span className="text-sm font-medium text-red-600">{period(pr)}</span>}
                 </div>
                 {pr.description && <p className="mt-2 whitespace-pre-line text-slate-600">{pr.description}</p>}
-                <div className="mt-5 grid gap-3 md:grid-cols-2">
-                  {(pr.promotion_items ?? []).map((it) => {
-                    const v = byId.get(it.variant_id);
-                    if (!v) return null;
-                    return (
-                      <div key={it.variant_id} className="flex gap-3 rounded-xl p-3 ring-1 ring-slate-200">
-                        <Link to={`/products/${v.products.slug}`} className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100">
-                          {productImage(v.products) ? <img src={productImage(v.products)} alt="" className="h-full w-full object-contain p-1" /> : <BoxIcon className="text-slate-300" />}
-                        </Link>
-                        <div className="min-w-0 flex-1">
-                          <Link to={`/products/${v.products.slug}`} className="font-semibold text-navy-900 hover:underline">{v.products.name}</Link>
-                          <p className="font-mono text-xs text-slate-500">{v.sku}{v.name !== v.sku && ` · ${v.name}`}</p>
-                          <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <PriceTag info={price(v)} size="sm" unit={v.unit} />
-                            <StockBadge info={stock.get(v.sku)} />
-                          </div>
-                          <div className="mt-2">
-                            <AddToList compact line={{ kind: "variant", id: v.id, label: v.products.name, sku: v.sku, detail: v.name !== v.sku ? v.name : undefined, image: productImage(v.products), href: `/products/${v.products.slug}` }} />
-                          </div>
-                        </div>
+                <div className="mt-5 space-y-5">
+                  {byBrand((pr.promotion_items ?? []).filter((it) => !brand || byId.get(it.variant_id)?.products.brands?.id === brand), (it) => byId.get(it.variant_id)?.products.brands).map((g) => (
+                    <div key={g.brand?.id ?? "-"}>
+                      <h3 className="mb-2 flex items-center gap-2 border-b border-slate-100 pb-1.5 text-sm font-bold tracking-wide text-sun-600">
+                        {g.brand?.logo_url && <img src={g.brand.logo_url} alt="" className="h-5 w-auto max-w-14 object-contain" />}
+                        {g.brand?.name ?? "อื่น ๆ"}
+                        <span className="font-normal text-slate-400">· {g.items.length} รายการ</span>
+                      </h3>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {g.items.map((it) => {
+                          const v = byId.get(it.variant_id);
+                          if (!v) return null;
+                          return (
+                            <div key={it.variant_id} className="flex gap-3 rounded-xl p-3 ring-1 ring-slate-200">
+                              <Link to={`/products/${v.products.slug}`} className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-100">
+                                {productImage(v.products) ? <img src={productImage(v.products)} alt="" className="h-full w-full object-contain p-1" /> : <BoxIcon className="text-slate-300" />}
+                              </Link>
+                              <div className="min-w-0 flex-1">
+                                <Link to={`/products/${v.products.slug}`} className="font-semibold text-navy-900 hover:underline">{v.products.name}</Link>
+                                <p className="font-mono text-xs text-slate-500">{v.sku}{v.name !== v.sku && ` · ${v.name}`}</p>
+                                <div className="mt-1 flex flex-wrap items-center gap-2">
+                                  <PriceTag info={it.full_price != null ? { ...price(v), base: Number(it.full_price) } : price(v)} size="sm" unit={v.unit} />
+                                  <StockBadge info={stock.get(v.sku)} />
+                                </div>
+                                <div className="mt-2">
+                                  <AddToList compact line={{ kind: "variant", id: v.id, label: v.products.name, sku: v.sku, detail: v.name !== v.sku ? v.name : undefined, image: productImage(v.products), href: `/products/${v.products.slug}` }} />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
               </div>
             </section>
@@ -91,7 +132,7 @@ export default function Promotions() {
                       <h3 className="font-semibold text-navy-900">{pk.name}</h3>
                       {pk.summary && <p className="mt-1 line-clamp-2 text-sm text-slate-500">{pk.summary}</p>}
                       <div className="mt-auto pt-3">
-                        <PackagePrice price={pk.price} full={packageFullPrice((pk.package_items ?? []).map((i) => ({ qty: i.qty, base_price: i.product_variants?.base_price, show_price: i.product_variants?.show_price })))} />
+                        <PackagePrice price={pk.price} full={pk.full_price != null ? Number(pk.full_price) : packageFullPrice((pk.package_items ?? []).map((i) => ({ qty: i.qty, base_price: i.product_variants?.base_price, show_price: i.product_variants?.show_price })))} />
                       </div>
                     </div>
                   </Link>
@@ -138,7 +179,7 @@ export function PackageDetail() {
 
   const { stock } = usePricing(items);
   // full price of the items bought one by one, to show the saving (only when every item has a price)
-  const sumBase = packageFullPrice(items);
+  const sumBase = pk?.full_price != null ? Number(pk.full_price) : packageFullPrice(items);
 
   if (loading) return <Loading />;
   if (!pk) return <div className="container-x py-20 text-center text-slate-500">ไม่พบแพ็กเกจนี้</div>;
@@ -178,5 +219,13 @@ export function PackageDetail() {
       </div>
       {pk.description && <p className="mt-10 whitespace-pre-line text-slate-700">{pk.description}</p>}
     </div>
+  );
+}
+
+function BrandChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition ${on ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-navy-800 ring-slate-200 hover:bg-slate-50"}`}>
+      {children}
+    </button>
   );
 }

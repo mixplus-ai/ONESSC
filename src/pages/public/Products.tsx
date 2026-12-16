@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AdSlot } from "../../components/banners";
 import { ProductCard, discountPct } from "../../components/catalog";
 import { ArrowRightIcon, BoxIcon, FileIcon, SearchIcon, ShieldIcon, TagIcon, WrenchIcon, XIcon } from "../../components/icons";
 import { Empty, Loading, cx } from "../../components/ui";
-import { usePricing, type Brand, type Category, type PriceInfo, type Product, type StockInfo } from "../../lib/catalog";
+import { formatBaht, productImage, usePricing, type Brand, type Category, type PriceInfo, type Product, type StockInfo } from "../../lib/catalog";
 import { useRows, useSiteSettings } from "../../lib/content";
 import { supabase } from "../../lib/supabase";
 
@@ -161,30 +161,8 @@ export default function Products() {
       <AdSlot placement="products" className="mt-6" />
 
       <div id="shop-list" className="container-x scroll-mt-16 pb-12">
-        {/* deals row */}
-        {deals.length > 0 && !filtering && (
-          <section className="mt-8 overflow-hidden rounded-3xl bg-gradient-to-br from-red-600 via-red-500 to-orange-500 p-4 sm:p-6">
-            <div className="flex items-center justify-between gap-3 text-white">
-              <div className="flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/20"><TagIcon className="h-5 w-5" /></span>
-                <div>
-                  <h2 className="text-lg font-bold sm:text-xl">ดีลโปรโมชั่น</h2>
-                  <p className="text-xs text-white/80 sm:text-sm">ราคาพิเศษช่วงนี้ ลดสูงสุด {deals[0].off}%</p>
-                </div>
-              </div>
-              <button type="button" onClick={() => set("promo", "1")} className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 sm:text-sm">
-                ดูทั้งหมด <ArrowRightIcon className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="no-scrollbar -mx-4 mt-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6">
-              {deals.map((p) => (
-                <div key={p.id} className="w-44 shrink-0 snap-start sm:w-56">
-                  <ProductCard p={p} price={p.lowest} stockSummary={p.stockOne} />
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
+        {/* deals row: compact strip that slides to the next deal every 4 s */}
+        {deals.length > 0 && !filtering && <DealsStrip deals={deals} onAll={() => set("promo", "1")} />}
 
         <div className="mt-8 grid gap-8 lg:grid-cols-[240px_1fr]">
           <aside className="hidden lg:block">
@@ -522,5 +500,67 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
     >
       {children}
     </button>
+  );
+}
+
+/** ดีลโปรโมชั่น: half-height strip of small deal cards, auto-sliding every 4 s (pauses on hover / touch). */
+function DealsStrip({ deals, onAll }: { deals: Row[]; onAll: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (paused || deals.length < 2) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const t = window.setInterval(() => {
+      const el = ref.current;
+      if (!el) return;
+      const step = (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 200;
+      const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
+      el.scrollTo({ left: atEnd ? 0 : el.scrollLeft + step + 8, behavior: "smooth" });
+    }, 4000);
+    return () => window.clearInterval(t);
+  }, [paused, deals.length]);
+  return (
+    <section
+      className="mt-6 overflow-hidden rounded-2xl bg-gradient-to-r from-red-600 via-red-500 to-orange-500 px-3 py-2.5 sm:px-4"
+      onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onTouchStart={() => setPaused(true)} onTouchEnd={() => setPaused(false)}
+    >
+      <div className="flex items-center gap-3">
+        <div className="hidden shrink-0 items-center gap-2 text-white sm:flex">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/20"><TagIcon className="h-4 w-4" /></span>
+          <div className="leading-tight">
+            <h2 className="text-sm font-bold">ดีลโปรโมชั่น</h2>
+            <p className="text-[11px] text-white/80">ลดสูงสุด {deals[0].off}%</p>
+          </div>
+        </div>
+        <div ref={ref} className="no-scrollbar flex min-w-0 flex-1 snap-x gap-2 overflow-x-auto scroll-smooth">
+          {deals.map((p) => <DealCard key={p.id} p={p} />)}
+        </div>
+        <button type="button" onClick={onAll} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50">
+          <span className="sm:hidden">ดีล</span><span className="hidden sm:inline">ดูทั้งหมด</span> <ArrowRightIcon className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function DealCard({ p }: { p: Row }) {
+  const img = productImage(p);
+  return (
+    <Link to={`/products/${p.slug}`} className="flex w-56 shrink-0 snap-start items-center gap-2 rounded-xl bg-white p-1.5 pr-2.5 shadow-sm transition hover:shadow-md sm:w-64">
+      <span className="relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50">
+        {img ? <img src={img} alt="" loading="lazy" className="h-full w-full object-contain p-1" /> : <BoxIcon className="h-6 w-6 text-slate-300" />}
+        {p.off > 0 && <span className="absolute top-0 left-0 rounded-br-md bg-red-500 px-1 text-[10px] font-bold text-white">-{p.off}%</span>}
+      </span>
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block truncate text-[10px] font-semibold tracking-wide text-sun-600">{p.brands?.name ?? ""}</span>
+        <span className="block truncate text-xs font-semibold text-navy-900">{p.name}</span>
+        {p.lowest?.price != null && (
+          <span className="mt-0.5 flex items-baseline gap-1.5">
+            <span className="text-sm font-bold text-red-600">{formatBaht(p.lowest.price)}</span>
+            {p.lowest.base != null && p.lowest.base > p.lowest.price && <span className="text-[11px] text-slate-400 line-through">{formatBaht(p.lowest.base)}</span>}
+          </span>
+        )}
+      </span>
+    </Link>
   );
 }
