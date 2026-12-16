@@ -300,9 +300,66 @@ function VideoBlock({ s }: { s: VideoSection }) {
   );
 }
 
-function Cards({ s }: { s: CardsSection }) {
+/** Small centred tiles that show the whole image (awards, certificates); click to view large. */
+function CompactCards({ s }: { s: CardsSection }) {
+  const [open, setOpen] = useState<number | null>(null);
   const dark = isDark(s.bg);
-  const cols = s.columns === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : s.columns === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3";
+  useEffect(() => {
+    if (open === null) return;
+    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [open]);
+  const cols = Math.min(6, Math.max(2, s.columns || 5));
+  return (
+    <Shell s={s} pad="py-14">
+      <div className="container-x">
+        <Heading s={s} dark={dark} center />
+        <div className="flex flex-wrap justify-center gap-4" style={{ ["--c" as string]: cols }}>
+          {s.items.map((c, n) => {
+            const body = (
+              <>
+                <div className="grid aspect-square place-items-center overflow-hidden rounded-xl bg-white p-3">
+                  {c.image_url && <img src={c.image_url} alt={c.title} loading="lazy" className="max-h-full max-w-full object-contain transition duration-500 group-hover:scale-105" />}
+                </div>
+                {(c.title || c.text) && (
+                  <div className="px-1 pt-2 text-center">
+                    {c.title && <h3 className={cx("text-sm font-semibold leading-snug", dark ? "text-white" : "text-navy-900")}>{c.title}</h3>}
+                    {c.text && <p className={cx("mt-0.5 text-xs", dark ? "text-navy-100" : "text-slate-500")}>{c.text}</p>}
+                  </div>
+                )}
+              </>
+            );
+            const cls = "group block w-full text-left";
+            return (
+              <Reveal key={n} anim={s.anim} delay={n * 70}
+                className="w-[calc((100%-1rem)/2)] sm:w-[calc((100%-2rem)/3)] lg:w-[calc((100%-(var(--c)-1)*1rem)/var(--c))]">
+                <div className="h-full rounded-2xl bg-white/60 p-2 shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-md">
+                  {c.href ? <SmartLink href={c.href} className={cls}>{body}</SmartLink>
+                    : <button type="button" className={cls} onClick={() => c.image_url && setOpen(n)}>{body}</button>}
+                </div>
+              </Reveal>
+            );
+          })}
+        </div>
+      </div>
+      {open !== null && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4" onClick={() => setOpen(null)} role="dialog" aria-modal>
+          <figure className="flex max-h-full max-w-3xl flex-col items-center">
+            <img src={s.items[open]?.image_url} alt="" className="max-h-[80vh] max-w-full rounded-lg bg-white object-contain" />
+            {s.items[open]?.title && <figcaption className="mt-3 text-center text-sm text-white">{s.items[open].title}{s.items[open].text && <span className="block text-white/70">{s.items[open].text}</span>}</figcaption>}
+          </figure>
+          <button type="button" className="absolute top-4 right-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20" aria-label="ปิด"><XIcon className="h-6 w-6" /></button>
+        </div>
+      )}
+    </Shell>
+  );
+}
+
+function Cards({ s }: { s: CardsSection }) {
+  if (s.style === "compact") return <CompactCards s={s} />;
+  const dark = isDark(s.bg);
+  const cols = s.columns === 6 ? "sm:grid-cols-3 lg:grid-cols-6" : s.columns === 5 ? "sm:grid-cols-3 lg:grid-cols-5" : s.columns === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : s.columns === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3";
   return (
     <Shell s={s}>
       <div className="container-x">
