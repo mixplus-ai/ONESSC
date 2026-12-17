@@ -512,7 +512,8 @@ function splitTsv(text: string): string[][] {
 }
 
 /**
- * mode "header": columns A–J, one line per claim (ssccare "วางใบเคลมจาก Excel"); perUnit → qty rows per claim.
+ * mode "header": columns A–J (ssccare "วางใบเคลมจาก Excel"); lines with the same claim number become one claim with
+ * one item per line (perUnit → J rows per line, each with that line's product code A).
  * mode "full": columns A–Z, one line per unit (the whole old sheet); lines with the same claim number become one claim.
  */
 export function parseClaimPaste(text: string, mode: "header" | "full", perUnit = true): ParseResult {
@@ -545,10 +546,17 @@ export function parseClaimPaste(text: string, mode: "header" | "full", perUnit =
       };
       byNo.set(no, c);
       order.push(no);
-    } else if (mode === "header") {
-      return skipped.push({ line, reason: `เลขเคลม ${no} ซ้ำในข้อมูลที่วาง` });
+      if (mode === "header") { c.qty = 0; c.units = []; }
+    } else if (mode === "header" && get(6) && c.company_name && get(6) !== c.company_name) {
+      warnings.push({ line, reason: `เลขเคลม ${no} ชื่อบริษัทไม่ตรงกับแถวแรก (ใช้ "${c.company_name}")` });
     }
-    if (mode === "full") {
+    if (mode === "header") {
+      // several lines with the same claim number = several items of one claim; each line adds its own rows
+      const n = perUnit ? qty : 1;
+      for (let k = 0; k < n; k++) c.units!.push({ pcode: get(0) || null });
+      c.qty += n;
+      if (!c.pcode && get(0)) c.pcode = get(0);
+    } else {
       const u: Partial<ClaimUnit> = { pcode: get(0) || null };
       COL_KEYS.forEach((k, i) => {
         if (i < 10) return;
@@ -560,7 +568,7 @@ export function parseClaimPaste(text: string, mode: "header" | "full", perUnit =
         } else (u as Record<string, unknown>)[k] = raw || null;
       });
       c.units!.push(u);
-    } else if (!perUnit) c.qty = 1;
+    }
   });
   const claims = order.map((n) => byNo.get(n)!);
   if (mode === "full") {
