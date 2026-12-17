@@ -12,17 +12,17 @@ import { openCookieSettings } from "../lib/consent";
 import { useSeoHead } from "../lib/seo/client";
 import { PageQa } from "./PageQa";
 import { Analytics } from "./Analytics";
+import { isExternal, linkHref, visibleNav } from "../lib/nav";
+import type { NavItem } from "../lib/types";
 
-export const NAV = [
-  { to: "/", label: "หน้าแรก", end: true },
-  { to: "/about", label: "เกี่ยวกับเรา" },
-  { to: "/products", label: "สินค้า" },
-  { to: "/promotions", label: "โปรโมชั่น" },
-  { to: "/training", label: "อบรมและกิจกรรม" },
-  { to: "/portfolio", label: "ผลงาน" },
-  { to: "/claims", label: "แจ้งเคลม" },
-  { to: "/contact", label: "ติดต่อเรา" },
-];
+/** One menu entry: router link for pages on this site, plain link for other sites. */
+function MenuLink({ item, className }: { item: NavItem; className: (active: boolean) => string }) {
+  const href = linkHref(item.to);
+  if (isExternal(href) || item.new_tab) {
+    return <a href={href} target={item.new_tab ? "_blank" : undefined} rel={item.new_tab ? "noreferrer" : undefined} className={className(false)}>{item.label}</a>;
+  }
+  return <NavLink to={href} end={href === "/"} className={({ isActive }) => className(isActive)}>{item.label}</NavLink>;
+}
 
 export function Logo({ light = false }: { light?: boolean }) {
   const { company } = useSiteSettings();
@@ -47,6 +47,7 @@ function Header() {
   const [open, setOpen] = useState(false);
   const { session, profile } = useAuth();
   const { count } = useCart();
+  const nav = visibleNav(useSiteSettings());
   const loc = useLocation();
   useEffect(() => {
     setOpen(false);
@@ -67,20 +68,17 @@ function Header() {
       <div className="container-x flex h-16 items-center justify-between gap-4">
         <Logo />
         <nav className="hidden items-center gap-1 lg:flex" aria-label="เมนูหลัก">
-          {NAV.map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              end={n.end}
-              className={({ isActive }) =>
+          {nav.map((n) => (
+            <MenuLink
+              key={n.id}
+              item={n}
+              className={(isActive) =>
                 cx(
-                  "rounded-lg px-3 py-2 text-sm font-medium transition",
+                  "rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition",
                   isActive ? "bg-navy-50 text-navy-800" : "text-slate-600 hover:text-navy-800",
                 )
               }
-            >
-              {n.label}
-            </NavLink>
+            />
           ))}
         </nav>
         <div className="flex items-center gap-2">
@@ -107,17 +105,12 @@ function Header() {
       {open && (
         <nav className="border-t border-slate-200 bg-white lg:hidden" aria-label="เมนูมือถือ">
           <div className="container-x grid gap-1 py-3">
-            {NAV.map((n) => (
-              <NavLink
-                key={n.to}
-                to={n.to}
-                end={n.end}
-                className={({ isActive }) =>
-                  cx("rounded-lg px-3 py-2.5 text-sm font-medium", isActive ? "bg-navy-50 text-navy-800" : "text-slate-700")
-                }
-              >
-                {n.label}
-              </NavLink>
+            {nav.map((n) => (
+              <MenuLink
+                key={n.id}
+                item={n}
+                className={(isActive) => cx("rounded-lg px-3 py-2.5 text-sm font-medium", isActive ? "bg-navy-50 text-navy-800" : "text-slate-700")}
+              />
             ))}
             <div className="pt-2 sm:hidden">{account}</div>
           </div>
@@ -128,7 +121,9 @@ function Header() {
 }
 
 function Footer() {
-  const { company } = useSiteSettings();
+  const settings = useSiteSettings();
+  const { company } = settings;
+  const footerNav = visibleNav(settings).filter((n) => n.to !== "/");
   return (
     <footer className="bg-navy-950 text-navy-100">
       <div className="container-x grid gap-10 py-12 md:grid-cols-3">
@@ -158,10 +153,10 @@ function Footer() {
         <div className="space-y-2 text-sm">
           <p className="font-semibold text-white">ลิงก์</p>
           <div className="grid grid-cols-2 gap-2">
-            {NAV.slice(1).map((n) => (
-              <Link key={n.to} to={n.to} className="text-navy-200 hover:text-white">{n.label}</Link>
+            {footerNav.map((n) => (
+              <MenuLink key={n.id} item={n} className={() => "text-navy-200 hover:text-white"} />
             ))}
-            <Link to="/team" className="text-navy-200 hover:text-white">ทีมงาน</Link>
+            {!footerNav.some((n) => n.to === "/team") && <Link to="/team" className="text-navy-200 hover:text-white">ทีมงาน</Link>}
             <Link to="/privacy" className="text-navy-200 hover:text-white">นโยบายความเป็นส่วนตัว</Link>
             <Link to="/cookies" className="text-navy-200 hover:text-white">นโยบายคุกกี้</Link>
             <Link to="/terms" className="text-navy-200 hover:text-white">ข้อกำหนดการใช้งาน</Link>

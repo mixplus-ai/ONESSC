@@ -52,8 +52,8 @@ function summary(s: HomeSection): string {
 
 const PAGE_NAME = { home: "หน้าแรก", about: "หน้าเกี่ยวกับเรา" } as const;
 
-export function HomeBuilder({ value, onChange, onReset, page = "home" }: { value: HomeSection[]; onChange: (v: HomeSection[]) => void; onReset: () => void; page?: keyof typeof PAGE_NAME }) {
-  const pageName = PAGE_NAME[page];
+export function HomeBuilder({ value, onChange, onReset, page = "home", name }: { value: HomeSection[]; onChange: (v: HomeSection[]) => void; onReset?: () => void; page?: keyof typeof PAGE_NAME; name?: string }) {
+  const pageName = name ?? PAGE_NAME[page];
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState<number | null>(null); // insert position
   const [preview, setPreview] = useState(false);
@@ -137,11 +137,13 @@ export function HomeBuilder({ value, onChange, onReset, page = "home" }: { value
       </ol>
       {!value.length && <p className="rounded-2xl bg-slate-50 p-6 text-center text-sm text-slate-500">ยังไม่มีบล็อก กด “เพิ่มบล็อก”</p>}
 
-      <div className="flex justify-end">
-        <button type="button" className="text-xs text-slate-500 hover:text-red-600 hover:underline" onClick={() => { if (confirm(`คืนค่า${pageName}เป็นแบบเริ่มต้น? บล็อกที่เพิ่มเองจะหายเมื่อกดบันทึก`)) { onReset(); setOpen(null); } }}>
-          คืนค่า{pageName}เริ่มต้น
-        </button>
-      </div>
+      {onReset && (
+        <div className="flex justify-end">
+          <button type="button" className="text-xs text-slate-500 hover:text-red-600 hover:underline" onClick={() => { if (confirm(`คืนค่า${pageName}เป็นแบบเริ่มต้น? บล็อกที่เพิ่มเองจะหายเมื่อกดบันทึก`)) { onReset(); setOpen(null); } }}>
+            คืนค่า{pageName}เริ่มต้น
+          </button>
+        </div>
+      )}
 
       <Modal open={adding !== null} onClose={() => setAdding(null)} title="เพิ่มบล็อก" wide>
         <div className="mb-5">

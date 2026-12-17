@@ -9,10 +9,12 @@ import type { AdBanner, AdPlacement, CompanyLocation, PageKey, SiteSettings } fr
 import { Tabs } from "../MyRequests";
 import { HomeBuilder } from "./HomeBuilder";
 import { ClaimGuideEditor } from "./ClaimGuideEditor";
+import { MenuEditor } from "./MenuEditor";
+import { RESERVED, SLUG_RE } from "../../../lib/site/api";
 import { aboutSections, defaultAboutSections, defaultSections, homeSections } from "../../../lib/homeSections";
 import { SOCIALS } from "../../../components/Social";
 
-type Tab = "company" | "home" | "about" | "pages" | "ads" | "guide";
+type Tab = "company" | "menu" | "home" | "about" | "pages" | "ads" | "guide";
 
 const PAGE_PATH: Record<PageKey, string> = {
   about: "/about",
@@ -122,8 +124,14 @@ export default function Content() {
   const setBanner = (id: string, patch: Partial<AdBanner>) => setBanners((list) => list.map((b) => (b.id === id ? { ...b, ...patch } : b)));
 
   async function save() {
-    setBusy(true);
     setMsg(null);
+    const slugs = s.custom_pages.list.map((p) => p.slug);
+    const bad = s.custom_pages.list.find((p, i) => !SLUG_RE.test(p.slug) || RESERVED.includes(p.slug.split("/")[0]) || slugs.indexOf(p.slug) !== i);
+    if (bad) {
+      setTab("menu");
+      return setMsg({ tone: "red", text: `ลิงก์ของหน้า “${bad.title}” ใช้ไม่ได้หรือซ้ำกับหน้าอื่น แก้ที่แท็บ “เมนูและหน้าเว็บ” ก่อนบันทึก` });
+    }
+    setBusy(true);
     const rows = (Object.keys(s) as (keyof SiteSettings)[]).map((key) => ({
       key,
       value: s[key],
@@ -162,6 +170,7 @@ export default function Content() {
         onChange={setTab}
         tabs={[
           { key: "company", label: "ข้อมูลบริษัท" },
+          { key: "menu", label: "เมนูและหน้าเว็บ" },
           { key: "home", label: "หน้าแรก" },
           { key: "about", label: "หน้าเกี่ยวกับเรา" },
           { key: "pages", label: "แบนเนอร์แต่ละหน้า" },
@@ -171,6 +180,8 @@ export default function Content() {
       />
 
       {tab === "guide" && <ClaimGuideEditor />}
+
+      {tab === "menu" && <MenuEditor s={s} update={update} />}
 
       {tab === "company" && (
         <div className="space-y-6">

@@ -68,6 +68,8 @@ export const DEFAULT_SETTINGS: SiteSettings = {
     announcement: { text: "", href: "", active: false },
     banners: [],
   },
+  nav: { items: [] },
+  custom_pages: { list: [] },
 };
 
 export const PAGE_LABEL: Record<PageKey, string> = {
@@ -107,6 +109,11 @@ function mergeSettings(base: SiteSettings, key: keyof SiteSettings, value: Recor
     const v = value as Partial<SiteSettings["ads"]>;
     if (v.announcement) Object.assign(base.ads.announcement, v.announcement);
     if (Array.isArray(v.banners)) base.ads.banners = v.banners;
+    return;
+  }
+  if (key === "nav" || key === "custom_pages") {
+    const list = (value as { items?: unknown; list?: unknown })[key === "nav" ? "items" : "list"];
+    if (Array.isArray(list)) Object.assign(base[key], { [key === "nav" ? "items" : "list"]: list });
     return;
   }
   Object.assign(base[key], value);
