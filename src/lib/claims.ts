@@ -324,7 +324,8 @@ export function stepProgress(claim: Pick<Claim, "qty">, units: ClaimUnit[]): Ste
 
 export function boardStatus(claim: Pick<Claim, "qty">, units: ClaimUnit[], dupIssue = false): BoardStatus {
   const p = stepProgress(claim, units);
-  if (p.slice(0, 4).some((x) => x.state === "over") || dupIssue) return "problem";
+  void dupIssue; // duplicate S/N is allowed (owner, Dec 17): shown as a note in the claim, not a problem
+  if (p.slice(0, 4).some((x) => x.state === "over")) return "problem";
   if (p.slice(0, 4).every((x) => x.state === "full")) return "done";
   return "open";
 }

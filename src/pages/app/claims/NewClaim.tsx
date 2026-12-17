@@ -396,9 +396,6 @@ export default function NewClaim() {
       rows = (list.length ? list : [emptyUnit()]).map((u) => ({ kind: type, model, sn: u.sn.trim(), symptom: u.symptom.trim() }));
     }
     details.units = rows;
-    const keys = rows.map((r) => r.sn.toUpperCase().replace(/[\s\-_./]/g, "")).filter(Boolean);
-    const dup = keys.find((k, i) => keys.indexOf(k) !== i);
-    if (dup) return setErr(`S/N ซ้ำในใบเคลม: ${dup}`);
     const withSymptom = rows.filter((u) => u.symptom);
     // staff also see each unit's symptom in the claim's symptom text
     const caseText = grouped
