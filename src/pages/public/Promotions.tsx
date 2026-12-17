@@ -204,7 +204,7 @@ export function PackageDetail() {
                   <p className="font-mono text-xs text-slate-500">{v.sku}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  {v.visible && <StockBadge info={stock.get(v.sku)} />}
+                  <StockBadge info={stock.get(v.sku)} />
                   <span className="font-semibold">× {formatQty(v.qty)} {v.unit}</span>
                 </div>
               </li>
