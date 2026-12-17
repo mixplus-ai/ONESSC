@@ -20,7 +20,7 @@ create policy qty_tiers_select on public.variant_qty_tiers for select to anon, a
   using (exists (select 1 from public.product_variants v where v.id = variant_id));  -- follows variants_select RLS
 drop policy if exists qty_tiers_write on public.variant_qty_tiers;
 create policy qty_tiers_write on public.variant_qty_tiers for all to authenticated
-  using (public.has_perm('products')) with check (public.has_perm('products'));
+  using ((select public.has_perm('products'))) with check ((select public.has_perm('products')));
 
 grant select on public.variant_qty_tiers to anon, authenticated;
 grant insert, update, delete on public.variant_qty_tiers to authenticated;
