@@ -12,6 +12,7 @@ import Contact from "./pages/public/Contact";
 import Home from "./pages/public/Home";
 import ClaimsInfo from "./pages/public/ClaimsInfo";
 import ClaimHowTo from "./pages/public/ClaimHowTo";
+import PeoplesSolar from "./pages/public/PeoplesSolar";
 import Products from "./pages/public/Products";
 import ProductDetail from "./pages/public/ProductDetail";
 import Promotions, { PackageDetail } from "./pages/public/Promotions";
@@ -94,6 +95,7 @@ export default function App() {
             <Route path="verify/:certNo" element={<VerifyCert />} />
             <Route path="claims" element={<ClaimsInfo />} />
             <Route path="claims/how-to" element={<ClaimHowTo />} />
+            <Route path="peoples-solar" element={<PeoplesSolar />} />
             <Route path="*" element={<BuilderPage />} />
           </Route>
           <Route path="login" element={<Login />} />

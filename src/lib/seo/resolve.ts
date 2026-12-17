@@ -60,6 +60,7 @@ export const STATIC_ROUTES: Record<string, StaticRoute> = {
   "/portfolio": { name: "ผลงาน", key: "portfolio", type: "CollectionPage", kind: "portfolio", changefreq: "weekly", priority: 0.7, desc: "" },
   "/team": { name: "ทีมงาน", key: "team", type: "WebPage", kind: "team", changefreq: "monthly", priority: 0.5, desc: "" },
   "/contact": { name: "ติดต่อเรา", key: "contact", type: "ContactPage", kind: "contact", changefreq: "monthly", priority: 0.7, desc: "" },
+  "/peoples-solar": { name: "โซลาร์ภาคประชาชน รัฐสนับสนุนสูงสุด 75,000 บาท", type: "WebPage", kind: "page", changefreq: "weekly", priority: 0.8, desc: "โครงการโซลาร์ภาคประชาชน ติดตั้งโซลาร์ 3–10 kWp รับเงินสนับสนุนจากรัฐตามที่จ่ายจริงสูงสุด 75,000 บาท คุณสมบัติ ขั้นตอนลงทะเบียนกับ MEA/PEA กำหนดเวลา และโปรโมชั่น 4 แบรนด์จาก SSC" },
   "/claims": { name: "แจ้งเคลมสินค้า", key: "claims", type: "WebPage", kind: "claims", changefreq: "monthly", priority: 0.5, desc: "" },
   "/privacy": { name: "นโยบายความเป็นส่วนตัว", type: "WebPage", kind: "legal", changefreq: "yearly", priority: 0.2, desc: "นโยบายความเป็นส่วนตัวตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562" },
   "/cookies": { name: "นโยบายคุกกี้", type: "WebPage", kind: "legal", changefreq: "yearly", priority: 0.2, desc: "คุกกี้ที่เว็บไซต์ใช้และวิธีตั้งค่าความยินยอม" },

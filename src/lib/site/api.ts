@@ -23,7 +23,7 @@ export function slugify(s: string): string {
   return s.toLowerCase().trim().replace(/[^a-z0-9/]+/g, "-").replace(/\/+/g, "/").replace(/-*\/-*/g, "/").replace(/^[-/]+|[-/]+$/g, "");
 }
 export const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
-export const RESERVED = ["app", "login", "register", "forgot-password", "reset-password", "about", "portfolio", "team", "contact", "privacy", "products", "promotions", "packages", "training", "verify", "claims", "assets", "api", "p"];
+export const RESERVED = ["app", "login", "register", "forgot-password", "reset-password", "about", "portfolio", "team", "contact", "privacy", "products", "promotions", "packages", "training", "verify", "claims", "peoples-solar", "assets", "api", "p"];
 export function slugProblem(slug: string): string {
   if (!slug) return "กรุณาใส่ลิงก์หน้า";
   if (!SLUG_RE.test(slug)) return "ใช้ได้เฉพาะ a-z 0-9 และขีด - คั่นคำ (ใช้ / แยกหน้าย่อย)";
