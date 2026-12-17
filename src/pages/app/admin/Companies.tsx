@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gate } from "../../../components/AppLayout";
 import { Alert, Badge, Button, Card, Empty, Input, Loading, PageTitle, cx } from "../../../components/ui";
 import { useAuth } from "../../../lib/auth";
@@ -69,27 +69,109 @@ function PendingList({ onChange }: { onChange: () => void }) {
   );
 }
 
-function CarePerson({ role, m, extra = [] }: { role: "sales" | "support"; m: TeamMember | undefined; extra?: TeamMember[] }) {
+function CarePerson({ role, m, extra = [], onClick, open }: { role: "sales" | "support"; m: TeamMember | undefined; extra?: TeamMember[]; onClick?: () => void; open?: boolean }) {
   const all = [m, ...extra].filter(Boolean) as TeamMember[];
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-xl bg-slate-50 px-3 py-1.5 ring-1 ring-slate-200" title={all.map((x) => x.full_name).join(", ")}>
+    <button type="button" onClick={onClick} aria-expanded={open}
+      className={cx("group flex w-full min-w-0 items-center gap-2 rounded-xl bg-slate-50 px-3 py-1.5 text-left ring-1 ring-slate-200 transition hover:bg-white hover:ring-navy-400", open && "bg-white ring-2 ring-navy-500")}
+      title={`${all.length ? all.map((x) => x.full_name).join(", ") : "ยังไม่กำหนด"} · กดเพื่อแก้ไข`}>
       {all.length ? (
         <div className="flex shrink-0 -space-x-2">
           {all.slice(0, 3).map((x) => <Avatar key={x.id} url={x.photo_url} name={x.full_name} className="h-8 w-8 text-xs ring-2 ring-slate-50" />)}
         </div>
-      ) : <span className="h-8 w-8 shrink-0 rounded-full bg-slate-200" />}
-      <div className="min-w-0">
+      ) : <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-200 text-base font-bold text-slate-500 group-hover:bg-navy-100 group-hover:text-navy-700">+</span>}
+      <div className="min-w-0 flex-1">
         <p className="text-[11px] font-semibold text-sun-600">{CARE_ROLE_LABEL[role]}{all.length > 1 ? ` (${all.length} คน)` : ""}</p>
         <p className={cx("truncate text-sm", all.length ? "font-medium text-navy-900" : "text-slate-400")}>
-          {all.length ? all[0].full_name : "ยังไม่กำหนด"}
+          {all.length ? all[0].full_name : "ยังไม่กำหนด · กดเพื่อเลือก"}
           {all.length > 1 && <span className="font-normal text-slate-500"> +{all.slice(1).map((x) => x.full_name).join(", ")}</span>}
         </p>
+      </div>
+      <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-slate-300 group-hover:text-navy-600" aria-hidden><path d="M13.6 3.3a2 2 0 0 1 2.8 2.8l-8.8 8.8-3.6.8.8-3.6 8.8-8.8Z" /></svg>
+    </button>
+  );
+}
+
+const personLabel = (m: TeamMember) => `${m.full_name}${m.position ? ` · ${m.position}` : ""}`;
+
+/** Small panel under a care chip: change the person right away (saves on pick). */
+function CareQuickEdit({ role, c, team, salesTeam, supportTeam, onPatch, onClose }: { role: "sales" | "support"; c: Company; team: Map<string, TeamMember>; salesTeam: TeamMember[]; supportTeam: TeamMember[]; onPatch: (c: Company) => void; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as HTMLElement).closest?.("[data-care-chip]")) onClose(); };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [onClose]);
+  async function update(patch: Partial<Company>) {
+    setBusy(true);
+    setMsg("กำลังบันทึก…");
+    const { data, error } = await supabase.from("companies").update(patch).eq("id", c.id).select().single();
+    setBusy(false);
+    if (error) return setMsg(errorMessage(error));
+    setMsg("บันทึกแล้ว ✓");
+    onPatch(data as Company);
+  }
+  const co = c.co_sales_member_ids ?? [];
+  const opts = (list: TeamMember[], current?: string | null) => {
+    const l = current && !list.some((m) => m.id === current) && team.get(current) ? [team.get(current)!, ...list] : list;
+    return l.map((m) => <option key={m.id} value={m.id}>{personLabel(m)}</option>);
+  };
+  return (
+    <div ref={ref} className="absolute left-0 right-0 top-full z-30 mt-2 rounded-xl bg-white p-3 shadow-xl ring-1 ring-slate-200 sm:left-auto sm:w-80">
+      {role === "sales" ? (
+        <div className="space-y-3">
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-slate-600">เซลล์หลัก</span>
+            <Select autoFocus value={c.sales_member_id ?? ""} disabled={busy}
+              onChange={(e) => update({ sales_member_id: e.target.value || null, co_sales_member_ids: co.filter((x) => x !== e.target.value) })}>
+              <option value="">— ยังไม่กำหนด —</option>
+              {opts(salesTeam, c.sales_member_id)}
+            </Select>
+          </label>
+          <div>
+            <span className="mb-1 block text-xs font-semibold text-slate-600">เซลล์ร่วมดูแล</span>
+            <div className="flex flex-wrap gap-1.5">
+              {co.map((id) => {
+                const m = team.get(id);
+                return (
+                  <span key={id} className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 py-0.5 pl-0.5 pr-2 text-xs ring-1 ring-slate-200">
+                    <Avatar url={m?.photo_url ?? null} name={m?.full_name ?? "?"} className="h-5 w-5 text-[9px]" />
+                    {m?.full_name ?? "ไม่พบในทีมงาน"}
+                    <button type="button" disabled={busy} onClick={() => update({ co_sales_member_ids: co.filter((x) => x !== id) })} className="text-slate-400 hover:text-red-600" aria-label="เอาออก">×</button>
+                  </span>
+                );
+              })}
+            </div>
+            <Select value="" disabled={busy} className="mt-1.5" onChange={(e) => e.target.value && update({ co_sales_member_ids: [...co, e.target.value] })}>
+              <option value="">+ เพิ่มเซลล์ร่วมดูแล</option>
+              {salesTeam.filter((m) => m.id !== c.sales_member_id && !co.includes(m.id)).map((m) => <option key={m.id} value={m.id}>{personLabel(m)}</option>)}
+            </Select>
+          </div>
+        </div>
+      ) : (
+        <label className="block">
+          <span className="mb-1 block text-xs font-semibold text-slate-600">ซัพพอร์ตที่ดูแล</span>
+          <Select autoFocus value={c.support_member_id ?? ""} disabled={busy} onChange={(e) => update({ support_member_id: e.target.value || null })}>
+            <option value="">— ยังไม่กำหนด —</option>
+            {opts(supportTeam, c.support_member_id)}
+          </Select>
+        </label>
+      )}
+      <div className="mt-2 flex items-center justify-between">
+        <span className={cx("text-xs", msg.startsWith("บันทึกแล้ว") ? "text-emerald-600" : "text-slate-500")}>{msg || "เลือกแล้วบันทึกทันที"}</span>
+        <button type="button" onClick={onClose} className="text-xs font-semibold text-navy-700 hover:underline">ปิด</button>
       </div>
     </div>
   );
 }
 
-function CompanyRow({ c, members, team, ranks, plus, onSaved, selected, onToggle }: { c: Company; members: Profile[]; team: Map<string, TeamMember>; ranks: PriceRank[]; plus: boolean; onSaved: () => void; selected: boolean; onToggle: () => void }) {
+function CompanyRow({ c, members, team, salesTeam, supportTeam, ranks, plus, onSaved, onPatch, selected, onToggle }: { c: Company; members: Profile[]; team: Map<string, TeamMember>; salesTeam: TeamMember[]; supportTeam: TeamMember[]; ranks: PriceRank[]; plus: boolean; onSaved: () => void; onPatch: (c: Company) => void; selected: boolean; onToggle: () => void }) {
+  const [quick, setQuick] = useState<"sales" | "support" | null>(null);
+  const closeQuick = useCallback(() => setQuick(null), []);
   const rank = ranks.find((r) => r.code === c.price_rank);
   async function setRank(code: string) {
     const { error } = await supabase.rpc("set_company_rank", { p_company_id: c.id, p_rank: code });
@@ -124,8 +206,14 @@ function CompanyRow({ c, members, team, ranks, plus, onSaved, selected, onToggle
           </div>
         </div>
         <div className="grid min-w-0 flex-1 gap-2 sm:max-w-md sm:grid-cols-2">
-          <CarePerson role="sales" m={c.sales_member_id ? team.get(c.sales_member_id) : undefined} extra={(c.co_sales_member_ids ?? []).map((id) => team.get(id)).filter((x): x is TeamMember => !!x)} />
-          <CarePerson role="support" m={c.support_member_id ? team.get(c.support_member_id) : undefined} />
+          {(["sales", "support"] as const).map((role) => (
+            <div key={role} className="relative min-w-0" data-care-chip>
+              <CarePerson role={role} open={quick === role} onClick={() => setQuick((q) => (q === role ? null : role))}
+                m={role === "sales" ? (c.sales_member_id ? team.get(c.sales_member_id) : undefined) : (c.support_member_id ? team.get(c.support_member_id) : undefined)}
+                extra={role === "sales" ? (c.co_sales_member_ids ?? []).map((id) => team.get(id)).filter((x): x is TeamMember => !!x) : []} />
+              {quick === role && <CareQuickEdit role={role} c={c} team={team} salesTeam={salesTeam} supportTeam={supportTeam} onPatch={onPatch} onClose={closeQuick} />}
+            </div>
+          ))}
         </div>
         <div className="flex items-center gap-2">
           <Badge tone="navy">{members.length} ผู้ใช้</Badge>
@@ -307,6 +395,7 @@ export default function Companies() {
     return PROVINCES.filter((p) => n.has(p)).map((p) => [p, n.get(p)!] as const);
   }, [companies.rows]);
   const filtered = !!(q || fSales || fSupport || fProv);
+  const patchCompany = useCallback((next: Company) => companies.setRows((rows) => rows.map((r) => (r.id === next.id ? next : r))), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Gate allow={can("companies")}>
@@ -379,7 +468,7 @@ export default function Companies() {
           ) : shown.length ? (
             <div className="space-y-3">
               {shown.slice(0, limit).map((c) => (
-                <CompanyRow key={c.id} c={c} members={members.rows.filter((m) => m.company_id === c.id)} team={team} ranks={ranks.rows} plus={plusSet.has(c.id)} onSaved={companies.reload} selected={sel.has(c.id)} onToggle={() => toggle(c.id)} />
+                <CompanyRow key={c.id} c={c} members={members.rows.filter((m) => m.company_id === c.id)} team={team} salesTeam={salesTeam} supportTeam={supportTeam} ranks={ranks.rows} plus={plusSet.has(c.id)} onSaved={companies.reload} onPatch={patchCompany} selected={sel.has(c.id)} onToggle={() => toggle(c.id)} />
               ))}
               {shown.length > limit && (
                 <div className="flex items-center justify-center gap-3 pt-2 text-sm text-slate-500">
