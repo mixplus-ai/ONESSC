@@ -154,7 +154,7 @@ export default function Promotions() {
 export function PackageDetail() {
   const { slug } = useParams();
   const [pk, setPk] = useState<Package | null>(null);
-  const [items, setItems] = useState<(VariantWithProduct & { qty: number })[]>([]);
+  const [items, setItems] = useState<PackageLine[]>([]);
   const [loading, setLoading] = useState(supabaseConfigured);
 
   useEffect(() => {
@@ -163,16 +163,7 @@ export function PackageDetail() {
       const { data } = await supabase.from("packages").select("*, package_items(variant_id, qty, sort)").eq("slug", slug ?? "").maybeSingle();
       const p = data as Package | null;
       setPk(p);
-      const ids = (p?.package_items ?? []).map((i) => i.variant_id);
-      if (ids.length) {
-        const { data: vs } = await supabase.from("product_variants").select(VARIANT_SELECT).in("id", ids);
-        const m = new Map(((vs ?? []) as VariantWithProduct[]).map((v) => [v.id, v]));
-        setItems(
-          [...(p?.package_items ?? [])]
-            .sort((a, b) => a.sort - b.sort)
-            .flatMap((i) => (m.get(i.variant_id) ? [{ ...(m.get(i.variant_id) as VariantWithProduct), qty: Number(i.qty) }] : [])),
-        );
-      }
+      if (p) setItems(await loadPackageLines(p));
       setLoading(false);
     })();
   }, [slug]);
@@ -205,11 +196,15 @@ export function PackageDetail() {
             {items.map((v) => (
               <li key={v.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                 <div className="min-w-0">
-                  <Link to={`/products/${v.products.slug}`} className="font-medium text-navy-900 hover:underline">{v.products.name}</Link>
+                  {v.visible ? (
+                    <Link to={`/products/${v.slug}`} className="font-medium text-navy-900 hover:underline">{v.name}</Link>
+                  ) : (
+                    <span className="font-medium text-navy-900">{v.name}</span>
+                  )}
                   <p className="font-mono text-xs text-slate-500">{v.sku}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <StockBadge info={stock.get(v.sku)} />
+                  {v.visible && <StockBadge info={stock.get(v.sku)} />}
                   <span className="font-semibold">× {formatQty(v.qty)} {v.unit}</span>
                 </div>
               </li>
@@ -220,6 +215,36 @@ export function PackageDetail() {
       {pk.description && <p className="mt-10 whitespace-pre-line text-slate-700">{pk.description}</p>}
     </div>
   );
+}
+
+/** One row of "ในแพ็กเกจประกอบด้วย". visible = the product page can be opened (published product, active SKU). */
+type PackageLine = { id: string; sku: string; name: string; slug: string; unit: string; qty: number; base_price: number | null; show_price: boolean; visible: boolean };
+
+type PackageItemRow = { variant_id: string; qty: number | string; sku: string; variant_name: string | null; unit: string; base_price: number | null; show_price: boolean; product_name: string; product_slug: string; is_visible: boolean };
+
+/**
+ * Every item of a package. package_items_public (migration 69) also returns items whose product is
+ * unpublished or whose SKU is inactive — reading product_variants directly hides those by RLS, which
+ * made items disappear from the package page. Falls back to the direct read if the function is missing.
+ */
+async function loadPackageLines(p: Package): Promise<PackageLine[]> {
+  const { data, error } = await supabase.rpc("package_items_public", { p_package_id: p.id });
+  if (!error && Array.isArray(data)) {
+    return (data as PackageItemRow[]).map((r) => ({
+      id: r.variant_id, sku: r.sku, name: r.product_name, slug: r.product_slug, unit: r.unit, qty: Number(r.qty),
+      base_price: r.base_price, show_price: r.show_price, visible: r.is_visible,
+    }));
+  }
+  const ids = (p.package_items ?? []).map((i) => i.variant_id);
+  if (!ids.length) return [];
+  const { data: vs } = await supabase.from("product_variants").select(VARIANT_SELECT).in("id", ids);
+  const m = new Map(((vs ?? []) as VariantWithProduct[]).map((v) => [v.id, v]));
+  return [...(p.package_items ?? [])]
+    .sort((a, b) => a.sort - b.sort)
+    .flatMap((i) => {
+      const v = m.get(i.variant_id);
+      return v ? [{ id: v.id, sku: v.sku, name: v.products.name, slug: v.products.slug, unit: v.unit, qty: Number(i.qty), base_price: v.base_price, show_price: v.show_price !== false, visible: true }] : [];
+    });
 }
 
 function BrandChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
