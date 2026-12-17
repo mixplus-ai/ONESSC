@@ -10,6 +10,9 @@ import "@fontsource/ibm-plex-sans-thai/latin-500.css";
 import "@fontsource/ibm-plex-sans-thai/latin-600.css";
 import "@fontsource/ibm-plex-sans-thai/latin-700.css";
 import "./index.css";
+import { initPwa } from "./lib/pwa";
+
+initPwa();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
