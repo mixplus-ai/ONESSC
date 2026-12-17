@@ -72,6 +72,8 @@ export interface Product {
   /** warranty in months from the PI (sale) date, for every code of this product (migration 29) */
   warranty_months?: number | null;
   perf_warranty_months?: number | null;
+  /** สินค้าที่เกี่ยวข้อง / แนะนำ picked by admin, in order (migration 73); empty = automatic */
+  related_ids?: string[] | null;
   created_at: string;
   updated_at: string;
   product_variants?: Variant[];
