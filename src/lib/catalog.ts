@@ -279,7 +279,7 @@ export const productImage = (p: Pick<Product, "cover_url" | "images">) => p.cove
 // ---------------------------------------------------------------------------
 // Pricing: promo (everyone) → company's own price → rank price (approved login) → base price
 // ---------------------------------------------------------------------------
-export type PriceKind = "promo" | "company" | "rank" | "base" | "ask";
+export type PriceKind = "promo" | "company" | "rank" | "base" | "tier" | "ask";
 export interface PriceInfo {
   price: number | null;
   base: number | null;
@@ -288,6 +288,21 @@ export interface PriceInfo {
   special?: boolean;
   /** rank of the viewer's company (for the "ราคา Gold" / "ราคา Gold+" badge) */
   rank?: RankInfo | null;
+  /** kind "tier": the ราคาตามจำนวน step that applies (buy at least min_qty) */
+  tier?: QtyTier;
+}
+
+/** ราคาตามจำนวน (migration 72): from min_qty pieces up the unit price is price. */
+export interface QtyTier {
+  min_qty: number;
+  price: number;
+}
+/** Preset steps the owner asked for: 50–99, 100–199, 200 ขึ้นไป */
+export const QTY_TIER_PRESET = [50, 100, 200];
+/** Label of step i in a sorted list: "50–99 ชิ้น" / "200 ชิ้นขึ้นไป" */
+export function tierRange(tiers: { min_qty: number }[], i: number, unit = "ชิ้น") {
+  const next = tiers[i + 1]?.min_qty;
+  return next != null ? `${formatQty(tiers[i].min_qty)}–${formatQty(next - 1)} ${unit}` : `${formatQty(tiers[i].min_qty)} ${unit}ขึ้นไป`;
 }
 
 /** Price rank of a customer company (migration 41). plus = the company also has its own prices → "Gold+". */
@@ -354,23 +369,32 @@ export interface PriceBook {
   /** variants whose company-map price is the company's own (else it comes from the rank) */
   own?: Set<string>;
   rank?: RankInfo | null;
+  /** ราคาตามจำนวน per variant, sorted by min_qty */
+  tiers?: Map<string, QtyTier[]>;
 }
 
 export async function loadPriceBook(variantIds: string[]): Promise<PriceBook> {
-  const book: PriceBook = { promo: new Map(), promoFull: new Map(), company: new Map(), own: new Set(), rank: null };
+  const book: PriceBook = { promo: new Map(), promoFull: new Map(), company: new Map(), own: new Set(), rank: null, tiers: new Map() };
   if (!supabaseConfigured || !variantIds.length) return book;
   // promotions RLS already hides unpublished / not-running promotions from customers,
   // but Staff can see all of them, so filter by date and publish flag here too.
   const { data: sess } = await supabase.auth.getSession();
-  const [promo, mine, rank] = await Promise.all([
+  const [promo, mine, rank, tiers] = await Promise.all([
     supabase
       .from("promotion_items")
       .select("*, promotions!inner(is_published, starts_at, ends_at)")
       .in("variant_id", variantIds),
     sess.session ? supabase.rpc("my_prices", { p_variant_ids: variantIds }) : Promise.resolve({ data: [] as unknown[] }),
     loadMyRank(),
+    // table missing (SQL 72 not run yet) → no tiers, nothing breaks
+    supabase.from("variant_qty_tiers").select("variant_id, min_qty, price").in("variant_id", variantIds).order("min_qty"),
   ]);
   book.rank = rank;
+  for (const t of (tiers.data ?? []) as { variant_id: string; min_qty: number; price: number }[]) {
+    const list = book.tiers?.get(t.variant_id) ?? [];
+    list.push({ min_qty: Number(t.min_qty), price: Number(t.price) });
+    book.tiers?.set(t.variant_id, list);
+  }
   for (const r of (promo.data ?? []) as unknown as { variant_id: string; promo_price: number; full_price?: number | null; promotions: { is_published: boolean; starts_at: string | null; ends_at: string | null } }[]) {
     if (!r.promotions.is_published || !isRunning(r.promotions)) continue;
     const cur = book.promo.get(r.variant_id);
@@ -393,7 +417,24 @@ supabase.auth.onAuthStateChange(() => {
 
 export type PricedVariant = Pick<Variant, "id" | "base_price"> & Partial<Pick<Variant, "show_price" | "special_price" | "special_ends_at">>;
 
-export function priceFor(v: PricedVariant, book: PriceBook): PriceInfo {
+/** Price of a SKU for this viewer. With qty, a ราคาตามจำนวน step wins when it is cheaper. */
+export function priceFor(v: PricedVariant, book: PriceBook, qty?: number): PriceInfo {
+  const info = normalPrice(v, book);
+  if (!qty || info.kind === "ask") return info;
+  const tier = tierFor(book.tiers?.get(v.id), qty);
+  if (!tier || (info.price != null && tier.price >= info.price)) return info;
+  const base = v.base_price == null ? null : Number(v.base_price);
+  return { price: tier.price, base: base ?? info.price, kind: "tier", tier };
+}
+
+/** The highest step the qty reaches, or null. */
+export function tierFor(tiers: QtyTier[] | undefined, qty: number): QtyTier | null {
+  let hit: QtyTier | null = null;
+  for (const t of tiers ?? []) if (t.min_qty <= qty && (!hit || t.min_qty > hit.min_qty)) hit = t;
+  return hit;
+}
+
+function normalPrice(v: PricedVariant, book: PriceBook): PriceInfo {
   if (v.show_price === false) return { price: null, base: null, kind: "ask" };
   const base = v.base_price == null ? null : Number(v.base_price);
   const promo = book.promo.get(v.id);
@@ -417,7 +458,7 @@ export async function loadStock(skus: string[]): Promise<Map<string, StockInfo>>
 /** Loads price book + stock for a set of variants and reloads when the session changes. */
 export function usePricing(variants: Pick<Variant, "id" | "sku">[]) {
   const key = variants.map((v) => v.id).join(",");
-  const [book, setBook] = useState<PriceBook>({ promo: new Map(), company: new Map(), own: new Set(), rank: null });
+  const [book, setBook] = useState<PriceBook>({ promo: new Map(), company: new Map(), own: new Set(), rank: null, tiers: new Map() });
   const [stock, setStock] = useState<Map<string, StockInfo>>(new Map());
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -440,7 +481,7 @@ export function usePricing(variants: Pick<Variant, "id" | "sku">[]) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick]);
-  const price = useCallback((v: PricedVariant) => priceFor(v, book), [book]);
+  const price = useCallback((v: PricedVariant, qty?: number) => priceFor(v, book, qty), [book]);
   return { price, stock, book };
 }
 

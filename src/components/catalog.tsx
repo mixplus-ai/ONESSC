@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { FIT_LABEL, formatBaht, formatDate, formatQty, productImage, rankLabel, STOCK_LABEL, type PriceInfo, type Product, type RankInfo, type StockFit, type StockInfo } from "../lib/catalog";
+import { FIT_LABEL, formatBaht, formatDate, formatQty, productImage, rankLabel, STOCK_LABEL, tierRange, type PriceInfo, type QtyTier, type Product, type RankInfo, type StockFit, type StockInfo } from "../lib/catalog";
 import { useCart, type CartLine } from "../lib/cart";
 import { BoxIcon, CartIcon } from "./icons";
 import { Badge, cx } from "./ui";
@@ -12,13 +12,48 @@ export function PriceTag({ info, unit, size = "md" }: { info: PriceInfo; unit?: 
   const showBase = info.base != null && info.price != null && info.price < info.base;
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
-      <span className={cx("font-bold", big, info.kind === "promo" ? "text-red-600" : "text-navy-900")}>{formatBaht(info.price)}</span>
+      <span className={cx("font-bold", big, info.kind === "promo" || info.kind === "tier" ? "text-red-600" : "text-navy-900")}>{formatBaht(info.price)}</span>
       {unit && <span className="text-xs text-slate-500">/{unit}</span>}
       {showBase && <span className="text-sm text-slate-400 line-through">{formatBaht(info.base)}</span>}
       {info.kind === "promo" && <Badge tone="red">{info.special ? "ราคาพิเศษ" : "โปรโมชั่น"}</Badge>}
       {info.kind === "company" && <Badge tone="navy">{info.rank ? `ราคา ${info.rank.name}+` : "ราคาบริษัทคุณ"}</Badge>}
       {info.kind === "rank" && info.rank && <Badge tone="navy">ราคา {info.rank.name}</Badge>}
+      {info.kind === "tier" && info.tier && <Badge tone="amber">ราคาซื้อ {formatQty(info.tier.min_qty)}+</Badge>}
     </span>
+  );
+}
+
+/** ราคาตามจำนวน table for one SKU: 1–49 ราคาปกติ, 50–99 ฿x, 100–199 ฿y, 200 ขึ้นไป ฿z. Steps not cheaper than the viewer's price are left out. */
+export function QtyTierTable({ tiers, normal, unit }: { tiers?: QtyTier[]; normal: PriceInfo; unit?: string }) {
+  if (normal.kind === "ask" || !tiers?.length) return null;
+  const list = tiers.filter((t) => normal.price == null || t.price < normal.price);
+  if (!list.length) return null;
+  const u = unit || "ชิ้น";
+  return (
+    <div className="mt-3 overflow-hidden rounded-lg ring-1 ring-amber-200">
+      <p className="bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">ราคาตามจำนวน · ซื้อมาก ราคาต่อหน่วยถูกลง</p>
+      <table className="w-full text-sm">
+        <tbody className="divide-y divide-slate-100 bg-white">
+          {list[0].min_qty > 1 && (
+            <tr>
+              <td className="px-3 py-1.5 text-slate-600">1–{formatQty(list[0].min_qty - 1)} {u}</td>
+              <td className="px-3 py-1.5 text-right text-slate-700">{formatBaht(normal.price)}</td>
+              <td className="w-16 px-3 py-1.5" />
+            </tr>
+          )}
+          {list.map((t, i) => {
+            const off = normal.price ? Math.round((1 - t.price / normal.price) * 100) : 0;
+            return (
+              <tr key={t.min_qty}>
+                <td className="px-3 py-1.5 text-slate-600">{tierRange(list, i, u)}</td>
+                <td className="px-3 py-1.5 text-right font-semibold text-red-600">{formatBaht(t.price)}<span className="text-xs font-normal text-slate-500">/{u}</span></td>
+                <td className="w-16 px-3 py-1.5 text-right text-xs font-semibold text-red-600">{off > 0 ? `-${off}%` : ""}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

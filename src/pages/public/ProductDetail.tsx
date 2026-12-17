@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { AddToList, NoImage, PriceTag, StockBadge, discountPct } from "../../components/catalog";
+import { AddToList, NoImage, PriceTag, QtyTierTable, StockBadge, discountPct } from "../../components/catalog";
 import { ExternalIcon, FileIcon, ShieldIcon, WrenchIcon } from "../../components/icons";
 import { Alert, Loading } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
@@ -39,7 +39,7 @@ export default function ProductDetail() {
   }, [slug]);
 
   const variants = useMemo(() => p?.product_variants ?? [], [p]);
-  const { price, stock } = usePricing(variants);
+  const { price, stock, book } = usePricing(variants);
   const [slide, setSlide] = useState(0);
 
   if (loading) return <Loading />;
@@ -53,6 +53,13 @@ export default function ProductDetail() {
 
   const gallery = [p.cover_url, ...p.images].filter(Boolean) as string[];
   const single = variants.length === 1 ? variants[0] : null;
+  // smallest ราคาตามจำนวน step that is cheaper than the viewer's price (for the hint under the price)
+  const minTier = variants.reduce<number | null>((m, v) => {
+    const now = price(v);
+    if (now.kind === "ask") return m;
+    for (const t of book.tiers?.get(v.id) ?? []) if (now.price == null || t.price < now.price) m = m == null ? t.min_qty : Math.min(m, t.min_qty);
+    return m;
+  }, null);
   const prices = variants.map((v) => price(v)).filter((x) => x.price != null);
   const lowest: PriceInfo | null = prices.length ? prices.reduce((a, b) => ((b.price as number) < (a.price as number) ? b : a)) : variants.length ? { price: null, base: null, kind: "ask" } : null;
   const off = discountPct(lowest);
@@ -139,6 +146,11 @@ export default function ProductDetail() {
               {single && <StockBadge info={stock.get(single.sku)} />}
             </div>
           )}
+          {minTier != null && (
+            <a href="#variants" className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-sm font-medium text-amber-800 ring-1 ring-amber-200">
+              ซื้อตั้งแต่ {minTier} ชิ้น ราคาต่อหน่วยถูกลง · ดูตารางราคา
+            </a>
+          )}
 
           {/* เอกสารดาวน์โหลด: right under the price */}
           {(p.datasheet_url || p.manual_url || p.video_url) && (
@@ -182,6 +194,7 @@ export default function ProductDetail() {
                   <PriceTag info={price(v)} unit={v.unit} />
                   <AddToList line={{ kind: "variant", id: v.id, label: p.name, sku: v.sku, detail: v.name !== v.sku ? v.name : v.detail ?? undefined, image: productImage(p), href: `/products/${p.slug}` }} />
                 </div>
+                <QtyTierTable tiers={book.tiers?.get(v.id)} normal={price(v)} unit={v.unit} />
               </div>
             ))}
             {variants.length > 0 && <p className="text-xs text-slate-500">สถานะสินค้าอ้างอิงตามสต๊อก{synced ? ` ณ วันที่ ${formatDateTime(synced)}` : "ล่าสุด"} กรุณาจองหรือติดต่อพนักงานขายเพื่อยืนยัน</p>}
