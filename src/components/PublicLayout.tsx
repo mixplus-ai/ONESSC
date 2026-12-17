@@ -8,6 +8,7 @@ import { CartIcon, ChatIcon, MailIcon, MenuIcon, PhoneIcon, PinIcon, SunIcon, XI
 import { useCart } from "../lib/cart";
 import { MobileTabBar, hidesTabBar } from "./MobileTabBar";
 import { SocialLinks } from "./Social";
+import { InstallAppButton } from "./InstallAppButton";
 import { openCookieSettings } from "../lib/consent";
 import { useSeoHead } from "../lib/seo/client";
 import { PageQa } from "./PageQa";
@@ -131,6 +132,7 @@ function Footer() {
           <Logo light />
           <p className="mt-4 max-w-xs text-sm text-navy-200">{company.tagline}</p>
           <SocialLinks company={company} className="mt-5" />
+          <InstallAppButton className="mt-6" />
         </div>
         <div className="space-y-3 text-sm">
           <p className="font-semibold text-white">ติดต่อบริษัท</p>
