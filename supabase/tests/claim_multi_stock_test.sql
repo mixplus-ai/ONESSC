@@ -50,10 +50,9 @@ begin
   begin perform public.submit_claim(base || jsonb_build_object('details', det || jsonb_build_object('units',
       jsonb_build_array(jsonb_build_object('kind', 'inverter', 'model', 'SE10K', 'sn', 'INV-9', 'pos', '1.2.3.1000')))));
     assert false, 'pos 3 digits'; exception when raise_exception then null; end;
-  -- same S/N twice
-  begin perform public.submit_claim(base || jsonb_build_object('details', det || jsonb_build_object('units',
+  -- same S/N twice is allowed (owner, Dec 17 — migration 71)
+  perform public.submit_claim(base || jsonb_build_object('details', det || jsonb_build_object('units',
       u || jsonb_build_array(jsonb_build_object('kind', 'optimizer', 'model', 'P500', 'sn', 'opt 1', 'inv_sn', 'INV-1')))));
-    assert false, 'dup sn'; exception when raise_exception then null; end;
   -- inverter claims still need the case
   begin perform public.submit_claim(base || jsonb_build_object('details', (det - 'case_no') || jsonb_build_object('units', u)));
     assert false, 'case'; exception when raise_exception then null; end;
