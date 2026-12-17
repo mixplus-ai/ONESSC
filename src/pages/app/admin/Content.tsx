@@ -9,12 +9,13 @@ import type { AdBanner, AdPlacement, CompanyLocation, PageKey, SiteSettings } fr
 import { Tabs } from "../MyRequests";
 import { HomeBuilder } from "./HomeBuilder";
 import { ClaimGuideEditor } from "./ClaimGuideEditor";
+import { PeoplesSolarEditor } from "./PeoplesSolarEditor";
 import { MenuEditor } from "./MenuEditor";
 import { RESERVED, SLUG_RE } from "../../../lib/site/api";
 import { aboutSections, defaultAboutSections, defaultSections, homeSections } from "../../../lib/homeSections";
 import { SOCIALS } from "../../../components/Social";
 
-type Tab = "company" | "menu" | "home" | "about" | "pages" | "ads" | "guide";
+type Tab = "company" | "menu" | "home" | "about" | "pages" | "ads" | "guide" | "solar";
 
 const PAGE_PATH: Record<PageKey, string> = {
   about: "/about",
@@ -157,7 +158,7 @@ export default function Content() {
       <PageTitle
         title="เนื้อหาหน้าเว็บ"
         subtitle="ข้อมูลบริษัท โลโก้ แบนเนอร์และข้อความทุกหน้า และรูปโฆษณา"
-        actions={tab === "guide" ? undefined : (
+        actions={tab === "guide" || tab === "solar" ? undefined : (
           <div className="flex items-center gap-3">
             {dirty && <span className="text-sm text-amber-600">ยังไม่ได้บันทึก</span>}
             <Button onClick={save} loading={busy}>บันทึกทั้งหมด</Button>
@@ -176,10 +177,13 @@ export default function Content() {
           { key: "pages", label: "แบนเนอร์แต่ละหน้า" },
           { key: "ads", label: "โฆษณา", count: activeCount },
           { key: "guide", label: "วิธีการเคลม" },
+          { key: "solar", label: "โซลาร์ภาคประชาชน" },
         ]}
       />
 
       {tab === "guide" && <ClaimGuideEditor />}
+
+      {tab === "solar" && <PeoplesSolarEditor />}
 
       {tab === "menu" && <MenuEditor s={s} update={update} />}
 
