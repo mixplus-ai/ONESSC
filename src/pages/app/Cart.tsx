@@ -4,7 +4,7 @@ import { FitBadge, PriceTag, QtyInput, RankBadge, StockAsOfNote, discountPct } f
 import { BoxIcon, CartIcon, TrashIcon } from "../../components/icons";
 import { Alert, Button, Card, Empty, Field, Input, PageTitle, Textarea } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
-import { FIT_LABEL, formatBaht, loadStockFit, stockAsOf, usePricing, useMyRank, type StockFit } from "../../lib/catalog";
+import { FIT_LABEL, formatBaht, formatQty, loadStockFit, stockAsOf, usePricing, useMyRank, type StockFit } from "../../lib/catalog";
 import { mySalesContact, printShopDoc } from "../../lib/shopdocs";
 import { preparePrintWindow } from "../../lib/printdoc";
 import { useCart } from "../../lib/cart";
@@ -26,7 +26,7 @@ export default function Cart() {
   const variants = useMemo(() => variantLines.map((l) => ({ id: l.id, sku: l.sku ?? "" })), [idKey]);
   type PriceRow = { id: string; base_price: number | null; show_price?: boolean; special_price?: number | null; special_ends_at?: string | null };
   const [basePrices, setBasePrices] = useState<Map<string, PriceRow>>(new Map());
-  const { price } = usePricing(variants);
+  const { price, book } = usePricing(variants);
   const rank = useMyRank();
   // quantity-aware stock status per line (มีสินค้า / มีสินค้าบางส่วน / ไม่มีสินค้า); customers never get the number
   const fitKey = variantLines.map((l) => `${l.sku}:${l.qty}`).join(",");
@@ -52,7 +52,7 @@ export default function Cart() {
   }, [variants]);
 
   const total = variantLines.reduce((sum, l) => {
-    const p = price(basePrices.get(l.id) ?? { id: l.id, base_price: null }).price;
+    const p = price(basePrices.get(l.id) ?? { id: l.id, base_price: null }, l.qty).price;
     return p == null ? sum : sum + p * l.qty;
   }, 0);
   const hasPackage = lines.some((l) => l.kind === "package");
@@ -74,7 +74,7 @@ export default function Cart() {
           sku: l.sku,
           label: l.kind === "package" ? `แพ็กเกจ · ${l.label}` : l.label,
           qty: l.qty,
-          unit_price: l.kind === "variant" ? price(basePrices.get(l.id) ?? { id: l.id, base_price: null }).price : null,
+          unit_price: l.kind === "variant" ? price(basePrices.get(l.id) ?? { id: l.id, base_price: null }, l.qty).price : null,
           status: l.kind === "variant" ? (fitOf(l) ? FIT_LABEL[fitOf(l) as StockFit].label : null) : "ขอใบเสนอราคา",
         })),
         customer: { name: contactName || profile?.full_name, email: profile?.email, phone: contactPhone || profile?.phone, company: profile?.company_name, taxId: profile?.tax_id },
@@ -125,8 +125,10 @@ export default function Cart() {
         <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
           <div className="space-y-3">
             {lines.map((l) => {
-              const info = l.kind === "variant" ? price(basePrices.get(l.id) ?? { id: l.id, base_price: null }) : null;
+              const info = l.kind === "variant" ? price(basePrices.get(l.id) ?? { id: l.id, base_price: null }, l.qty) : null;
               const off = discountPct(info);
+              // next ราคาตามจำนวน step: "ซื้อเพิ่มอีก 12 ชิ้น ได้ราคา ฿x/ชิ้น"
+              const nextTier = l.kind === "variant" && info?.price != null ? (book.tiers?.get(l.id) ?? []).find((t) => t.min_qty > l.qty && t.price < (info.price as number)) : undefined;
               return (
                 <div key={l.kind + l.id} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200 sm:gap-4 sm:p-4">
                   <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100 sm:h-24 sm:w-24">
@@ -152,6 +154,11 @@ export default function Cart() {
                       <QtyInput value={l.qty} onChange={(n) => setQty(l.kind, l.id, n)} />
                       {info?.price != null && <span className="font-bold text-navy-900">{formatBaht(info.price * l.qty)}</span>}
                     </div>
+                    {nextTier && (
+                      <button type="button" onClick={() => setQty(l.kind, l.id, nextTier.min_qty)} className="mt-2 w-full rounded-lg bg-amber-50 px-2.5 py-1.5 text-left text-xs text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100">
+                        ซื้อเพิ่มอีก <b>{formatQty(nextTier.min_qty - l.qty)}</b> ชิ้น (รวม {formatQty(nextTier.min_qty)}) ได้ราคา <b>{formatBaht(nextTier.price)}</b>/ชิ้น · กดเพื่อปรับจำนวน
+                      </button>
+                    )}
                   </div>
                 </div>
               );
