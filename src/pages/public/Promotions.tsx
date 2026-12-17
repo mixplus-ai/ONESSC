@@ -12,6 +12,7 @@ type VariantWithProduct = Variant & { products: Pick<Product, "id" | "name" | "s
 const VARIANT_SELECT = "*, products!inner(id, name, slug, cover_url, images, is_published, brands(id, name, logo_url))";
 
 type Brandish = { id: string; name: string; logo_url: string | null };
+type PkgItem = { product_variants?: { products?: { brands?: Brandish | null } | null } | null };
 /** Promotion items split by brand (A–Z, no brand last). */
 function byBrand<T>(items: T[], brandOf: (i: T) => Brandish | null | undefined) {
   const m = new Map<string, { brand: Brandish | null; items: T[] }>();
@@ -32,7 +33,7 @@ function period(x: { starts_at: string | null; ends_at: string | null }) {
 
 export default function Promotions() {
   const promos = useRows<Promotion>(() => supabase.from("promotions").select("*, promotion_items(*)").eq("is_published", true).order("sort").order("created_at", { ascending: false }));
-  const packages = useRows<Package>(() => supabase.from("packages").select("*, package_items(variant_id, qty, sort, product_variants(base_price, show_price))").eq("is_published", true).order("sort").order("name"));
+  const packages = useRows<Package>(() => supabase.from("packages").select("*, package_items(variant_id, qty, sort, product_variants(base_price, show_price, products(brands(id, name, logo_url))))").eq("is_published", true).order("sort").order("name"));
   const variantIds = useMemo(() => [...new Set(promos.rows.flatMap((p) => (p.promotion_items ?? []).map((i) => i.variant_id)))], [promos.rows]);
   const variants = useRows<VariantWithProduct>(
     () => (variantIds.length ? supabase.from("product_variants").select(VARIANT_SELECT).in("id", variantIds) : Promise.resolve({ data: [], error: null })),
@@ -46,6 +47,19 @@ export default function Promotions() {
     for (const v of variants.rows) if (v.products.brands) m.set(v.products.brands.id, v.products.brands);
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [variants.rows]);
+  // a package belongs to every brand among its items (items of unpublished products come back without a brand)
+  const pkgBrands = (pk: Package) => {
+    const m = new Map<string, Brandish>();
+    for (const i of (pk.package_items ?? []) as PkgItem[]) { const b = i.product_variants?.products?.brands; if (b) m.set(b.id, b); }
+    return [...m.values()];
+  };
+  const packageBrands = useMemo(() => {
+    const m = new Map<string, Brandish>();
+    for (const pk of packages.rows) for (const b of pkgBrands(pk)) m.set(b.id, b);
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [packages.rows]);
+  const [pkgBrand, setPkgBrand] = useState("");
+  const shownPackages = pkgBrand ? packages.rows.filter((pk) => pkgBrands(pk).some((b) => b.id === pkgBrand)) : packages.rows;
   const shownPromos = brand ? promos.rows.filter((pr) => (pr.promotion_items ?? []).some((it) => byId.get(it.variant_id)?.products.brands?.id === brand)) : promos.rows;
 
   return (
@@ -117,20 +131,37 @@ export default function Promotions() {
           ))}
 
           <section>
-            <h2 className="text-2xl font-bold text-navy-900">แพ็กเกจ</h2>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+              <h2 className="text-2xl font-bold text-navy-900">แพ็กเกจ</h2>
+              {packageBrands.length > 0 && (
+                <div className="no-scrollbar flex gap-2 overflow-x-auto" role="group" aria-label="เลือกแบรนด์ของแพ็กเกจ">
+                  <BrandChip on={!pkgBrand} onClick={() => setPkgBrand("")}>ทั้งหมด</BrandChip>
+                  {packageBrands.map((b) => (
+                    <BrandChip key={b.id} on={pkgBrand === b.id} onClick={() => setPkgBrand(pkgBrand === b.id ? "" : b.id)}>
+                      {b.logo_url ? <img src={b.logo_url} alt={b.name} title={b.name} className="h-6 w-auto max-w-20 object-contain" /> : b.name}
+                    </BrandChip>
+                  ))}
+                </div>
+              )}
+            </div>
             {packages.loading ? (
               <Loading />
             ) : packages.rows.length ? (
-              <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                {packages.rows.map((pk) => (
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                {shownPackages.map((pk) => (
                   <Link key={pk.id} to={`/packages/${pk.slug}`} className="flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 transition hover:shadow-md">
                     <div className="grid aspect-[16/9] place-items-center bg-slate-100">
                       {pk.cover_url ? <img src={pk.cover_url} alt="" className="h-full w-full object-cover" /> : <BoxIcon className="h-10 w-10 text-slate-300" />}
                     </div>
-                    <div className="flex flex-1 flex-col p-4">
-                      {pk.code && <p className="font-mono text-xs text-slate-500">{pk.code}</p>}
-                      <h3 className="font-semibold text-navy-900">{pk.name}</h3>
-                      {pk.summary && <p className="mt-1 line-clamp-2 text-sm text-slate-500">{pk.summary}</p>}
+                    <div className="flex flex-1 flex-col p-3 sm:p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        {pk.code ? <p className="truncate font-mono text-xs text-slate-500">{pk.code}</p> : <span />}
+                        {pkgBrands(pk).map((b) => (
+                          b.logo_url ? <img key={b.id} src={b.logo_url} alt={b.name} title={b.name} className="h-4 w-auto max-w-14 shrink-0 object-contain" /> : <span key={b.id} className="shrink-0 text-xs font-bold text-sun-600">{b.name}</span>
+                        ))}
+                      </div>
+                      <h3 className="mt-0.5 line-clamp-2 text-sm font-semibold text-navy-900 sm:text-base">{pk.name}</h3>
+                      {pk.summary && <p className="mt-1 line-clamp-2 text-xs text-slate-500 sm:text-sm">{pk.summary}</p>}
                       <div className="mt-auto pt-3">
                         <PackagePrice price={pk.price} full={pk.full_price != null ? Number(pk.full_price) : packageFullPrice((pk.package_items ?? []).map((i) => ({ qty: i.qty, base_price: i.product_variants?.base_price, show_price: i.product_variants?.show_price })))} />
                       </div>
