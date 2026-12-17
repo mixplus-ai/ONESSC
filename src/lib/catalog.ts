@@ -88,6 +88,8 @@ export interface Promotion {
   ends_at: string | null;
   is_published: boolean;
   sort: number;
+  /** shown under the "CLEARANCE SALE" heading on /promotions (migration 70) */
+  is_clearance?: boolean;
   promotion_items?: { variant_id: string; promo_price: number; full_price?: number | null }[];
 }
 

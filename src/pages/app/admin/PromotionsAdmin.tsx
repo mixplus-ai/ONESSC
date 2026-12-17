@@ -10,7 +10,7 @@ import { errorMessage, supabase } from "../../../lib/supabase";
 import { Tabs } from "../MyRequests";
 import { NoSkuNotice } from "./NoSkuNotice";
 
-type VRow = Variant & { products: { name: string; brands: { id: string; name: string } | null } };
+type VRow = Variant & { products: { name: string; is_published?: boolean; brands: { id: string; name: string } | null } };
 
 /** datetime-local ⇄ ISO */
 const toLocal = (iso: string | null | undefined) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
@@ -112,6 +112,8 @@ function PromotionEditor({ initial, variants, onClose }: { initial: Partial<Prom
         ends_at: p.ends_at || null,
         is_published: !!p.is_published,
         sort: p.sort ?? 0,
+        // only sent once the column exists (migration 70) or the box was ticked
+        ...(p.is_clearance !== undefined ? { is_clearance: !!p.is_clearance } : {}),
       };
       let id = p.id;
       if (id) {
@@ -154,6 +156,7 @@ function PromotionEditor({ initial, variants, onClose }: { initial: Partial<Prom
         <div className="sm:col-span-2"><Field label="แบนเนอร์"><ImageUpload folder="promotions" upload={uploadProductFile} size={IMAGE_SIZES.promoBanner} value={p.banner_url ?? ""} onChange={(v) => setP({ ...p, banner_url: v })} /></Field></div>
         <div className="space-y-3 sm:col-span-2">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!p.is_published} onChange={(e) => setP({ ...p, is_published: e.target.checked })} /> เผยแพร่</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!p.is_clearance} onChange={(e) => setP({ ...p, is_clearance: e.target.checked })} /> แสดงในหัวข้อ <span className="font-bold text-red-600">CLEARANCE SALE</span></label>
           <Field label="ลำดับ"><Input type="number" value={p.sort ?? 0} onChange={(e) => setP({ ...p, sort: Number(e.target.value) || 0 })} /></Field>
         </div>
         <div className="sm:col-span-2 lg:col-span-4">
@@ -306,7 +309,7 @@ function PackageEditor({ initial, variants, takenSlugs, onClose }: { initial: Pa
               const v = byId.get(i.variant_id);
               return (
                 <div key={i.variant_id} className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 p-2 text-sm">
-                  <span className="min-w-0 flex-1"><span className="font-mono text-xs text-slate-500">{v?.sku}</span> · {v?.products?.brands?.name && <span className="font-semibold text-sun-600">{v.products.brands.name} </span>}{v?.products?.name}</span>
+                  <span className="min-w-0 flex-1"><span className="font-mono text-xs text-slate-500">{v?.sku}</span> · {v?.products?.brands?.name && <span className="font-semibold text-sun-600">{v.products.brands.name} </span>}{v?.products?.name}{v && (!v.is_active || v.products?.is_published === false) && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700" title="ลูกค้ายังเห็นในรายการแพ็กเกจ แต่เปิดหน้าสินค้าไม่ได้">สินค้ายังไม่เผยแพร่</span>}</span>
                   <span className="text-xs text-slate-400">ปกติ {formatBaht(v?.base_price)}</span>
                   <span className="flex items-center gap-1">จำนวน <Input className="!w-20" type="number" min="1" step="1" value={i.qty} onChange={(e) => setItems(items.map((x) => (x.variant_id === i.variant_id ? { ...x, qty: e.target.value } : x)))} /> {v?.unit}</span>
                   <button type="button" onClick={() => setItems(items.filter((x) => x.variant_id !== i.variant_id))} className="text-slate-400 hover:text-red-600" aria-label="เอาออก"><XIcon className="h-4 w-4" /></button>
@@ -338,7 +341,7 @@ function StatusBadge({ x }: { x: { is_published: boolean; starts_at: string | nu
 export default function PromotionsAdmin() {
   const { can } = useAuth();
   const [tab, setTab] = useState<"promotions" | "packages">("promotions");
-  const variants = useRows<VRow>(() => supabase.from("product_variants").select("*, products(name, brands(id, name))").order("sku"));
+  const variants = useRows<VRow>(() => supabase.from("product_variants").select("*, products(name, is_published, brands(id, name))").order("sku"));
   const promos = useRows<Promotion>(() => supabase.from("promotions").select("*, promotion_items(*)").order("sort").order("created_at", { ascending: false }));
   const packages = useRows<Package>(() => supabase.from("packages").select("*, package_items(variant_id, qty, sort)").order("sort").order("name"));
   const vById = useMemo(() => new Map(variants.rows.map((v) => [v.id, v])), [variants.rows]);
@@ -365,7 +368,7 @@ export default function PromotionsAdmin() {
                 <Card key={p.id} className="!p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-navy-900">{p.title}</p>
+                      <p className="font-semibold text-navy-900">{p.is_clearance && <span className="mr-1.5 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">CLEARANCE</span>}{p.title}</p>
                       <p className="text-xs text-slate-500">{period(p)} · {(p.promotion_items ?? []).length} รายการ</p>
                       {(p.promotion_items ?? []).length > 0 && <p className="mt-0.5 text-xs text-sun-600">{[...new Set((p.promotion_items ?? []).map((i) => vById.get(i.variant_id)?.products?.brands?.name ?? "ไม่มีแบรนด์"))].sort().join(" · ")}</p>}
                     </div>
