@@ -217,7 +217,25 @@ export interface SiteSettings {
   home: HomeSettings;
   pages: Record<PageKey, PageBannerSettings>;
   ads: AdsSettings;
+  /** Main menu of the public site (order, labels, hidden items, extra pages and links). */
+  nav: NavSettings;
+  /** Pages added from "เมนูและหน้าเว็บ", built with the same blocks as the home page. */
+  custom_pages: CustomPagesSettings;
 }
+
+export type NavKind = "page" | "custom" | "link";
+export interface NavItem {
+  id: string;
+  /** page = built-in page of the site, custom = block page added by Admin, link = any URL */
+  kind: NavKind;
+  to: string;
+  label: string;
+  hidden?: boolean;
+  new_tab?: boolean;
+}
+export interface NavSettings { items: NavItem[] }
+export interface CustomPage { id: string; slug: string; title: string; sections: HomeSection[] }
+export interface CustomPagesSettings { list: CustomPage[] }
 
 export const ROLE_LABEL: Record<AppRole, string> = { admin: "Admin", staff: "Staff", user: "User" };
 
