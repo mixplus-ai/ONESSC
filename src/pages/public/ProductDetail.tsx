@@ -7,6 +7,7 @@ import { useAuth } from "../../lib/auth";
 import { formatDateTime, productImage, usePricing, type PriceInfo, type Product, type Spec, fmtWarrantyPair } from "../../lib/catalog";
 import { supabase, supabaseConfigured } from "../../lib/supabase";
 import { PRODUCT_SELECT } from "./Products";
+import RelatedProducts from "./RelatedProducts";
 
 const TRUST = [
   { icon: ShieldIcon, label: "สินค้าแท้จากตัวแทนจำหน่าย" },
@@ -206,6 +207,9 @@ export default function ProductDetail() {
               {aboutBlocks}
             </div>
           )}
+
+          {/* สินค้าที่เกี่ยวข้อง / แนะนำ (3 ช่อง): desktop under the codes, phones after รายละเอียด */}
+          <RelatedProducts product={p} className="mt-8" />
         </div>
       </div>
 

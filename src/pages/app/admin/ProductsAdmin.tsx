@@ -58,9 +58,82 @@ function duplicateOf(src: Product): Partial<Product> & { _copyOf: string } {
 }
 
 // ---------------------------------------------------------------------------
+// สินค้าที่เกี่ยวข้อง / แนะนำ picker (up to 3, in order)
+// ---------------------------------------------------------------------------
+const RELATED_MAX = 3;
+function RelatedPicker({ value, onChange, products }: { value: string[]; onChange: (v: string[]) => void; products: Product[] }) {
+  const [q, setQ] = useState("");
+  const byId = useMemo(() => new Map(products.map((x) => [x.id, x])), [products]);
+  const needle = q.trim().toLowerCase();
+  const matches = needle
+    ? products
+        .filter((x) => !value.includes(x.id) && [x.name, x.brands?.name, x.product_categories?.name, ...(x.product_variants ?? []).map((v) => v.sku)].filter(Boolean).join(" ").toLowerCase().includes(needle))
+        .slice(0, 8)
+    : [];
+  const move = (i: number, d: number) => {
+    const next = [...value];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    onChange(next);
+  };
+  return (
+    <div className="space-y-2 border-t border-slate-100 pt-4">
+      <div>
+        <p className="text-sm font-semibold text-slate-700">สินค้าที่เกี่ยวข้อง / แนะนำ (เลือกได้ {RELATED_MAX} ตัว)</p>
+        <p className="text-xs text-slate-500">แสดงในหน้าสินค้านี้ตามลำดับที่เลือก ช่องที่ไม่ได้เลือก ระบบจะเติมให้อัตโนมัติจากหมวด/แบรนด์เดียวกัน · สินค้าที่ซ่อนอยู่จะไม่แสดงให้ลูกค้า</p>
+      </div>
+      {value.length > 0 && (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {value.map((id, i) => {
+            const x = byId.get(id);
+            return (
+              <div key={id} className="flex items-center gap-2 rounded-lg bg-slate-50 p-2 ring-1 ring-slate-200">
+                <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded bg-white ring-1 ring-slate-200">
+                  {x && productImage(x) ? <img src={productImage(x)} alt="" className="h-full w-full object-contain" /> : <BoxIcon className="h-5 w-5 text-slate-300" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs text-slate-500">{i + 1}. {x?.brands?.name ?? ""}</span>
+                  <span className="line-clamp-2 text-sm font-medium text-navy-900">{x?.name ?? "(สินค้าถูกลบแล้ว)"}</span>
+                  {x && !x.is_published && <Badge tone="amber">ซ่อนอยู่</Badge>}
+                </span>
+                <span className="flex shrink-0 flex-col items-center text-slate-400">
+                  {i > 0 && <button type="button" onClick={() => move(i, -1)} title="เลื่อนขึ้น" className="px-1 hover:text-navy-700">◀</button>}
+                  <button type="button" onClick={() => onChange(value.filter((y) => y !== id))} title="เอาออก" className="px-1 hover:text-red-600"><XIcon className="h-4 w-4" /></button>
+                  {i < value.length - 1 && <button type="button" onClick={() => move(i, 1)} title="เลื่อนลง" className="px-1 hover:text-navy-700">▶</button>}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {value.length < RELATED_MAX && (
+        <div className="relative max-w-md">
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="+ ค้นหาสินค้าเพื่อเพิ่ม (ชื่อ แบรนด์ หรือรหัส)" />
+          {matches.length > 0 && (
+            <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-lg bg-white shadow-lg ring-1 ring-slate-200">
+              {matches.map((x) => (
+                <button key={x.id} type="button" onClick={() => { onChange([...value, x.id]); setQ(""); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-navy-50">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded bg-slate-50">
+                    {productImage(x) ? <img src={productImage(x)} alt="" className="h-full w-full object-contain" /> : <BoxIcon className="h-4 w-4 text-slate-300" />}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{x.name}</span>
+                  <span className="shrink-0 text-xs text-slate-400">{x.brands?.name}</span>
+                  {!x.is_published && <Badge tone="amber">ซ่อน</Badge>}
+                </button>
+              ))}
+            </div>
+          )}
+          {needle && !matches.length && <p className="mt-1 text-xs text-slate-500">ไม่พบสินค้า</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Product editor
 // ---------------------------------------------------------------------------
-function ProductEditor({ initial, brands, categories, takenSlugs, onClose }: { initial: Partial<Product> & { _copyOf?: string }; brands: Brand[]; categories: Category[]; takenSlugs: string[]; onClose: (saved: boolean) => void }) {
+function ProductEditor({ initial, brands, categories, takenSlugs, allProducts, onClose }: { initial: Partial<Product> & { _copyOf?: string }; brands: Brand[]; categories: Category[]; takenSlugs: string[]; allProducts: Product[]; onClose: (saved: boolean) => void }) {
+  const [related, setRelated] = useState<string[]>(initial.related_ids ?? []);
   const [p, setP] = useState({
     name: "", slug: "", summary: "", description: "", specs: [] as Spec[], tags: [] as string[], cover_url: "", images: [] as string[],
     datasheet_url: "", manual_url: "", video_url: "", brand_id: "", category_id: "", is_published: false, is_featured: false, sort: 0,
@@ -125,6 +198,8 @@ function ProductEditor({ initial, brands, categories, takenSlugs, onClose }: { i
       sort: p.sort,
       warranty_months: toMonths(p.warranty_months),
       perf_warranty_months: toMonths(p.perf_warranty_months),
+      // only sent once the column exists (SQL 73) or the admin picked something
+      ...("related_ids" in initial || related.length ? { related_ids: related.filter((x) => x !== p.id) } : {}),
     };
     try {
       let id = p.id;
@@ -288,6 +363,8 @@ function ProductEditor({ initial, brands, categories, takenSlugs, onClose }: { i
             </div>
           </div>
         </div>
+
+        <RelatedPicker value={related} onChange={setRelated} products={allProducts.filter((x) => x.id !== p.id)} />
 
         <div className="flex flex-wrap items-center gap-4 border-t border-slate-100 pt-4">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={p.is_published} onChange={(e) => set("is_published", e.target.checked)} /> แสดงบนหน้าเว็บ</label>
@@ -542,7 +619,7 @@ export default function ProductsAdmin() {
             />
           )}
           {editing && (
-            <ProductEditor key={editing.id ?? ("_copyOf" in editing ? `copy:${editing.name}` : "new")} initial={editing} brands={brands.rows} categories={categories.rows} takenSlugs={list.rows.map((x) => x.slug)} onClose={(saved) => { setEditing(null); if (saved) list.reload(); }} />
+            <ProductEditor key={editing.id ?? ("_copyOf" in editing ? `copy:${editing.name}` : "new")} initial={editing} brands={brands.rows} categories={categories.rows} takenSlugs={list.rows.map((x) => x.slug)} allProducts={list.rows} onClose={(saved) => { setEditing(null); if (saved) list.reload(); }} />
           )}
           <div className="mb-4 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
             <Input type="search" placeholder="ค้นหาชื่อหรือรหัสสินค้า" value={q} onChange={(e) => setQ(e.target.value)} />
