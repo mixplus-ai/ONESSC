@@ -112,6 +112,8 @@ function PromotionEditor({ initial, variants, onClose }: { initial: Partial<Prom
         ends_at: p.ends_at || null,
         is_published: !!p.is_published,
         sort: p.sort ?? 0,
+        // only sent once the column exists (migration 70) or the box was ticked
+        ...(p.is_clearance !== undefined ? { is_clearance: !!p.is_clearance } : {}),
       };
       let id = p.id;
       if (id) {
@@ -154,6 +156,7 @@ function PromotionEditor({ initial, variants, onClose }: { initial: Partial<Prom
         <div className="sm:col-span-2"><Field label="แบนเนอร์"><ImageUpload folder="promotions" upload={uploadProductFile} size={IMAGE_SIZES.promoBanner} value={p.banner_url ?? ""} onChange={(v) => setP({ ...p, banner_url: v })} /></Field></div>
         <div className="space-y-3 sm:col-span-2">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!p.is_published} onChange={(e) => setP({ ...p, is_published: e.target.checked })} /> เผยแพร่</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!p.is_clearance} onChange={(e) => setP({ ...p, is_clearance: e.target.checked })} /> แสดงในหัวข้อ <span className="font-bold text-red-600">CLEARANCE SALE</span></label>
           <Field label="ลำดับ"><Input type="number" value={p.sort ?? 0} onChange={(e) => setP({ ...p, sort: Number(e.target.value) || 0 })} /></Field>
         </div>
         <div className="sm:col-span-2 lg:col-span-4">
@@ -365,7 +368,7 @@ export default function PromotionsAdmin() {
                 <Card key={p.id} className="!p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-navy-900">{p.title}</p>
+                      <p className="font-semibold text-navy-900">{p.is_clearance && <span className="mr-1.5 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">CLEARANCE</span>}{p.title}</p>
                       <p className="text-xs text-slate-500">{period(p)} · {(p.promotion_items ?? []).length} รายการ</p>
                       {(p.promotion_items ?? []).length > 0 && <p className="mt-0.5 text-xs text-sun-600">{[...new Set((p.promotion_items ?? []).map((i) => vById.get(i.variant_id)?.products?.brands?.name ?? "ไม่มีแบรนด์"))].sort().join(" · ")}</p>}
                     </div>

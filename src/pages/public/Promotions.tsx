@@ -62,28 +62,8 @@ export default function Promotions() {
   const shownPackages = pkgBrand ? packages.rows.filter((pk) => pkgBrands(pk).some((b) => b.id === pkgBrand)) : packages.rows;
   const shownPromos = brand ? promos.rows.filter((pr) => (pr.promotion_items ?? []).some((it) => byId.get(it.variant_id)?.products.brands?.id === brand)) : promos.rows;
 
-  return (
-    <>
-      <PageBanner page="promotions" />
-      <AdSlot placement="promotions" className="mt-6" />
-      <div className="container-x pt-2 pb-10">
-
-      {promos.loading ? (
-        <Loading />
-      ) : (
-        <div className="mt-8 space-y-10">
-          {allBrands.length > 1 && (
-            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4" role="group" aria-label="เลือกแบรนด์">
-              <BrandChip on={!brand} onClick={() => setBrand("")}>ทุกแบรนด์</BrandChip>
-              {allBrands.map((b) => (
-                <BrandChip key={b.id} on={brand === b.id} onClick={() => setBrand(brand === b.id ? "" : b.id)}>
-                  {b.logo_url && <img src={b.logo_url} alt="" className="h-4 w-auto max-w-10 object-contain" />}{b.name}
-                </BrandChip>
-              ))}
-            </div>
-          )}
-          {shownPromos.map((pr) => (
-            <section key={pr.id} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+  const renderPromo = (pr: Promotion) => (
+    <section key={pr.id} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
               {pr.banner_url && <img src={pr.banner_url} alt="" className="max-h-72 w-full object-cover" />}
               <div className="p-5 sm:p-6">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -127,8 +107,29 @@ export default function Promotions() {
                   ))}
                 </div>
               </div>
-            </section>
-          ))}
+            </section>);
+
+  return (
+    <>
+      <PageBanner page="promotions" />
+      <AdSlot placement="promotions" className="mt-6" />
+      <div className="container-x pt-2 pb-10">
+
+      {promos.loading ? (
+        <Loading />
+      ) : (
+        <div className="mt-8 space-y-10">
+          {allBrands.length > 1 && (
+            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4" role="group" aria-label="เลือกแบรนด์">
+              <BrandChip on={!brand} onClick={() => setBrand("")}>ทุกแบรนด์</BrandChip>
+              {allBrands.map((b) => (
+                <BrandChip key={b.id} on={brand === b.id} onClick={() => setBrand(brand === b.id ? "" : b.id)}>
+                  {b.logo_url && <img src={b.logo_url} alt="" className="h-4 w-auto max-w-10 object-contain" />}{b.name}
+                </BrandChip>
+              ))}
+            </div>
+          )}
+          {shownPromos.filter((pr) => !pr.is_clearance).map(renderPromo)}
 
           <section>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -173,6 +174,16 @@ export default function Promotions() {
               <div className="mt-4"><Empty>ยังไม่มีแพ็กเกจในขณะนี้</Empty></div>
             )}
           </section>
+
+          {shownPromos.some((pr) => pr.is_clearance) && (
+            <section>
+              <h2 className="flex items-center gap-3 text-2xl font-extrabold tracking-wide text-red-600">
+                <span className="rounded-lg bg-red-600 px-3 py-1 text-white">CLEARANCE SALE</span>
+                <span className="text-sm font-medium text-slate-500">สินค้าราคาพิเศษ จำนวนจำกัด</span>
+              </h2>
+              <div className="mt-4 space-y-10">{shownPromos.filter((pr) => pr.is_clearance).map(renderPromo)}</div>
+            </section>
+          )}
 
           {!promos.rows.length && <Empty>ยังไม่มีโปรโมชั่นในขณะนี้ ติดตามข่าวสารได้ทาง LINE</Empty>}
         </div>
