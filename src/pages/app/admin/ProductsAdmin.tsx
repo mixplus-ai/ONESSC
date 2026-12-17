@@ -45,18 +45,35 @@ const toMonths = (v: unknown): number | null => { if (v === "" || v == null) ret
 type VariantDraft = Omit<Variant, "id" | "product_id"> & { id?: string; _key: string };
 const newVariant = (sort: number): VariantDraft => ({ _key: crypto.randomUUID(), sku: "", name: "", detail: "", specs: [], unit: "ชิ้น", base_price: null, is_active: true, sort });
 
+/** "ทำซ้ำ": a new unsaved product with everything copied except id, slug and SKU codes (codes must be unique and match the stock file) */
+function duplicateOf(src: Product): Partial<Product> & { _copyOf: string } {
+  const { id: _id, slug: _slug, created_at: _c, updated_at: _u, legacy_ref: _l, brands: _b, product_categories: _pc, product_variants, ...rest } = src;
+  return {
+    ...rest,
+    name: `${src.name} (สำเนา)`,
+    is_published: false,
+    _copyOf: src.name,
+    product_variants: (product_variants ?? []).map((v) => ({ ...v, id: "", product_id: "", sku: "" })),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Product editor
 // ---------------------------------------------------------------------------
-function ProductEditor({ initial, brands, categories, takenSlugs, onClose }: { initial: Partial<Product>; brands: Brand[]; categories: Category[]; takenSlugs: string[]; onClose: (saved: boolean) => void }) {
+function ProductEditor({ initial, brands, categories, takenSlugs, onClose }: { initial: Partial<Product> & { _copyOf?: string }; brands: Brand[]; categories: Category[]; takenSlugs: string[]; onClose: (saved: boolean) => void }) {
   const [p, setP] = useState({
     name: "", slug: "", summary: "", description: "", specs: [] as Spec[], tags: [] as string[], cover_url: "", images: [] as string[],
     datasheet_url: "", manual_url: "", video_url: "", brand_id: "", category_id: "", is_published: false, is_featured: false, sort: 0,
-    ...Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, v ?? ""])),
+    ...Object.fromEntries(Object.entries(initial).filter(([k]) => k !== "_copyOf" && k !== "product_variants").map(([k, v]) => [k, v ?? ""])),
   } as Product & { brand_id: string; category_id: string });
   const [variants, setVariants] = useState<VariantDraft[]>(
     // a new product starts with one empty code row: prices, promotions and packages all need a SKU
-    initial.id ? (initial.product_variants ?? []).slice().sort((a, b) => a.sort - b.sort || a.sku.localeCompare(b.sku)).map((v) => ({ ...v, _key: v.id })) : [newVariant(0)],
+    initial.id
+      ? (initial.product_variants ?? []).slice().sort((a, b) => a.sort - b.sort || a.sku.localeCompare(b.sku)).map((v) => ({ ...v, _key: v.id }))
+      : initial.product_variants?.length
+        ? // ทำซ้ำ: keep names, prices, details; codes left blank for the new product
+          initial.product_variants.slice().sort((a, b) => a.sort - b.sort).map(({ id: _i, product_id: _p, ...v }) => ({ ...v, sku: "", _key: crypto.randomUUID() }))
+        : [newVariant(0)],
   );
   const [removed, setRemoved] = useState<string[]>([]);
   const [tagText, setTagText] = useState((initial.tags ?? []).join(", "));
@@ -186,6 +203,11 @@ function ProductEditor({ initial, brands, categories, takenSlugs, onClose }: { i
   return (
     <Card className="mb-6">
       <form onSubmit={save} className="space-y-6">
+        {initial._copyOf && (
+          <Alert tone="green">
+            ทำซ้ำจาก “{initial._copyOf}” แล้ว: รูป สเปก รายละเอียด ราคา และประกันถูกคัดลอกมาครบ แก้ชื่อ ใส่รหัสสินค้า (SKU) ใหม่ แล้วกดบันทึก สินค้าใหม่จะยังซ่อนอยู่จนกว่าจะติ๊ก “แสดงบนหน้าเว็บ”
+          </Alert>
+        )}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="sm:col-span-2"><Field label="ชื่อสินค้า / รุ่น" required><Input value={p.name} onChange={(e) => set("name", e.target.value)} required /></Field></div>
           <Field label="แบรนด์">
@@ -520,7 +542,7 @@ export default function ProductsAdmin() {
             />
           )}
           {editing && (
-            <ProductEditor key={editing.id ?? "new"} initial={editing} brands={brands.rows} categories={categories.rows} takenSlugs={list.rows.map((x) => x.slug)} onClose={(saved) => { setEditing(null); if (saved) list.reload(); }} />
+            <ProductEditor key={editing.id ?? ("_copyOf" in editing ? `copy:${editing.name}` : "new")} initial={editing} brands={brands.rows} categories={categories.rows} takenSlugs={list.rows.map((x) => x.slug)} onClose={(saved) => { setEditing(null); if (saved) list.reload(); }} />
           )}
           <div className="mb-4 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
             <Input type="search" placeholder="ค้นหาชื่อหรือรหัสสินค้า" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -590,6 +612,7 @@ export default function ProductsAdmin() {
                           </button>
                         )}
                         <button onClick={() => { setEditing(p); setPicking(false); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="text-sm font-semibold text-navy-700 hover:underline sm:ml-2">แก้ไข</button>
+                        <button onClick={() => { setEditing(duplicateOf(p)); setPicking(false); setMsg(""); window.scrollTo({ top: 0, behavior: "smooth" }); }} title="สร้างสินค้าใหม่โดยคัดลอกจากสินค้านี้" className="text-sm font-semibold text-slate-600 hover:text-navy-700 hover:underline sm:ml-2">ทำซ้ำ</button>
                       </div>
                     </li>
                   );
