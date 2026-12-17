@@ -100,7 +100,7 @@ export function PasteModal({ open, onClose, mode }: { open: boolean; onClose: ()
       <div className="space-y-3">
         <p className="text-sm text-slate-600">
           {mode === "header"
-            ? "คัดลอกแถวจาก Excel หรือ Google Sheets (A รหัสสินค้า · B เลขใบสำคัญ · C วันที่ · D Case ID · E SiteID · F เลขเคลม · G บริษัท · H วันนัดรับ · I รหัสเซลล์ · J จำนวน) แล้ววางด้านล่าง แถวหัวตารางจะถูกข้ามให้อัตโนมัติ"
+            ? "คัดลอกแถวจาก Excel หรือ Google Sheets (A รหัสสินค้า · B เลขใบสำคัญ · C วันที่ · D Case ID · E SiteID · F เลขเคลม · G บริษัท · H วันนัดรับ · I รหัสเซลล์ · J จำนวน) แล้ววางด้านล่าง แถวหัวตารางจะถูกข้ามให้อัตโนมัติ · หลายแถวที่เลขเคลมเดียวกันจะรวมเป็นเคลมเดียว (1 แถว = 1 รายการสินค้า)"
             : "เปิดชีตเดิม เลือกคอลัมน์ A ถึง Z ของทุกแถว (1 แถว = 1 ชิ้น) คัดลอกแล้ววางด้านล่าง แถวที่มีเลขเคลมเดียวกันจะรวมเป็นเคลมเดียว เคลมที่มีอยู่แล้วจะถูกข้าม จึงวางซ้ำได้"}
         </p>
         <Textarea rows={8} className="font-mono text-xs" value={text} onChange={(e) => { setText(e.target.value); setDone(null); }} placeholder="วางข้อมูลที่นี่" />
@@ -114,7 +114,7 @@ export function PasteModal({ open, onClose, mode }: { open: boolean; onClose: ()
               <div className="mt-2 max-h-48 overflow-auto">
                 <table className="text-xs">
                   <thead><tr className="text-left text-slate-500"><th className="pr-3">เลขเคลม</th><th className="pr-3">บริษัท</th><th className="pr-3">รหัสสินค้า</th><th className="pr-3">วันที่</th><th className="pr-3">จำนวน</th>{mode === "full" && <th>สถานะ</th>}</tr></thead>
-                  <tbody>{fresh.slice(0, 50).map((c) => <tr key={c.claim_no}><td className="pr-3 font-mono">{c.claim_no}</td><td className="pr-3">{c.company_name}</td><td className="pr-3">{c.pcode}</td><td className="pr-3">{c.voucher_date ?? ""}</td><td className="pr-3">{c.units?.length ?? c.qty}</td>{mode === "full" && <td>{c.status === "closed" ? "ปิดครบ" : "ดำเนินการ"}</td>}</tr>)}</tbody>
+                  <tbody>{fresh.slice(0, 50).map((c) => <tr key={c.claim_no}><td className="pr-3 font-mono">{c.claim_no}</td><td className="pr-3">{c.company_name}</td><td className="pr-3">{c.units?.length ? [...new Set(c.units.map((u) => u.pcode).filter(Boolean))].join(", ") : c.pcode}</td><td className="pr-3">{c.voucher_date ?? ""}</td><td className="pr-3">{c.units?.length ?? c.qty}</td>{mode === "full" && <td>{c.status === "closed" ? "ปิดครบ" : "ดำเนินการ"}</td>}</tr>)}</tbody>
                 </table>
               </div>
             )}
