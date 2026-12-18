@@ -206,43 +206,21 @@ const pageText = (ctx: SiteCtx, key: string | undefined, fallbackTitle: string) 
   return { title: clean(p.title) || fallbackTitle, subtitle: clean(p.subtitle), image: clean(p.image_url) };
 };
 
+/** What crawlers read where a product / package price would be: prices are shown only to signed-in members. */
+const MEMBER_PRICE = "ราคาสำหรับสมาชิก (เข้าสู่ระบบและลงทะเบียนบริษัทเพื่อดูราคา)";
+
 // ---------------------------------------------------------------------------
 // Route builders
 // ---------------------------------------------------------------------------
 async function productPage(f: Fetcher, ctx: SiteCtx, slug: string): Promise<Draft | null> {
   if (!SLUG.test(slug)) return null;
-  const sel = "id,name,slug,summary,description,specs,tags,cover_url,images,datasheet_url,manual_url,video_url,warranty_months,perf_warranty_months,updated_at,brand_id,category_id,brands(name,slug,logo_url),product_categories(name,slug),product_variants(id,sku,name,detail,specs,base_price,show_price,special_price,special_ends_at,warranty_months,perf_warranty_months,sort)";
+  const sel = "id,name,slug,summary,description,specs,tags,cover_url,images,datasheet_url,manual_url,video_url,warranty_months,perf_warranty_months,updated_at,brand_id,category_id,brands(name,slug,logo_url),product_categories(name,slug),product_variants(id,sku,name,detail,specs,warranty_months,perf_warranty_months,sort)";
   const [p] = await f(`products?select=${sel}&slug=eq.${slug}&is_published=eq.true`);
   if (!p) return null;
   const variants = ((p.product_variants ?? []) as Row[]).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-  const ids = variants.map((v) => v.id);
-  const [promos, refs] = await Promise.all([
-    ids.length ? f(`promotion_items?select=variant_id,promo_price,promotions!inner(starts_at,ends_at,is_published)&variant_id=in.(${ids.join(",")})`) : Promise.resolve([]),
-    f(`seo_references?select=title,url,publisher,kind,verified_at&is_public=eq.true&or=(product_id.eq.${p.id}${p.brand_id ? `,brand_id.eq.${p.brand_id}` : ""})&order=kind,title`),
-  ]);
-  const now = Date.now();
-  const offers: Row[] = [];
-  const priceRows: string[] = [];
-  for (const v of variants) {
-    if (v.show_price === false) { priceRows.push(`<tr><td>${escapeHtml(v.sku)}</td><td>${escapeHtml(v.name)}</td><td>สอบถามราคา</td></tr>`); continue; }
-    let price: number | null = v.base_price == null ? null : Number(v.base_price);
-    let until: string | undefined;
-    for (const pi of promos.filter((x) => x.variant_id === v.id)) {
-      const pr = pi.promotions ?? {};
-      const running = pr.is_published !== false && (!pr.starts_at || Date.parse(pr.starts_at) <= now) && (!pr.ends_at || Date.parse(pr.ends_at) > now);
-      if (running && (price == null || Number(pi.promo_price) < price)) { price = Number(pi.promo_price); until = isoDate(pr.ends_at); }
-    }
-    const special = v.special_price != null && (!v.special_ends_at || Date.parse(v.special_ends_at) > now) ? Number(v.special_price) : null;
-    if (special != null && (price == null || special <= price)) { price = special; until = isoDate(v.special_ends_at); }
-    priceRows.push(`<tr><td>${escapeHtml(v.sku)}</td><td>${escapeHtml(v.name)}</td><td>${price == null ? "สอบถามราคา" : escapeHtml(formatThb(price))}</td></tr>`);
-    if (price == null) continue;
-    const wm = v.warranty_months ?? p.warranty_months;
-    offers.push(prune({
-      "@type": "Offer", sku: v.sku, name: v.name, price: price.toFixed(2), priceCurrency: "THB", priceValidUntil: until,
-      url: `${ctx.siteUrl}/products/${p.slug}`, seller: { "@id": `${ctx.siteUrl}/#organization` },
-      warranty: wm ? { "@type": "WarrantyPromise", durationOfWarranty: { "@type": "QuantitativeValue", value: wm, unitCode: "MON" } } : undefined,
-    }));
-  }
+  // Prices are for signed-in members with an approved company only, so crawlers / AI get no price and no Offer.
+  const refs = await f(`seo_references?select=title,url,publisher,kind,verified_at&is_public=eq.true&or=(product_id.eq.${p.id}${p.brand_id ? `,brand_id.eq.${p.brand_id}` : ""})&order=kind,title`);
+  const priceRows = variants.map((v) => `<tr><td>${escapeHtml(v.sku)}</td><td>${escapeHtml(v.name)}</td><td>${MEMBER_PRICE}</td></tr>`);
   const specs = [...((p.specs ?? []) as Row[]), ...(variants.length === 1 ? (variants[0].specs ?? []) : [])].filter((s) => clean(s?.label) && clean(s?.value));
   const images = [p.cover_url, ...(p.images ?? [])].filter(Boolean).map((u: string) => absUrl(u, ctx.siteUrl));
   const brand = p.brands;
@@ -262,8 +240,6 @@ async function productPage(f: Fetcher, ctx: SiteCtx, slug: string): Promise<Draf
     sku: variants.length === 1 ? variants[0].sku : undefined,
     model: variants.length === 1 ? variants[0].name : undefined,
     additionalProperty: specs.map((s) => ({ "@type": "PropertyValue", name: clean(s.label), value: clean(s.value) })),
-    offers: offers.length === 0 ? undefined : offers.length === 1 ? offers[0]
-      : { "@type": "AggregateOffer", priceCurrency: "THB", lowPrice: Math.min(...offers.map((o) => Number(o.price))).toFixed(2), highPrice: Math.max(...offers.map((o) => Number(o.price))).toFixed(2), offerCount: offers.length, offers },
     subjectOf: refs.length ? refs.map((r) => prune({ "@type": "CreativeWork", name: r.title, url: r.url, publisher: r.publisher ? { "@type": "Organization", name: r.publisher } : undefined })) : undefined,
   });
   const facts: Row[] = [
@@ -359,7 +335,7 @@ async function productsList(f: Fetcher, ctx: SiteCtx, search: URLSearchParams): 
 
 async function packagePage(f: Fetcher, ctx: SiteCtx, slug: string): Promise<Draft | null> {
   if (!SLUG.test(slug)) return null;
-  const [k] = await f(`packages?select=id,code,name,slug,summary,description,cover_url,price,starts_at,ends_at,updated_at,package_items(qty,sort,product_variants(sku,name,products(name,slug)))&slug=eq.${slug}`);
+  const [k] = await f(`packages?select=id,code,name,slug,summary,description,cover_url,starts_at,ends_at,updated_at,package_items(qty,sort,product_variants(sku,name,products(name,slug)))&slug=eq.${slug}`);
   if (!k) return null;
   const items = ((k.package_items ?? []) as Row[]).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
   const name = clean(k.name);
@@ -367,7 +343,6 @@ async function packagePage(f: Fetcher, ctx: SiteCtx, slug: string): Promise<Draf
     "@context": "https://schema.org", "@type": "Product", "@id": `${ctx.siteUrl}/packages/${k.slug}#product`,
     name, description: stripHtml(k.summary || k.description || "") || undefined, sku: k.code || undefined,
     image: k.cover_url ? [absUrl(k.cover_url, ctx.siteUrl)] : undefined,
-    offers: k.price != null ? { "@type": "Offer", price: Number(k.price).toFixed(2), priceCurrency: "THB", priceValidUntil: isoDate(k.ends_at), url: `${ctx.siteUrl}/packages/${k.slug}`, seller: { "@id": `${ctx.siteUrl}/#organization` } } : undefined,
     isRelatedTo: items.map((i) => i.product_variants?.products).filter(Boolean).map((pp: Row) => ({ "@type": "Product", name: pp.name, url: `${ctx.siteUrl}/products/${pp.slug}` })),
   });
   return {
@@ -378,7 +353,7 @@ async function packagePage(f: Fetcher, ctx: SiteCtx, slug: string): Promise<Draf
     article: [
       k.summary ? `<p><strong>${escapeHtml(stripHtml(k.summary))}</strong></p>` : "",
       paragraphs(k.description),
-      `<p>ราคาแพ็กเกจ: ${k.price != null ? escapeHtml(formatThb(Number(k.price))) : "สอบถามราคา"}${k.ends_at ? ` · ถึง ${escapeHtml(isoDate(k.ends_at))}` : ""}</p>`,
+      `<p>ราคาแพ็กเกจ: ${MEMBER_PRICE}${k.ends_at ? ` · ถึง ${escapeHtml(isoDate(k.ends_at))}` : ""}</p>`,
       items.length ? `<table><caption>รายการในแพ็กเกจ</caption><tbody>${items.map((i) => `<tr><td>${escapeHtml(i.product_variants?.sku ?? "")}</td><td>${i.product_variants?.products ? `<a href="/products/${escapeHtml(i.product_variants.products.slug)}">${escapeHtml(i.product_variants.products.name)}</a> ` : ""}${escapeHtml(i.product_variants?.name ?? "")}</td><td>${escapeHtml(i.qty)}</td></tr>`).join("")}</tbody></table>` : "",
     ].join(""),
     faqs: await qaFor(f, `/packages/${k.slug}`),

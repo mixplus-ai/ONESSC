@@ -1,12 +1,50 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { FIT_LABEL, formatBaht, formatDate, formatQty, productImage, rankLabel, STOCK_LABEL, tierRange, type PriceInfo, type QtyTier, type Product, type RankInfo, type StockFit, type StockInfo } from "../lib/catalog";
+import { FIT_LABEL, PRICE_GATE_LABEL, formatBaht, formatDate, formatQty, productImage, rankLabel, STOCK_LABEL, tierRange, type PriceGate, type PriceInfo, type QtyTier, type Product, type RankInfo, type StockFit, type StockInfo } from "../lib/catalog";
 import { useCart, type CartLine } from "../lib/cart";
 import { BoxIcon, CartIcon } from "./icons";
 import { Badge, cx } from "./ui";
 
+/** Prices are for signed-in users with an approved company (and Staff): guests → login, no company → register. */
+export function usePriceGate(): PriceGate {
+  const { session, profile, loading, isStaff } = useAuth();
+  if (loading) return "loading";
+  if (!session) return "login";
+  if (!profile) return "loading";
+  if (isStaff) return "ok";
+  return profile.company_id && profile.company_status === "approved" ? "ok" : "register";
+}
+
+/** "เข้าสู่ระบบเพื่อดูราคา" / "ลงทะเบียนบริษัทเพื่อดูราคา" shown in place of a price. */
+export function PriceLocked({ gate, size = "md" }: { gate: Exclude<PriceGate, "ok">; size?: "sm" | "md" | "lg" }) {
+  const nav = useNavigate();
+  const cls = cx("font-semibold", size === "sm" ? "text-xs" : "text-sm");
+  if (gate === "loading") return <span className={cx(cls, "text-slate-400")}>{PRICE_GATE_LABEL.loading}</span>;
+  const to = gate === "login" ? "/login" : "/app/profile";
+  // a span, not a link: price tags often sit inside a product card that is itself a link
+  const go = (e: { preventDefault(): void; stopPropagation(): void }) => {
+    e.preventDefault();
+    e.stopPropagation();
+    nav(to, gate === "login" ? { state: { from: window.location.pathname + window.location.search } } : undefined);
+  };
+  return (
+    <span
+      role="link"
+      tabIndex={0}
+      onClick={go}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && go(e)}
+      className={cx(cls, "inline-flex cursor-pointer items-center gap-1 text-navy-700 underline-offset-2 hover:underline")}
+    >
+      <span aria-hidden>🔒</span>
+      {PRICE_GATE_LABEL[gate]}
+    </span>
+  );
+}
+
 export function PriceTag({ info, unit, size = "md" }: { info: PriceInfo; unit?: string; size?: "sm" | "md" | "lg" }) {
+  const gate = usePriceGate();
+  if (gate !== "ok") return <PriceLocked gate={gate} size={size} />;
   const big = size === "lg" ? "text-2xl" : size === "sm" ? "text-sm" : "text-lg";
   if (info.kind === "ask") return <span className={cx("font-semibold text-slate-500", size === "sm" ? "text-sm" : "text-base")}>สอบถามราคา</span>;
   const showBase = info.base != null && info.price != null && info.price < info.base;
@@ -25,6 +63,8 @@ export function PriceTag({ info, unit, size = "md" }: { info: PriceInfo; unit?: 
 
 /** ราคาตามจำนวน table for one SKU: 1–49 ราคาปกติ, 50–99 ฿x, 100–199 ฿y, 200 ขึ้นไป ฿z. Steps not cheaper than the viewer's price are left out. */
 export function QtyTierTable({ tiers, normal, unit }: { tiers?: QtyTier[]; normal: PriceInfo; unit?: string }) {
+  const gate = usePriceGate();
+  if (gate !== "ok") return null;
   if (normal.kind === "ask" || !tiers?.length) return null;
   const list = tiers.filter((t) => normal.price == null || t.price < normal.price);
   if (!list.length) return null;
@@ -59,6 +99,8 @@ export function QtyTierTable({ tiers, normal, unit }: { tiers?: QtyTier[]; norma
 
 /** Package price: ราคาลด, struck ราคาเต็ม and "ลด x%" when the set is cheaper than buying its items one by one. */
 export function PackagePrice({ price, full, size = "md" }: { price: number | null; full: number; size?: "md" | "lg" }) {
+  const gate = usePriceGate();
+  if (gate !== "ok") return <PriceLocked gate={gate} size={size} />;
   const off = price != null && full > price ? Math.round((1 - price / full) * 100) : 0;
   return (
     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -76,12 +118,15 @@ export function PackagePrice({ price, full, size = "md" }: { price: number | nul
 
 /** Stock state. Customers get a status only (the number comes back for staff only): "เหลือน้อย" reads "มีสินค้า" for them. */
 export function StockBadge({ info }: { info?: StockInfo }) {
+  const { isStaff } = useAuth();
   if (!info) return <Badge>กำลังโหลดสต๊อก</Badge>;
-  const s = STOCK_LABEL[info.status === "low" && info.available == null ? "in_stock" : info.status];
+  // customers never see the number, even if the stock setting would send it
+  const qty = isStaff ? info.available : null;
+  const s = STOCK_LABEL[info.status === "low" && qty == null ? "in_stock" : info.status];
   return (
     <Badge tone={s.tone}>
       {s.label}
-      {info.available != null && info.available > 0 && info.status !== "unknown" && ` · ${formatQty(info.available)}`}
+      {qty != null && qty > 0 && info.status !== "unknown" && ` · ${formatQty(qty)}`}
     </Badge>
   );
 }
