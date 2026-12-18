@@ -282,6 +282,14 @@ export const productImage = (p: Pick<Product, "cover_url" | "images">) => p.cove
 // Pricing: promo (everyone) → company's own price → rank price (approved login) → base price
 // ---------------------------------------------------------------------------
 export type PriceKind = "promo" | "company" | "rank" | "base" | "tier" | "ask";
+/** Who may see prices: signed-in users whose company is approved (and Staff/Admin). */
+export type PriceGate = "ok" | "login" | "register" | "loading";
+export const PRICE_GATE_LABEL: Record<Exclude<PriceGate, "ok">, string> = {
+  login: "เข้าสู่ระบบเพื่อดูราคา",
+  register: "ลงทะเบียนบริษัทเพื่อดูราคา",
+  loading: "กำลังโหลดราคา",
+};
+
 export interface PriceInfo {
   price: number | null;
   base: number | null;
@@ -373,11 +381,28 @@ export interface PriceBook {
   rank?: RankInfo | null;
   /** ราคาตามจำนวน per variant, sorted by min_qty */
   tiers?: Map<string, QtyTier[]>;
+  /** "ok" = this viewer may see prices; anything else = every price is hidden */
+  gate?: PriceGate;
+}
+
+/** login = guest, register = signed in but no approved company, ok = approved company or Staff/Admin. */
+async function loadPriceGate(): Promise<PriceGate> {
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user.id;
+  if (!uid) return "login";
+  const { data: p } = await supabase.from("profiles").select("role, is_active, company_id, company_status").eq("id", uid).maybeSingle();
+  const r = p as { role: string; is_active: boolean; company_id: string | null; company_status: string } | null;
+  if (!r) return "register";
+  if (r.is_active && (r.role === "admin" || r.role === "staff")) return "ok";
+  return r.company_id && r.company_status === "approved" ? "ok" : "register";
 }
 
 export async function loadPriceBook(variantIds: string[]): Promise<PriceBook> {
-  const book: PriceBook = { promo: new Map(), promoFull: new Map(), company: new Map(), own: new Set(), rank: null, tiers: new Map() };
-  if (!supabaseConfigured || !variantIds.length) return book;
+  const book: PriceBook = { promo: new Map(), promoFull: new Map(), company: new Map(), own: new Set(), rank: null, tiers: new Map(), gate: "loading" };
+  if (!supabaseConfigured) return book;
+  book.gate = await loadPriceGate();
+  // no prices at all for guests / users without an approved company
+  if (book.gate !== "ok" || !variantIds.length) return book;
   // promotions RLS already hides unpublished / not-running promotions from customers,
   // but Staff can see all of them, so filter by date and publish flag here too.
   const { data: sess } = await supabase.auth.getSession();
@@ -437,6 +462,7 @@ export function tierFor(tiers: QtyTier[] | undefined, qty: number): QtyTier | nu
 }
 
 function normalPrice(v: PricedVariant, book: PriceBook): PriceInfo {
+  if (book.gate !== "ok") return { price: null, base: null, kind: "ask" };
   if (v.show_price === false) return { price: null, base: null, kind: "ask" };
   const base = v.base_price == null ? null : Number(v.base_price);
   const promo = book.promo.get(v.id);
@@ -460,7 +486,7 @@ export async function loadStock(skus: string[]): Promise<Map<string, StockInfo>>
 /** Loads price book + stock for a set of variants and reloads when the session changes. */
 export function usePricing(variants: Pick<Variant, "id" | "sku">[]) {
   const key = variants.map((v) => v.id).join(",");
-  const [book, setBook] = useState<PriceBook>({ promo: new Map(), company: new Map(), own: new Set(), rank: null, tiers: new Map() });
+  const [book, setBook] = useState<PriceBook>({ promo: new Map(), company: new Map(), own: new Set(), rank: null, tiers: new Map(), gate: "loading" });
   const [stock, setStock] = useState<Map<string, StockInfo>>(new Map());
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -484,7 +510,7 @@ export function usePricing(variants: Pick<Variant, "id" | "sku">[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick]);
   const price = useCallback((v: PricedVariant, qty?: number) => priceFor(v, book, qty), [book]);
-  return { price, stock, book };
+  return { price, stock, book, gate: book.gate ?? "loading" };
 }
 
 // ---------------------------------------------------------------------------

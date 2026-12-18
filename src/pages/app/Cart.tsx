@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FitBadge, PriceTag, QtyInput, RankBadge, StockAsOfNote, discountPct } from "../../components/catalog";
+import { FitBadge, PriceLocked, PriceTag, QtyInput, RankBadge, StockAsOfNote, discountPct } from "../../components/catalog";
 import { BoxIcon, CartIcon, TrashIcon } from "../../components/icons";
 import { Alert, Button, Card, Empty, Field, Input, PageTitle, Textarea } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
@@ -26,7 +26,7 @@ export default function Cart() {
   const variants = useMemo(() => variantLines.map((l) => ({ id: l.id, sku: l.sku ?? "" })), [idKey]);
   type PriceRow = { id: string; base_price: number | null; show_price?: boolean; special_price?: number | null; special_ends_at?: string | null };
   const [basePrices, setBasePrices] = useState<Map<string, PriceRow>>(new Map());
-  const { price, book } = usePricing(variants);
+  const { price, book, gate } = usePricing(variants);
   const rank = useMyRank();
   // quantity-aware stock status per line (มีสินค้า / มีสินค้าบางส่วน / ไม่มีสินค้า); customers never get the number
   const fitKey = variantLines.map((l) => `${l.sku}:${l.qty}`).join(",");
@@ -169,7 +169,7 @@ export default function Cart() {
             {rank && <p className="flex items-center gap-2 text-sm text-slate-600">ราคาตาม Rank บริษัท <RankBadge rank={rank} /></p>}
             <div className="flex items-baseline justify-between">
               <span className="text-sm text-slate-500">ยอดประมาณการ (สินค้ารายตัว)</span>
-              <span className="text-xl font-bold text-navy-900">{formatBaht(total)}</span>
+              {gate === "ok" ? <span className="text-xl font-bold text-navy-900">{formatBaht(total)}</span> : <PriceLocked gate={gate} />}
             </div>
             <p className="text-xs text-slate-500">ราคายังไม่รวม VAT และค่าขนส่ง ราคาสุดท้ายยืนยันในใบเสนอราคา</p>
             {variantLines.length > 0 && <StockAsOfNote at={asOf} className="rounded-lg bg-slate-50 p-2 ring-1 ring-slate-200" />}
@@ -212,7 +212,7 @@ export default function Cart() {
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
           <div className="mb-2 flex items-baseline justify-between text-sm">
             <span className="text-slate-500">ยอดประมาณการ</span>
-            <span className="text-lg font-bold text-navy-900">{formatBaht(total)}</span>
+            {gate === "ok" ? <span className="text-lg font-bold text-navy-900">{formatBaht(total)}</span> : <PriceLocked gate={gate} size="sm" />}
           </div>
           <Button className="w-full !rounded-xl !py-3" onClick={() => submit("quote")} loading={busy === "quote"} disabled={!!busy}>ขอใบเสนอราคา</Button>
         </div>

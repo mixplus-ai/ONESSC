@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AdSlot } from "../../components/banners";
-import { ProductCard, discountPct } from "../../components/catalog";
+import { PriceLocked, ProductCard, discountPct, usePriceGate } from "../../components/catalog";
 import { ArrowRightIcon, BoxIcon, FileIcon, SearchIcon, ShieldIcon, TagIcon, WrenchIcon, XIcon } from "../../components/icons";
 import { Empty, Loading, cx } from "../../components/ui";
 import { formatBaht, productImage, usePricing, type Brand, type Category, type PriceInfo, type Product, type StockInfo } from "../../lib/catalog";
@@ -544,6 +544,7 @@ function DealsStrip({ deals, onAll }: { deals: Row[]; onAll: () => void }) {
 }
 
 function DealCard({ p }: { p: Row }) {
+  const gate = usePriceGate();
   const img = productImage(p);
   return (
     <Link to={`/products/${p.slug}`} className="flex w-56 shrink-0 snap-start items-center gap-2 rounded-xl bg-white p-1.5 pr-2.5 shadow-sm transition hover:shadow-md sm:w-64">
@@ -554,6 +555,7 @@ function DealCard({ p }: { p: Row }) {
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate text-[10px] font-semibold tracking-wide text-sun-600">{p.brands?.name ?? ""}</span>
         <span className="block truncate text-xs font-semibold text-navy-900">{p.name}</span>
+        {gate !== "ok" && <span className="mt-0.5 block"><PriceLocked gate={gate} size="sm" /></span>}
         {p.lowest?.price != null && (
           <span className="mt-0.5 flex items-baseline gap-1.5">
             <span className="text-sm font-bold text-red-600">{formatBaht(p.lowest.price)}</span>
