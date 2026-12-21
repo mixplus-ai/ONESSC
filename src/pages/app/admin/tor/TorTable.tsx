@@ -11,6 +11,7 @@ export interface TableProps {
   fifo?: boolean;               // queue: oldest first, no other sort
   mineToggle?: boolean;         // review: "only mine"
   sppm?: boolean;               // SPPM card: filter by SPPM result, SPPM column
+  noSppm?: boolean;             // Decision card: leave out what already went on to SPPM
   statusFirst?: boolean;        // status column in front
   allowDrafts?: boolean;
   onOpen: (id: string) => void;
@@ -29,7 +30,7 @@ const SORTS: { key: string; th: string; en: string }[] = [
 ];
 
 /** Search, filter, sort and paginate registrations on the server (count = exact). */
-export function TorTable({ stages, fifo, mineToggle, sppm, statusFirst, allowDrafts, onOpen, toolbar, reloadKey }: TableProps) {
+export function TorTable({ stages, fifo, mineToggle, sppm, noSppm, statusFirst, allowDrafts, onOpen, toolbar, reloadKey }: TableProps) {
   const { t, lang } = useT();
   const { profile } = useAuth();
   const [q, setQ] = useState("");
@@ -69,6 +70,7 @@ export function TorTable({ stages, fifo, mineToggle, sppm, statusFirst, allowDra
     if (sales) req = req.eq("sales_member_id", sales);
     if (dupOnly) req = req.eq("dup_flag", true);
     if (mine && profile) req = req.eq("reviewer_id", profile.id);
+    if (noSppm) req = req.is("sppm_status", null);
     if (sppm) req = sppmF ? req.eq("sppm_status", sppmF) : req.not("sppm_status", "is", null);
     if (from) req = req.gte("submitted_at", bkkStartIso(from));
     if (to) req = req.lte("submitted_at", bkkEndIso(to));
@@ -94,7 +96,7 @@ export function TorTable({ stages, fifo, mineToggle, sppm, statusFirst, allowDra
       if (alive) setDups(m);
     });
     return () => { alive = false; };
-  }, [qq, province, sales, stage, dupOnly, mine, sppmF, from, to, sort, asc, page, reloadKey, stages?.join(), fifo, allowDrafts, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [qq, province, sales, stage, dupOnly, mine, sppmF, from, to, sort, asc, page, reloadKey, stages?.join(), noSppm, fifo, allowDrafts, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pages = Math.max(1, Math.ceil(count / PAGE));
   const statusCell = (r: TorRegistration) => (

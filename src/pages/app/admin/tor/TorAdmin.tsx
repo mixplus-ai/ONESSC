@@ -25,7 +25,7 @@ type StatusKey = "queue" | "review" | "result" | "sppm";
 const STATUS: { key: StatusKey; th: string; en: string; subTh: string; subEn: string; stages: TorStage[] }[] = [
   { key: "queue", th: "คำขอใหม่", en: "New", subTh: "ลูกค้าส่งมา · รอรับเรื่อง (FIFO)", subEn: "Sent by customers · FIFO", stages: ["queue"] },
   { key: "review", th: "กำลังตรวจสอบ", en: "Reviewing", subTh: "Admin ตรวจสอบ · รวมรายการที่อาจซ้ำ", subEn: "Admin review · incl. possible duplicates", stages: ["admin_review"] },
-  { key: "result", th: "ผลการพิจารณา", en: "Decision", subTh: "รออนุมัติ · อนุมัติแล้ว · ไม่อนุมัติ", subEn: "Pending · approved · rejected", stages: ["pending_approval", "approved", "rejected"] },
+  { key: "result", th: "ผลการพิจารณา", en: "Decision", subTh: "รอ SSC อนุมัติ · SSC ไม่อนุมัติ (อนุมัติแล้วไปที่ส่ง SPPM)", subEn: "Waiting for SSC · rejected (approved ones move to SPPM)", stages: ["pending_approval", "approved", "rejected"] },
   { key: "sppm", th: "ส่ง SPPM อนุมัติ", en: "SPPM approval", subTh: "อนุมัติแล้ว · รอผลจาก SPPM", subEn: "Approved · waiting for SPPM", stages: ["approved"] },
 ];
 // old links (/app/admin/tor/queue …) still work
@@ -116,7 +116,7 @@ function Work({ status, setStatus, admin, tick, onOpen, takeNext, busy }: {
     const c = (q: PromiseLike<{ count: number | null }>) => Promise.resolve(q).then((r) => r.count ?? 0);
     Promise.all([
       c(base().eq("stage", "queue")), c(base().eq("stage", "admin_review")), c(base().eq("stage", "admin_review").eq("dup_flag", true)),
-      c(base().in("stage", ["pending_approval", "approved", "rejected"])), c(base().eq("stage", "pending_approval")), c(base().eq("sppm_status", "pending")),
+      c(base().in("stage", ["pending_approval", "approved", "rejected"]).is("sppm_status", null)), c(base().eq("stage", "pending_approval")), c(base().eq("sppm_status", "pending")),
     ]).then(([queue, review, dups, result, pending, sppm]) => setN({ queue, review, dups, result, pending, sppm }));
   }, [tick]);
   // small extra line under the main number
@@ -142,7 +142,7 @@ function Work({ status, setStatus, admin, tick, onOpen, takeNext, busy }: {
         ))}
       </div>
       <TorTable key={cur.key} onOpen={onOpen} reloadKey={tick} stages={cur.stages} fifo={cur.key === "queue"}
-        mineToggle={cur.key === "review"} sppm={cur.key === "sppm"} statusFirst={cur.key === "result" || cur.key === "sppm"}
+        mineToggle={cur.key === "review"} sppm={cur.key === "sppm"} noSppm={cur.key === "result"} statusFirst={cur.key === "result" || cur.key === "sppm"}
         toolbar={cur.key === "queue" && admin ? <Button variant="sun" onClick={takeNext} loading={busy}>{t("รับงานถัดไป (FIFO)", "Take next (FIFO)")}</Button> : undefined} />
     </div>
   );
