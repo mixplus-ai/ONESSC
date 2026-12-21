@@ -8,8 +8,9 @@ import { esc, openPrintDoc, preparePrintWindow, table } from "../../../../lib/pr
 import {
   DUP_KIND_LABEL, SPPM_LABEL, bkkDate, errText, isEditDoc, signedTorUrl, type TorDocFields, type TorLetter, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
   type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorFile, type TorItem, type TorRegistration,
-  SPPM_NO_PLACEHOLDER,
+  SPPM_NO_PLACEHOLDER, torVerifyUrl,
 } from "../../../../lib/tor";
+import { qrDataUrl } from "../../../../lib/training";
 
 interface Data {
   r: TorRegistration; items: TorItem[]; reqs: TorDocRequest[]; types: TorDocType[]; files: TorFile[]; events: TorEvent[];
@@ -290,8 +291,9 @@ const LETTER_CSS = `.c{text-align:center}.ind{text-indent:13mm}.gap{margin-top:5
 
 /** Print a letter in the A4 layout of the SOLAR PPM originals: letterhead, double frame, watermark band,
  *  title, number + date on the right, body, signature over the names, stamp at the left, footer bar. */
-async function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; signed: boolean; fileName: string; approverView?: boolean }) {
+async function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; signed: boolean; fileName: string; approverView?: boolean; verifyUrl?: string }) {
   if (!w || w.closed) return;
+  const qr = o.verifyUrl ? await qrDataUrl(o.verifyUrl, 300, "#1b2a6b") : null;
   const { data: st } = await supabase.from("tor_settings").select("letter").eq("id", 1).maybeSingle();
   const L = ((st as { letter?: TorLetter } | null)?.letter ?? {}) as TorLetter;
   const [header, footer, watermark, logo, signature, stamp] = await Promise.all([
@@ -318,6 +320,7 @@ h1{text-align:center;font-size:23px;font-weight:600;margin:0 0 2mm;color:#111827
 .meta{text-align:right;margin-bottom:0}.meta div{margin:0 0 3.6mm}
 .body p{margin:0 0 3.5mm}.body table{border-collapse:collapse;width:100%;font-size:13px}.body td,.body th{border:1px solid #999;padding:2px 5px}
 ${LETTER_CSS}
+.qr{position:absolute;right:12mm;bottom:15mm;width:24mm;text-align:center;font-size:7.5px;line-height:1.25;color:#1b2a6b}.qr img{width:22mm;height:22mm;display:block;margin:0 auto 0.6mm}
 .draft{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:150px;font-weight:600;color:rgba(220,38,38,.10);transform:rotate(-28deg);pointer-events:none}
 .bar{position:sticky;top:0;z-index:5;background:#0f2a5c;color:#fff;padding:8px 12px;font:13px sans-serif}.bar button{margin-left:8px}
 @media print{html,body{background:#fff}.bar{display:none}.sheet{margin:0}}</style></head><body>
@@ -330,6 +333,7 @@ ${LETTER_CSS}
     <div class="meta">${o.no ? `<div>${esc(o.no)}</div>` : ""}${o.date ? `<div>วันที่ ${esc(thaiDate(o.date))}</div>` : ""}</div>
     <div class="body">${body}</div></div>
   ${footer ? `<div class="foot"><img src="${footer}" alt=""></div>` : ""}
+  ${qr ? `<div class="qr"><img src="${qr}" alt="QR"><div>สแกนตรวจสอบเอกสาร</div></div>` : ""}
   ${o.draft ? '<div class="draft">ร่าง</div>' : ""}
 </div></body></html>`);
   w.document.close();
@@ -419,7 +423,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
     if (edit) {
       const w = preparePrintWindow();
       await saveText();
-      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: fieldsOnly ? withDate(req.content_html ?? fromTemplate()) : box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: !!seeSign || data.r.sppm_status === "approved", approverView: !!seeSign && data.r.sppm_status !== "approved", fileName: `${f.no || type.code}-${data.r.reg_no}` });
+      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: fieldsOnly ? withDate(req.content_html ?? fromTemplate()) : box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: !!seeSign || data.r.sppm_status === "approved", approverView: !!seeSign && data.r.sppm_status !== "approved", verifyUrl: req.verify_token ? torVerifyUrl(req.verify_token) : undefined, fileName: `${f.no || type.code}-${data.r.reg_no}` });
       return;
     }
     const w = preparePrintWindow();
@@ -494,11 +498,11 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
               {saved && <p className="mt-1 text-xs text-emerald-700">{saved}</p>}
             </div>
             <Button variant="secondary" onClick={print}>{t("ดูตัวอย่าง / พิมพ์เป็น PDF", "Preview / print PDF")}</Button>
-            {!fieldsOnly && <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><input type="file" accept=".pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>}
+            {!fieldsOnly && <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><FilePick accept=".pdf,image/*" file={file} onPick={setFile} /></Field>}
           </>
         ) : (
           <Field label={t("เลือกไฟล์เอกสาร (PDF / รูป / Word / Excel) · ลูกค้าดาวน์โหลดได้เมื่อโครงการอนุมัติ", "Choose the file (PDF / image / Word / Excel) · customer downloads it once approved")} required={!req.file_path}>
-            <input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.zip" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(null); }} />
+            <FilePick accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.zip" file={file} onPick={(f) => { setFile(f); setErr(null); }} />
             {req.file_path && !file && <span className="mt-1 block text-xs text-slate-500">{t("มีไฟล์แนบอยู่แล้ว เลือกไฟล์ใหม่เพื่อแทนที่", "A file is attached; choose another to replace it")}</span>}
           </Field>
         )}
@@ -568,5 +572,24 @@ function AddDoc({ data, onAdded, onError }: { data: Data; onAdded: () => void; o
       </div>
       {ty?.is_other && <Input value={other} onChange={(e) => setOther(e.target.value)} placeholder={t("ระบุเอกสารที่ต้องการ", "Which document?")} maxLength={300} />}
     </div>
+  );
+}
+
+/** Big "choose file" button (also takes a dropped file) instead of the browser's plain file input. */
+function FilePick({ accept, file, onPick }: { accept: string; file: File | null; onPick: (f: File | null) => void }) {
+  const { t } = useT();
+  const [over, setOver] = useState(false);
+  return (
+    <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onPick(f); }}
+      className={`mt-1 flex cursor-pointer flex-wrap items-center gap-3 rounded-xl border-2 border-dashed px-4 py-3 transition ${over ? "border-navy-500 bg-navy-50" : "border-slate-300 bg-slate-50 hover:border-navy-400"}`}>
+      <input type="file" accept={accept} className="sr-only" onChange={(e) => { onPick(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+      <span className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm">
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2}><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        {file ? t("เปลี่ยนไฟล์", "Change file") : t("เลือกไฟล์", "Choose file")}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-sm text-slate-600">{file ? <b className="text-navy-900">{file.name}</b> : t("หรือลากไฟล์มาวางตรงนี้", "or drop a file here")}</span>
+      {file && <button type="button" className="text-xs text-red-600 hover:underline" onClick={(e) => { e.preventDefault(); onPick(null); }}>{t("เอาออก", "Remove")}</button>}
+    </label>
   );
 }

@@ -26,6 +26,7 @@ import Team from "./pages/public/Team";
 import Training from "./pages/public/Training";
 const CourseDetail = lazy(() => import("./pages/public/CourseDetail"));
 import VerifyCert from "./pages/public/VerifyCert";
+import VerifyTorDoc from "./pages/public/VerifyTorDoc";
 import { Loading } from "./components/ui";
 
 // back-office pages load on demand so the public site stays light
@@ -97,6 +98,7 @@ export default function App() {
             <Route path="training/course/:code" element={<CourseDetail />} />
             <Route path="verify" element={<VerifyCert />} />
             <Route path="verify/:certNo" element={<VerifyCert />} />
+            <Route path="verify/doc/:token" element={<VerifyTorDoc />} />
             <Route path="claims" element={<ClaimsInfo />} />
             <Route path="claims/how-to" element={<ClaimHowTo />} />
             <Route path="peoples-solar" element={<PeoplesSolar />} />
