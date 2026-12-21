@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, Textarea } from "../../../../components/ui";
 import { supabase } from "../../../../lib/supabase";
 import { exportXlsx } from "../../../../lib/reports";
-import { errText, useT, type TorDocType, type TorSettings } from "../../../../lib/tor";
+import { LETTER_SLOTS, errText, signedTorUrl, useT, type TorDocType, type TorLetter, type TorSettings } from "../../../../lib/tor";
 
 const IMPORT_COLS = ["legacy_reg_id", "created_at", "project_name", "project_no", "egp_no", "tor_no", "agency", "province", "district", "subdistrict",
   "project_size_kwp", "total_kwp", "company_tax_id", "company_name", "applicant_name", "applicant_email", "applicant_phone", "sales_name", "status", "decision_reason", "details"];
@@ -65,6 +65,8 @@ export function SettingsTab() {
         </div>
         <Button className="mt-4" onClick={save} loading={busy}>{t("บันทึก", "Save")}</Button>
       </Card>
+
+      <LetterCard letter={s.letter ?? {}} onSaved={(letter) => setS({ ...s, letter })} onMsg={setMsg} />
 
       <Card>
         <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold text-navy-900">{t("ประเภทเอกสาร แม่แบบ และเลขเอกสาร", "Document types, templates and numbering")}</h2>
@@ -154,6 +156,60 @@ function LegacyImport() {
       </div>
       <p className="mt-2 text-xs text-slate-500">status: approved / rejected / in_progress · created_at: {t("วันเวลาเดิม (เวลาไทย)", "original date-time (Bangkok)")}</p>
       {msg && <div className="mt-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+    </Card>
+  );
+}
+
+/** Letterhead, watermark, footer, signature and stamp for the MAF / warranty letters (SOLAR PPM layout). */
+function LetterCard({ letter, onSaved, onMsg }: { letter: TorLetter; onSaved: (l: TorLetter) => void; onMsg: (m: { tone: "green" | "red"; text: string }) => void }) {
+  const { t } = useT();
+  const [urls, setUrls] = useState<Partial<Record<keyof TorLetter, string | null>>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    Promise.all(LETTER_SLOTS.map(async (x) => [x.key, await signedTorUrl(letter[x.key])] as const)).then((l) => setUrls(Object.fromEntries(l)));
+  }, [letter]);
+  async function put(key: keyof TorLetter, file: File | null) {
+    setBusy(key);
+    try {
+      let path: string | undefined;
+      if (file) {
+        if (!/^image\//.test(file.type)) throw new Error(t("ต้องเป็นไฟล์รูปภาพ (PNG/JPG)", "Images only (PNG/JPG)"));
+        path = `letter/${key.replace("_path", "")}-${Date.now()}.${(file.name.split(".").pop() ?? "png").toLowerCase()}`;
+        const up = await supabase.storage.from("tor-files").upload(path, file, { contentType: file.type });
+        if (up.error) throw up.error;
+      }
+      const old = letter[key];
+      const next = { ...letter, [key]: path };
+      if (!path) delete next[key];
+      const { error } = await supabase.from("tor_settings").update({ letter: next }).eq("id", 1);
+      if (error) throw error;
+      if (old) await supabase.storage.from("tor-files").remove([old]);
+      onSaved(next);
+      onMsg({ tone: "green", text: t("บันทึกแล้ว", "Saved") });
+    } catch (x) { onMsg({ tone: "red", text: errText(x) }); }
+    setBusy(null);
+  }
+  return (
+    <Card>
+      <h2 className="font-semibold text-navy-900">{t("หัวกระดาษ ลายเซ็น และตราประทับ (MAF / หนังสือรับประกัน)", "Letterhead, signature and stamp (MAF / warranty)")}</h2>
+      <p className="mb-4 mt-1 text-xs text-slate-500">{t("ใช้กับแบบพิมพ์ \"แก้ไขและออกเอกสาร\" · ลายเซ็นและตราประทับจะพิมพ์ลงเอกสารเฉพาะเมื่อ SPPM อนุมัติแล้ว ก่อนหน้านั้นเป็นฉบับร่าง", "Used by \"Edit & issue\" letters · signature and stamp print only after SPPM approved")}</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {LETTER_SLOTS.map((x) => (
+          <div key={x.key} className="rounded-xl p-3 ring-1 ring-slate-200">
+            <div className="text-sm font-semibold">{t(x.th, x.en)}</div>
+            <div className="mb-2 text-xs text-slate-500">{x.hintTh}</div>
+            <div className="mb-2 flex h-20 items-center justify-center rounded-lg bg-slate-50 bg-[repeating-conic-gradient(#f1f5f9_0_25%,#fff_0_50%)] bg-[length:16px_16px]">
+              {urls[x.key] ? <img src={urls[x.key]!} alt="" className="max-h-20 max-w-full object-contain" /> : <span className="text-xs text-slate-400">{t("ยังไม่มีรูป", "No image")}</span>}
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="cursor-pointer text-xs font-semibold text-navy-700 hover:underline">{busy === x.key ? t("กำลังอัปโหลด…", "Uploading…") : letter[x.key] ? t("เปลี่ยนรูป", "Replace") : t("อัปโหลดรูป", "Upload")}
+                <input type="file" accept="image/*" className="sr-only" disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ""; if (f) put(x.key, f); }} />
+              </label>
+              {letter[x.key] && <button type="button" className="text-xs text-red-600 hover:underline" disabled={!!busy} onClick={() => put(x.key, null)}>{t("ลบ", "Remove")}</button>}
+            </div>
+          </div>
+        ))}
+      </div>
     </Card>
   );
 }

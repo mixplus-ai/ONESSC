@@ -6,7 +6,7 @@ import { PROVINCES } from "../../../../lib/provinces";
 import { supabase } from "../../../../lib/supabase";
 import { esc, openPrintDoc, preparePrintWindow, table } from "../../../../lib/printdoc";
 import {
-  DUP_KIND_LABEL, SPPM_LABEL, bkkDate, errText, isEditDoc, type TorDocFields, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
+  DUP_KIND_LABEL, SPPM_LABEL, bkkDate, errText, isEditDoc, signedTorUrl, type TorDocFields, type TorLetter, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
   type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorFile, type TorItem, type TorRegistration,
 } from "../../../../lib/tor";
 
@@ -257,23 +257,49 @@ export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], 
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => (k === "items_table" ? itemsTable : esc(vals[k] ?? "")));
 }
 
-/** Print a letter in the A4 layout of the SOLAR PPM samples: framed page, title, number + date on the right, body. */
-function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; fileName: string }) {
+/** Print a letter in the A4 layout of the SOLAR PPM samples: letterhead on top, double frame, watermark,
+ *  title, number + date on the right, bold body, signature over the names, stamp bottom-left, footer bar. */
+async function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; signed: boolean; fileName: string }) {
   if (!w || w.closed) return;
+  const { data: st } = await supabase.from("tor_settings").select("letter").eq("id", 1).maybeSingle();
+  const L = ((st as { letter?: TorLetter } | null)?.letter ?? {}) as TorLetter;
+  const [header, footer, watermark, signature, stamp] = await Promise.all([
+    signedTorUrl(L.header_path), signedTorUrl(L.footer_path), signedTorUrl(L.watermark_path),
+    o.signed ? signedTorUrl(L.signature_path) : null, o.signed ? signedTorUrl(L.stamp_path) : null,
+  ]);
+  // stamp sits at the left margin on the signature line, as on the SOLAR PPM letters
+  const sig = (stamp ? `<img class="stamp" src="${stamp}" alt="">` : "") + (signature ? `<img class="sig" src="${signature}" alt="">` : `<span class="sig-space"></span>`);
+  const body = o.body.replace(/\[\[\s*ลายเซ็น\s*\]\]/g, sig);
   w.document.open();
   w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${esc(o.fileName)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
-<style>@page{size:A4;margin:12mm}*{box-sizing:border-box}body{margin:0;font-family:Sarabun,sans-serif;font-size:15.5px;line-height:1.75;color:#111}
-.page{border:3px double #1e3a8a;min-height:270mm;padding:14mm 16mm;position:relative}
-h1{text-align:center;font-size:26px;margin:0 0 18px}.meta{text-align:right;font-weight:700;margin-bottom:14px}.meta div{margin:2px 0}
-.body p{margin:0 0 10px}.body table{border-collapse:collapse;width:100%;font-size:13px}.body td,.body th{border:1px solid #999;padding:3px 6px}
-.wm{position:fixed;top:40%;left:0;right:0;text-align:center;font-size:120px;color:rgba(220,38,38,.10);transform:rotate(-25deg);pointer-events:none}
-.bar{position:sticky;top:0;background:#0f2a5c;color:#fff;padding:8px 12px;font-family:sans-serif;font-size:13px}.bar button{margin-left:8px}
-@media print{.bar{display:none}}</style></head><body>
-<div class="bar">${o.draft ? "ร่างเอกสาร · " : ""}กด Ctrl+P แล้วเลือก "บันทึกเป็น PDF" <button onclick="print()">พิมพ์ / บันทึก PDF</button></div>
-${o.draft ? '<div class="wm">ร่าง</div>' : ""}
-<div class="page"><h1>${esc(o.title)}</h1><div class="meta">${o.no ? `<div>${esc(o.no)}</div>` : ""}${o.date ? `<div>วันที่ ${esc(thaiDate(o.date))}</div>` : ""}</div>
-<div class="body">${o.body}</div></div></body></html>`);
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#e5e7eb}
+body{font-family:Sarabun,"TH Sarabun New",sans-serif;color:#1f2937;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet{width:210mm;height:297mm;margin:0 auto;background:#fff;position:relative;overflow:hidden}
+.head{height:31mm;padding:4mm 6mm 0}.head img{width:100%;height:auto;display:block}
+.frame{position:absolute;left:6.5mm;right:6.5mm;top:32mm;bottom:10mm;border:3px double #1e2a5a}
+.wm{position:absolute;left:0;right:0;top:41%;transform:translateY(-50%);text-align:center;opacity:.09}.wm img{width:100%}
+.foot{position:absolute;left:0;bottom:0;width:62%}.foot img{width:100%;display:block}
+.stamp{position:absolute;left:0;width:46mm;margin-top:6mm}
+.content{position:absolute;left:14mm;right:14mm;top:38mm;bottom:16mm;font-weight:700;font-size:15.2px;line-height:1.78}
+h1{text-align:center;font-size:29px;font-weight:700;margin:2mm 0 6mm;color:#111827}
+.meta{text-align:right;font-size:14.5px;margin-bottom:5mm}.meta div{margin:0 0 3.5mm}
+.body p{margin:0 0 3.2mm}.body table{border-collapse:collapse;width:100%;font-size:12.5px;font-weight:400}.body td,.body th{border:1px solid #999;padding:2px 5px}
+.sig{display:inline-block;height:22mm;max-width:120mm;object-fit:contain;margin:2mm 0 -1mm}.sig-space{display:inline-block;height:20mm}
+.draft{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:150px;font-weight:700;color:rgba(220,38,38,.10);transform:rotate(-28deg);pointer-events:none}
+.bar{position:sticky;top:0;z-index:5;background:#0f2a5c;color:#fff;padding:8px 12px;font:13px sans-serif}.bar button{margin-left:8px}
+@media print{html,body{background:#fff}.bar{display:none}.sheet{margin:0}}</style></head><body>
+<div class="bar">${o.draft ? "ฉบับร่าง · " : ""}${o.signed ? "" : "ยังไม่ใส่ลายเซ็น/ตราประทับ (รอ SPPM อนุมัติ) · "}กด Ctrl+P แล้วเลือก "บันทึกเป็น PDF" ขนาด A4 ไม่มีขอบ <button onclick="print()">พิมพ์ / บันทึก PDF</button></div>
+<div class="sheet">
+  <div class="head">${header ? `<img src="${header}" alt="">` : ""}</div>
+  <div class="frame"></div>
+  ${watermark ? `<div class="wm"><img src="${watermark}" alt=""></div>` : ""}
+  <div class="content"><h1>${esc(o.title)}</h1>
+    <div class="meta">${o.no ? `<div>${esc(o.no)}</div>` : ""}${o.date ? `<div>วันที่ ${esc(thaiDate(o.date))}</div>` : ""}</div>
+    <div class="body">${body}</div></div>
+  ${footer ? `<div class="foot"><img src="${footer}" alt=""></div>` : ""}
+  ${o.draft ? '<div class="draft">ร่าง</div>' : ""}
+</div></body></html>`);
   w.document.close();
 }
 
@@ -321,7 +347,7 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
     if (edit) {
       const w = preparePrintWindow();
       await saveText();
-      printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", fileName: `${f.no || type.code}-${data.r.reg_no}` });
+      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: data.r.sppm_status === "approved", fileName: `${f.no || type.code}-${data.r.reg_no}` });
       return;
     }
     const w = preparePrintWindow();
