@@ -93,6 +93,7 @@ export interface TorDocRequest {
   issued_at: string | null;
   issued_by: string | null;
   file_path: string | null;
+  content_html: string | null;
   created_at: string;
 }
 
@@ -187,6 +188,11 @@ export const STAGE_LABEL: Record<TorStage, [string, string]> = {
 export const STAGE_TONE: Record<TorStage, "slate" | "amber" | "green" | "red" | "navy"> = {
   draft: "slate", queue: "amber", admin_review: "navy", pending_approval: "navy", approved: "green", rejected: "red",
 };
+/** MAF and the warranty letter are written by us (edit the template, then print / sign);
+ *  every other requested document is simply uploaded (datasheet, certificates, letters…). */
+export const EDIT_DOC_CODES = ["MAF", "WARRANTY"];
+export const isEditDoc = (type?: { code: string } | null) => !!type && EDIT_DOC_CODES.includes(type.code);
+
 export type TorSppm = "pending" | "approved" | "rejected";
 export const SPPM_LABEL: Record<TorSppm, [string, string, "amber" | "green" | "red"]> = {
   pending: ["รอ SPPM อนุมัติ", "Waiting for SPPM", "amber"],

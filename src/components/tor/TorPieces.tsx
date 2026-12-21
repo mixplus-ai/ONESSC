@@ -3,7 +3,7 @@ import { Badge, Select, cx } from "../ui";
 import { DISTRICTS } from "../../lib/districts";
 import { TrashIcon } from "../icons";
 import {
-  ACTION_LABEL, FIELD_LABEL, STAGE_LABEL, STAGE_TONE, STATUS_LABEL, STATUS_TONE, fmtBkk, fmtKwp, fmtSize, openTorFile, setLang, useT, type TorRegistration,
+  ACTION_LABEL, FIELD_LABEL, isEditDoc, STAGE_LABEL, STAGE_TONE, STATUS_LABEL, STATUS_TONE, fmtBkk, fmtKwp, fmtSize, openTorFile, setLang, useT, type TorRegistration,
   type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorStage, type TorStatus,
 } from "../../lib/tor";
 
@@ -89,7 +89,7 @@ export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText }: {
             </span>
             {r.status === "issued" ? <Badge tone="green">{t("ออกแล้ว", "Issued")}{r.doc_no ? ` · ${r.doc_no}` : ""}</Badge> : <Badge tone={r.status === "cancelled" ? "red" : "amber"}>{r.status === "cancelled" ? t("ยกเลิก", "Cancelled") : t("รอออกเอกสาร", "Requested")}</Badge>}
             {r.file_path && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => openTorFile(r.file_path!)}>{t("ดาวน์โหลด", "Download")}</button>}
-            {admin && onIssue && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onIssue(r)}>{r.status === "requested" ? t("ออกเอกสาร", "Issue") : t("จัดการ", "Manage")}</button>}
+            {admin && onIssue && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onIssue(r)}>{r.status !== "requested" ? t("จัดการ", "Manage") : isEditDoc(d) ? t("แก้ไขและออกเอกสาร", "Edit & issue") : t("อัปโหลดเอกสาร", "Upload")}</button>}
             {admin && onEditText && d?.is_other && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onEditText(r)}>{t("แก้ไข", "Edit")}</button>}
             {admin && onRemove && <button type="button" className="rounded p-1 text-red-600 hover:bg-red-50" onClick={() => onRemove(r)} aria-label={t("ลบ", "Remove")} title={t("ลบเอกสารนี้ออกจากคำขอ", "Remove from request")}><TrashIcon className="h-3.5 w-3.5" /></button>}
           </li>

@@ -1,5 +1,5 @@
 -- TOR: after the internal approval a project goes to SPPM for approval (tracked here),
--- and Project Lookup matches part of any number or name. Safe to run more than once.
+-- Project Lookup matches part of any number or name, and MAF / warranty wording can be edited per request. Safe to run more than once.
 
 alter table public.tor_registrations
   add column if not exists sppm_status     text,
@@ -108,5 +108,26 @@ begin
 end $$;
 revoke execute on function public.tor_lookup(text) from public, anon;
 grant execute on function public.tor_lookup(text) to authenticated;
+
+-- MAF / warranty letters: Admin edits the wording per request before printing (kept here)
+alter table public.tor_doc_requests add column if not exists content_html text;
+do $$ begin
+  alter table public.tor_doc_requests add constraint tor_docreq_content_len check (length(content_html) <= 200000);
+exception when duplicate_object then null;
+end $$;
+create or replace function public.tor_docreq_content_guard() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is not null and not public.has_perm('tor.admin') then
+    if tg_op = 'INSERT' then new.content_html := null;
+    elsif new.content_html is distinct from old.content_html then
+      raise exception 'เฉพาะ Admin แก้ไขเนื้อหาเอกสารได้' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists tor_docreq_content_guard on public.tor_doc_requests;
+create trigger tor_docreq_content_guard before insert or update on public.tor_doc_requests
+  for each row execute function public.tor_docreq_content_guard();
 
 notify pgrst, 'reload schema';

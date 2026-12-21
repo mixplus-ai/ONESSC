@@ -246,6 +246,20 @@ do $$ begin
    where t.id = d.doc_type_id and d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'DATASHEET';
   assert not found is false, 'admin removed a requested document';
 end $$;
+-- Admin keeps edited MAF wording; the customer cannot change it
+do $$ begin
+  update public.tor_doc_requests d set content_html = '<p>แก้ไขแล้ว</p>' from public.tor_doc_types t
+   where t.id = d.doc_type_id and d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
+  assert found, 'admin saved wording';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ begin
+  begin
+    update public.tor_doc_requests set content_html = 'x' where registration_id = '4e300000-0000-0000-0000-000000000001';
+    if found then raise exception 'customer edited wording'; end if;
+  exception when insufficient_privilege then null;
+  end;
+end $$;
 -- the customer cannot change documents after submitting
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
 do $$ begin

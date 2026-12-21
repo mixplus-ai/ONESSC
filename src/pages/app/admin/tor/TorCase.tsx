@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Field, Input, Loading, Modal, Select, Textarea } from "../../../../components/ui";
 import { DistrictSelect, DocList, FileList, InfoGrid, ItemsTable, Section, StageBadge, StatusBadge, Timeline } from "../../../../components/tor/TorPieces";
 import { useAuth } from "../../../../lib/auth";
@@ -6,7 +6,7 @@ import { PROVINCES } from "../../../../lib/provinces";
 import { supabase } from "../../../../lib/supabase";
 import { esc, openPrintDoc, preparePrintWindow, table } from "../../../../lib/printdoc";
 import {
-  DUP_KIND_LABEL, SPPM_LABEL, errText, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
+  DUP_KIND_LABEL, SPPM_LABEL, errText, isEditDoc, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
   type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorFile, type TorItem, type TorRegistration,
 } from "../../../../lib/tor";
 
@@ -251,21 +251,37 @@ export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], 
 function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Data; onClose: () => void; onDone: () => void }) {
   const { t, lang } = useT();
   const type = data.types.find((x) => x.id === req.doc_type_id);
+  const edit = isEditDoc(type);   // MAF / warranty: we write it; everything else is uploaded
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const title = type ? (lang === "en" && type.name_en ? type.name_en : type.name_th) : "";
+  const fromTemplate = () => type?.template_html ? fillTemplate(type.template_html, data.r, data.items, req.doc_no) : `<p>${esc(req.other_text ?? title)}</p>`;
+  useEffect(() => { if (edit && box.current) box.current.innerHTML = req.content_html ?? fromTemplate(); }, [edit]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  async function saveText() {
+    if (!box.current) return null;
+    const html = box.current.innerHTML;
+    const { error } = await supabase.from("tor_doc_requests").update({ content_html: html }).eq("id", req.id);
+    if (error) { setErr(errText(error)); return null; }
+    setSaved(t("บันทึกข้อความแล้ว", "Wording saved"));
+    return html;
+  }
   async function print() {
     if (!type) return;
     const w = preparePrintWindow();
-    const body = type.template_html ? fillTemplate(type.template_html, data.r, data.items, req.doc_no) : `<p>${esc(req.other_text ?? title)}</p>`;
+    const body = edit && box.current ? box.current.innerHTML : fromTemplate();
+    if (edit) await saveText();
     await openPrintDoc({ title: type.name_th, titleEn: type.name_en ?? undefined, docNo: req.doc_no ?? t("(ออกเลขเมื่อยืนยัน)", "(numbered on issue)"), date: new Date().toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "long" }),
       extra: [["อ้างอิง / Ref.", data.r.reg_no]], watermark: req.status === "issued" ? null : "ร่าง", body, signatures: ["ผู้มีอำนาจลงนาม / Authorized signature"], fileName: `${req.doc_no ?? type.code}-${data.r.reg_no}` }, w);
   }
   async function confirm() {
+    if (!edit && !file && !req.file_path) { setErr(t("กรุณาเลือกไฟล์เอกสารที่จะอัปโหลด", "Choose the file to upload")); return; }
     setBusy(true); setErr(null);
     try {
+      if (edit) await saveText();
       let path: string | null = null;
       if (file) path = (await uploadTorFile(data.r.id, file, "issued")).path;
       const { error } = await supabase.rpc("tor_issue_doc", { p_req: req.id, p_file_path: path });
@@ -287,25 +303,49 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
     setBusy(false);
     if (error) setErr(errText(error)); else onDone();
   }
+  const issueLabel = req.status === "issued" ? t("บันทึก", "Save") : edit ? t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)") : t("อัปโหลดและส่งให้ลูกค้า", "Upload & issue");
   return (
-    <Modal open onClose={onClose} title={`${t("ออกเอกสาร", "Issue document")}: ${title}`}
+    <Modal open onClose={onClose} wide={edit} title={`${edit ? t("แก้ไขและออกเอกสาร", "Edit & issue") : t("อัปโหลดเอกสาร", "Upload document")}: ${title}`}
       footer={<>
         {req.status === "issued" && <Button variant="ghost" onClick={() => setStatus("requested")} disabled={busy}>{t("ย้อนกลับเป็นรอออก", "Take back")}</Button>}
         {req.status !== "cancelled" && <Button variant="ghost" className="text-red-600" onClick={() => setStatus("cancelled")} disabled={busy}>{t("ยกเลิกเอกสาร", "Cancel document")}</Button>}
         {req.status === "cancelled" && <Button variant="secondary" onClick={() => setStatus("requested")} disabled={busy}>{t("เปิดคำขอใหม่", "Reopen")}</Button>}
         <Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button>
-        {req.status !== "cancelled" && <Button onClick={confirm} loading={busy}>{req.status === "issued" ? t("บันทึก", "Save") : t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)")}</Button>}
+        {req.status !== "cancelled" && <Button onClick={confirm} loading={busy}>{issueLabel}</Button>}
       </>}>
       <div className="space-y-4 text-sm">
         {req.status === "cancelled" && <Alert>{t("เอกสารนี้ถูกยกเลิกแล้ว กด \"เปิดคำขอใหม่\" เพื่อออกเอกสารอีกครั้ง", "This document was cancelled. Reopen it to issue again.")}</Alert>}
         {req.other_text && <p>{t("ลูกค้าระบุ", "Customer asked for")}: <b>{req.other_text}</b></p>}
         <p>{t("เลขเอกสาร", "Document no.")}: <b className="font-mono">{req.doc_no ?? (type?.number_prefix ? `${type.number_prefix}-YYYY-NNNN (${t("ออกอัตโนมัติ", "auto")})` : t("ไม่มีเลข", "none"))}</b></p>
-        <Button variant="secondary" onClick={print}>{t("พิมพ์ / บันทึกเป็น PDF จากแม่แบบ", "Print / save PDF from template")}</Button>
-        <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><input type="file" accept=".pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
+        {edit ? (
+          <>
+            <div>
+              <div className="mb-1 flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-navy-900">{t("แก้ไขข้อความในเอกสาร", "Edit the wording")}</span>
+                <span className="text-xs text-slate-500">{t("คลิกในกรอบแล้วพิมพ์แก้ได้เลย", "Click inside the box to edit")}</span>
+                <span className="ml-auto flex gap-2">
+                  <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => { if (box.current && confirmReset()) box.current.innerHTML = fromTemplate(); }}>{t("ดึงจากแม่แบบใหม่", "Reset from template")}</Button>
+                  <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={saveText}>{t("บันทึกข้อความ", "Save wording")}</Button>
+                </span>
+              </div>
+              <div ref={box} contentEditable suppressContentEditableWarning onInput={() => setSaved(null)}
+                className="max-h-[50vh] min-h-[12rem] overflow-y-auto rounded-xl bg-white p-4 leading-relaxed ring-1 ring-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-500 [&_table]:w-full [&_td]:border [&_td]:border-slate-200 [&_td]:px-2 [&_th]:border [&_th]:border-slate-200 [&_th]:px-2" />
+              {saved && <p className="mt-1 text-xs text-emerald-700">{saved}</p>}
+            </div>
+            <Button variant="secondary" onClick={print}>{t("พิมพ์ / บันทึกเป็น PDF (ตามข้อความที่แก้)", "Print / save PDF (edited wording)")}</Button>
+            <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><input type="file" accept=".pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
+          </>
+        ) : (
+          <Field label={t("เลือกไฟล์เอกสาร (PDF / รูป / Word / Excel) · ลูกค้าดาวน์โหลดได้เมื่อโครงการอนุมัติ", "Choose the file (PDF / image / Word / Excel) · customer downloads it once approved")} required={!req.file_path}>
+            <input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.zip" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(null); }} />
+            {req.file_path && !file && <span className="mt-1 block text-xs text-slate-500">{t("มีไฟล์แนบอยู่แล้ว เลือกไฟล์ใหม่เพื่อแทนที่", "A file is attached; choose another to replace it")}</span>}
+          </Field>
+        )}
         {err && <Alert>{err}</Alert>}
       </div>
     </Modal>
   );
+  function confirmReset() { return window.confirm(t("แทนข้อความที่แก้ไว้ด้วยแม่แบบ?", "Replace the edited wording with the template?")); }
 }
 
 /** Admin: change the sales in charge (logged in the history as an edit). */
