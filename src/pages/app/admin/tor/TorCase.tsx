@@ -1,0 +1,247 @@
+import { useEffect, useState } from "react";
+import { Alert, Badge, Button, Field, Input, Loading, Modal, Select, Textarea } from "../../../../components/ui";
+import { DocList, FileList, InfoGrid, ItemsTable, Section, StageBadge, StatusBadge, Timeline } from "../../../../components/tor/TorPieces";
+import { useAuth } from "../../../../lib/auth";
+import { PROVINCES } from "../../../../lib/provinces";
+import { supabase } from "../../../../lib/supabase";
+import { esc, openPrintDoc, preparePrintWindow, table } from "../../../../lib/printdoc";
+import {
+  DUP_KIND_LABEL, errText, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
+  type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorFile, type TorItem, type TorRegistration,
+} from "../../../../lib/tor";
+
+interface Data {
+  r: TorRegistration; items: TorItem[]; reqs: TorDocRequest[]; types: TorDocType[]; files: TorFile[]; events: TorEvent[];
+  dups: (TorDuplicate & { match?: Pick<TorRegistration, "id" | "reg_no" | "project_name" | "project_no" | "egp_no" | "agency" | "province" | "status" | "company_name" | "submitted_at" | "legacy_reg_id"> })[];
+  names: Map<string, string>;
+}
+
+export async function loadCase(id: string): Promise<Data | null> {
+  const [r, it, rq, ty, fl, ev, du] = await Promise.all([
+    supabase.from("tor_registrations").select("*").eq("id", id).maybeSingle(),
+    supabase.from("tor_registration_items").select("*").eq("registration_id", id).order("sort"),
+    supabase.from("tor_doc_requests").select("*").eq("registration_id", id),
+    supabase.from("tor_doc_types").select("*").order("sort"),
+    supabase.from("tor_files").select("*").eq("registration_id", id).order("created_at"),
+    supabase.from("tor_events").select("*").eq("registration_id", id).order("created_at"),
+    supabase.from("tor_duplicates").select("*").eq("registration_id", id).order("score", { ascending: false }),
+  ]);
+  if (!r.data) return null;
+  const dups = (du.data ?? []) as Data["dups"];
+  if (dups.length) {
+    const { data: m } = await supabase.from("tor_registrations")
+      .select("id, reg_no, project_name, project_no, egp_no, agency, province, status, company_name, submitted_at, legacy_reg_id").in("id", dups.map((d) => d.match_id));
+    const by = new Map(((m ?? []) as NonNullable<Data["dups"][number]["match"]>[]).map((x) => [x.id, x]));
+    dups.forEach((d) => { d.match = by.get(d.match_id); });
+  }
+  const events = (ev.data ?? []) as TorEvent[];
+  const reg = r.data as TorRegistration;
+  const names = await loadNames([...events.map((e) => e.actor_id), reg.reviewer_id, reg.forwarded_by, reg.decided_by]);
+  return { r: reg, items: (it.data ?? []) as TorItem[], reqs: (rq.data ?? []) as TorDocRequest[], types: (ty.data ?? []) as TorDocType[], files: (fl.data ?? []) as TorFile[], events, dups, names };
+}
+
+/** Back-office view of one registration with the actions the signed-in role may take at this stage. */
+export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+  const { t, lang } = useT();
+  const { profile, can, isAdmin } = useAuth();
+  const [cur, setCur] = useState(id);
+  const [d, setD] = useState<Data | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [edit, setEdit] = useState<Partial<TorRegistration> | null>(null);
+  const [issue, setIssue] = useState<TorDocRequest | null>(null);
+  const [decide, setDecide] = useState<"approved" | "rejected" | "back" | null>(null);
+
+  const reload = () => loadCase(cur).then(setD);
+  useEffect(() => { setD(undefined); setEdit(null); setErr(null); reload(); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const admin = can("tor.admin");
+  const approver = can("tor.approve");
+  async function run(fn: string, args: Record<string, unknown>) {
+    setBusy(true); setErr(null);
+    const { error } = await supabase.rpc(fn, args);
+    setBusy(false);
+    if (error) { setErr(errText(error)); return false; }
+    setNote(""); setDecide(null);
+    await reload(); onChanged();
+    return true;
+  }
+  async function saveEdit() {
+    if (!edit) return;
+    setBusy(true); setErr(null);
+    const { error } = await supabase.from("tor_registrations").update(edit).eq("id", cur);
+    setBusy(false);
+    if (error) { setErr(errText(error)); return; }
+    setEdit(null); await reload(); onChanged();
+  }
+
+  if (d === undefined) return <Modal open onClose={onClose} title="TOR" wide><Loading /></Modal>;
+  if (d === null) return <Modal open onClose={onClose} title="TOR"><Alert>{t("ไม่พบรายการ", "Not found")}</Alert></Modal>;
+  const r = d.r;
+  const mineReview = r.reviewer_id === profile?.id || isAdmin;
+  const openDups = d.dups.filter((x) => x.status === "open");
+  const canEdit = admin && (r.stage === "queue" || r.stage === "admin_review");
+
+  const footer = (
+    <>
+      {admin && r.stage === "queue" && <Button onClick={() => run("tor_take", { p_id: r.id })} loading={busy}>{t("รับเรื่องเข้าตรวจสอบ", "Take for review")}</Button>}
+      {admin && r.stage === "admin_review" && mineReview && <>
+        <Button variant="secondary" onClick={() => run("tor_release", { p_id: r.id, p_note: note || null })} disabled={busy}>{t("คืนเข้าคิว", "Return to queue")}</Button>
+        <Button variant="sun" onClick={() => run("tor_forward", { p_id: r.id, p_note: note || null })} loading={busy} disabled={openDups.length > 0}>{t("ส่งต่อผู้อนุมัติ", "Forward to approver")}</Button>
+      </>}
+      {approver && r.stage === "pending_approval" && <>
+        <Button variant="secondary" onClick={() => setDecide("back")} disabled={busy}>{t("ส่งกลับให้ตรวจเพิ่ม", "Send back")}</Button>
+        <Button variant="danger" onClick={() => setDecide("rejected")} disabled={busy}>{t("ไม่อนุมัติ", "Reject")}</Button>
+        <Button onClick={() => setDecide("approved")} disabled={busy}>{t("อนุมัติ", "Approve")}</Button>
+      </>}
+      <Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button>
+    </>
+  );
+
+  return (
+    <Modal open onClose={onClose} title={`${r.reg_no ?? t("ฉบับร่าง", "Draft")} · ${r.project_name ?? ""}`} wide footer={footer}>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <StageBadge stage={r.stage} /><StatusBadge status={r.status} />
+          {r.dup_flag && <Badge tone="red">{t("อาจซ้ำ", "Possible duplicate")} {openDups.length}</Badge>}
+          {r.source === "solar_ppm" && <Badge>SOLAR PPM {r.legacy_reg_id}</Badge>}
+          <span className="text-xs text-slate-500">{t("ส่งเมื่อ", "Submitted")} {fmtBkk(r.legacy_created_at ?? r.submitted_at, lang)}{r.reviewer_id ? ` · ${t("ผู้ตรวจ", "Reviewer")}: ${d.names.get(r.reviewer_id) ?? "-"}` : ""}</span>
+        </div>
+        {err && <Alert>{err}</Alert>}
+        {(admin && r.stage === "admin_review" && mineReview) && (
+          <Field label={t("บันทึกถึงผู้อนุมัติ (ไม่บังคับ)", "Note to the approver (optional)")}><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        )}
+        {admin && r.stage === "admin_review" && openDups.length > 0 && <Alert tone="amber">{t("ต้องตรวจรายการที่อาจซ้ำด้านล่างให้ครบก่อนส่งต่อ (ระบบไม่ปฏิเสธอัตโนมัติ)", "Check the possible duplicates below before forwarding (nothing is rejected automatically)")}</Alert>}
+
+        {d.dups.length > 0 && (
+          <Section title={`Duplicate Check (${openDups.length} ${t("รอตรวจ", "open")})`}>
+            <ul className="divide-y divide-slate-100 text-sm">
+              {d.dups.map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center gap-2 py-2">
+                  <Badge tone={x.kind === "name" ? "amber" : "red"}>{DUP_KIND_LABEL[x.kind][lang === "en" ? 1 : 0]} {x.kind === "name" ? `${Math.round(x.score * 100)}%` : ""}</Badge>
+                  <button type="button" className="min-w-0 flex-1 text-left hover:underline" onClick={() => setCur(x.match_id)}>
+                    <span className="font-mono text-xs">{x.match?.reg_no ?? "?"}</span> · <span className="font-medium">{x.match?.project_name}</span>
+                    <span className="block text-xs text-slate-500">{[x.match?.project_no, x.match?.egp_no, x.match?.agency, x.match?.province, x.match?.company_name].filter(Boolean).join(" · ")}</span>
+                  </button>
+                  {x.status === "open" && admin ? <>
+                    <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => run("tor_resolve_duplicate", { p_dup: x.id, p_status: "not_duplicate", p_note: null })}>{t("ไม่ซ้ำ", "Not duplicate")}</Button>
+                    <Button variant="danger" className="!px-2.5 !py-1 text-xs" onClick={() => run("tor_resolve_duplicate", { p_dup: x.id, p_status: "duplicate", p_note: null })}>{t("ซ้ำจริง", "Duplicate")}</Button>
+                  </> : <Badge tone={x.status === "duplicate" ? "red" : x.status === "open" ? "amber" : "green"}>{x.status === "duplicate" ? t("ซ้ำจริง", "Duplicate") : x.status === "open" ? t("รอตรวจ", "Open") : t("ไม่ซ้ำ", "Not duplicate")}</Badge>}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        <Section title={t("ผู้สมัครและบริษัท", "Applicant & company")}>
+          <InfoGrid rows={[[t("ชื่อ", "Name"), r.applicant_name], [t("อีเมล", "E-mail"), r.applicant_email], [t("โทร", "Phone"), r.applicant_phone], [t("ตำแหน่ง", "Position"), r.applicant_position], [t("บริษัท", "Company"), r.company_name], [t("เลขผู้เสียภาษี", "Tax ID"), r.company_tax_id]]} />
+        </Section>
+
+        <Section title={t("โครงการ", "Project")} actions={canEdit && !edit ? <Button variant="secondary" className="!py-1.5 text-xs" onClick={() => setEdit({ project_name: r.project_name, project_no: r.project_no, egp_no: r.egp_no, tor_no: r.tor_no, agency: r.agency, province: r.province, district: r.district, subdistrict: r.subdistrict, project_size_kwp: r.project_size_kwp, details: r.details, review_note: r.review_note })}>{t("แก้ไข", "Edit")}</Button> : undefined}>
+          {edit ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(["project_name", "project_no", "egp_no", "tor_no", "agency", "district", "subdistrict"] as const).map((k) => (
+                <Field key={k} label={k}><Input value={(edit[k] as string) ?? ""} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></Field>
+              ))}
+              <Field label="province"><Select value={edit.province ?? ""} onChange={(e) => setEdit({ ...edit, province: e.target.value })}>{PROVINCES.map((p) => <option key={p}>{p}</option>)}</Select></Field>
+              <Field label="project_size_kwp"><Input type="number" value={edit.project_size_kwp ?? ""} onChange={(e) => setEdit({ ...edit, project_size_kwp: e.target.value === "" ? null : Number(e.target.value) })} /></Field>
+              <div className="sm:col-span-2"><Field label="details"><Textarea rows={2} value={edit.details ?? ""} onChange={(e) => setEdit({ ...edit, details: e.target.value })} /></Field></div>
+              <div className="sm:col-span-2"><Field label={t("บันทึกการตรวจ (ภายใน)", "Review note (internal)")}><Textarea rows={2} value={edit.review_note ?? ""} onChange={(e) => setEdit({ ...edit, review_note: e.target.value })} /></Field></div>
+              <div className="flex gap-2 sm:col-span-2"><Button onClick={saveEdit} loading={busy}>{t("บันทึก (เก็บประวัติการแก้ไข)", "Save (change is logged)")}</Button><Button variant="ghost" onClick={() => setEdit(null)}>{t("ยกเลิก", "Cancel")}</Button></div>
+            </div>
+          ) : (
+            <InfoGrid rows={[
+              [t("หน่วยงาน", "Agency"), r.agency], [t("เลขโครงการ", "Project no."), r.project_no], [t("เลข e-GP", "e-GP no."), r.egp_no], [t("เลข TOR", "TOR no."), r.tor_no],
+              [t("ที่ตั้ง", "Location"), [r.subdistrict, r.district, r.province].filter(Boolean).join(" · ")], [t("ขนาดโครงการ", "Project size"), r.project_size_kwp != null ? fmtKwp(r.project_size_kwp) : null],
+              [t("รายละเอียด", "Details"), r.details], [t("บันทึกการตรวจ", "Review note"), r.review_note],
+              ...(r.decision_reason ? [[t("เหตุผลการพิจารณา", "Decision reason"), r.decision_reason] as [string, string]] : []),
+            ]} />
+          )}
+        </Section>
+
+        <Section title={`${t("สินค้า", "Products")} · ${fmtKwp(r.total_kwp)}`}><ItemsTable items={d.items} /></Section>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Section title={t("เอกสารที่ขอ", "Requested documents")}>
+            <DocList reqs={d.reqs} types={d.types} admin={admin} onIssue={setIssue} />
+            {r.doc_note && <p className="mt-2 text-xs text-slate-600">{r.doc_note}</p>}
+          </Section>
+          <Section title={t("ไฟล์แนบ", "Files")} actions={admin ? (
+            <label className="cursor-pointer text-xs font-semibold text-navy-700 hover:underline">+ {t("ไฟล์ภายใน", "Internal file")}
+              <input type="file" multiple className="sr-only" onChange={async (e) => { const l = e.target.files; e.target.value = ""; if (!l) return; try { for (const f of Array.from(l)) await uploadTorFile(r.id, f, "internal"); reload(); } catch (x) { setErr(errText(x)); } }} />
+            </label>) : undefined}>
+            <FileList files={d.files} />
+          </Section>
+        </div>
+        <Section title={t("ประวัติและ Audit Trail", "History & audit trail")}><Timeline events={d.events} names={d.names} /></Section>
+      </div>
+
+      {decide && (
+        <Modal open onClose={() => setDecide(null)} title={decide === "approved" ? t("ยืนยันอนุมัติ", "Approve") : decide === "rejected" ? t("ไม่อนุมัติ", "Reject") : t("ส่งกลับให้ Admin ตรวจเพิ่ม", "Send back to Admin")}
+          footer={<><Button variant="ghost" onClick={() => setDecide(null)}>{t("ยกเลิก", "Cancel")}</Button>
+            <Button variant={decide === "rejected" ? "danger" : "primary"} loading={busy}
+              onClick={() => decide === "back" ? run("tor_send_back", { p_id: r.id, p_note: note }) : run("tor_decide", { p_id: r.id, p_decision: decide, p_reason: note || null })}>
+              {t("ยืนยัน", "Confirm")}</Button></>}>
+          <Field label={decide === "approved" ? t("หมายเหตุถึงลูกค้า (ไม่บังคับ)", "Note to the customer (optional)") : decide === "rejected" ? t("เหตุผลที่ไม่อนุมัติ (ส่งให้ลูกค้าทางอีเมล)", "Reason (e-mailed to the customer)") : t("สิ่งที่ต้องตรวจเพิ่ม", "What to check")} required={decide !== "approved"}>
+            <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+          </Field>
+          {err && <div className="mt-3"><Alert>{err}</Alert></div>}
+        </Modal>
+      )}
+      {issue && <IssueDoc req={issue} data={d} onClose={() => setIssue(null)} onDone={() => { setIssue(null); reload(); onChanged(); }} />}
+    </Modal>
+  );
+}
+
+/** Fill a document type's template with the registration's data. */
+export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], docNo: string | null) {
+  const itemsTable = table([["#", "c"], ["สินค้า / Product"], ["SKU", "m"], ["จำนวน / Qty", "r"], ["kWp", "r"]],
+    items.map((i, n) => [n + 1, i.product_name, i.sku ?? "-", Number(i.qty).toLocaleString(), Number(i.kwp ?? 0).toLocaleString("en-US", { maximumFractionDigits: 3 })]),
+    { foot: ["", "รวม / Total", "", "", Number(r.total_kwp).toLocaleString("en-US", { maximumFractionDigits: 3 })] });
+  const vals: Record<string, string> = {
+    reg_no: r.reg_no ?? "", project_name: r.project_name ?? "", project_no: r.project_no ?? "-", egp_no: r.egp_no ?? "-", tor_no: r.tor_no ?? "-",
+    agency: r.agency ?? "", province: r.province ?? "", district: r.district ?? "", subdistrict: r.subdistrict ?? "", company_name: r.company_name ?? "",
+    tax_id: r.company_tax_id ?? "", applicant_name: r.applicant_name ?? "", total_kwp: Number(r.total_kwp).toLocaleString("en-US", { maximumFractionDigits: 3 }), doc_no: docNo ?? "",
+  };
+  return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => (k === "items_table" ? itemsTable : esc(vals[k] ?? "")));
+}
+
+function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Data; onClose: () => void; onDone: () => void }) {
+  const { t, lang } = useT();
+  const type = data.types.find((x) => x.id === req.doc_type_id);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const title = type ? (lang === "en" && type.name_en ? type.name_en : type.name_th) : "";
+
+  async function print() {
+    if (!type) return;
+    const w = preparePrintWindow();
+    const body = type.template_html ? fillTemplate(type.template_html, data.r, data.items, req.doc_no) : `<p>${esc(req.other_text ?? title)}</p>`;
+    await openPrintDoc({ title: type.name_th, titleEn: type.name_en ?? undefined, docNo: req.doc_no ?? t("(ออกเลขเมื่อยืนยัน)", "(numbered on issue)"), date: new Date().toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "long" }),
+      extra: [["อ้างอิง / Ref.", data.r.reg_no]], watermark: req.status === "issued" ? null : "ร่าง", body, signatures: ["ผู้มีอำนาจลงนาม / Authorized signature"], fileName: `${req.doc_no ?? type.code}-${data.r.reg_no}` }, w);
+  }
+  async function confirm() {
+    setBusy(true); setErr(null);
+    try {
+      let path: string | null = null;
+      if (file) path = (await uploadTorFile(data.r.id, file, "issued")).path;
+      const { error } = await supabase.rpc("tor_issue_doc", { p_req: req.id, p_file_path: path });
+      if (error) throw error;
+      onDone();
+    } catch (x) { setErr(errText(x)); }
+    setBusy(false);
+  }
+  return (
+    <Modal open onClose={onClose} title={`${t("ออกเอกสาร", "Issue document")}: ${title}`}
+      footer={<><Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button><Button onClick={confirm} loading={busy}>{req.status === "issued" ? t("บันทึก", "Save") : t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)")}</Button></>}>
+      <div className="space-y-4 text-sm">
+        {req.other_text && <p>{t("ลูกค้าระบุ", "Customer asked for")}: <b>{req.other_text}</b></p>}
+        <p>{t("เลขเอกสาร", "Document no.")}: <b className="font-mono">{req.doc_no ?? (type?.number_prefix ? `${type.number_prefix}-YYYY-NNNN (${t("ออกอัตโนมัติ", "auto")})` : t("ไม่มีเลข", "none"))}</b></p>
+        <Button variant="secondary" onClick={print}>{t("พิมพ์ / บันทึกเป็น PDF จากแม่แบบ", "Print / save PDF from template")}</Button>
+        <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><input type="file" accept=".pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
+        {err && <Alert>{err}</Alert>}
+      </div>
+    </Modal>
+  );
+}

@@ -3,7 +3,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
 import { ROLE_LABEL } from "../lib/types";
-import { AcademicIcon, BarcodeIcon, BoxIcon, BuildingIcon, CartIcon, ChartIcon, EditIcon, FileIcon, GiftIcon, HomeIcon, ImageIcon, InboxIcon, KeyIcon, LogIcon, LogoutIcon, MailIcon, MegaphoneIcon, MenuIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, UserIcon, UsersIcon, WarehouseIcon, WrenchIcon, XIcon, TruckIcon, LayoutIcon, SearchIcon } from "./icons";
+import { AcademicIcon, BarcodeIcon, BoxIcon, BuildingIcon, CartIcon, ChartIcon, EditIcon, FileIcon, GiftIcon, HomeIcon, ImageIcon, InboxIcon, KeyIcon, LogIcon, LogoutIcon, MailIcon, MegaphoneIcon, MenuIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, UserIcon, UsersIcon, WarehouseIcon, WrenchIcon, XIcon, TruckIcon, LayoutIcon, SearchIcon, ClipboardIcon, CopyIcon, EyeIcon, ClockIcon, CheckCircleIcon } from "./icons";
 import { useCart } from "../lib/cart";
 import { Logo } from "./PublicLayout";
 import { Alert, Loading, cx } from "./ui";
@@ -85,7 +85,13 @@ export default function AppLayout() {
         { to: "/app/claims", label: "งานเคลมของฉัน", icon: WrenchIcon, show: true },
         { to: "/app/warranty", label: "ตรวจสอบประกัน", icon: ShieldIcon, show: true },
         { to: "/app/points", label: "แต้มและของรางวัล", icon: GiftIcon, show: true },
+        { to: "/app/tor", label: "TOR Project Registration", icon: ClipboardIcon, show: true },
   ];
+  // TOR back office: Sales sees Project Lookup only; Admin / Approver see the work menus
+  const torAdmin = can("tor.admin");
+  const torApprove = can("tor.approve");
+  const torAny = torAdmin || torApprove;
+  const tor = (tab: string, label: string, show: boolean, icon: Item["icon"] = ClipboardIcon): Item => ({ to: `/app/admin/tor/${tab}`, label, icon, show });
   // Staff/Admin: their own customer pages fold into a collapsible "ของฉัน" group so work menus come first
   const groups: { title?: string; items: Item[]; fold?: boolean }[] = ([
     {
@@ -132,6 +138,24 @@ export default function AppLayout() {
         { to: "/app/admin/training", label: "อบรมและกิจกรรม", icon: AcademicIcon, show: can("training.view") || can("courses") },
         { to: "/app/admin/company-points", label: "แต้มบริษัท", icon: StarIcon, show: can("company_points") },
         { to: "/app/admin/points", label: "แต้มส่วนตัวและของรางวัล", icon: GiftIcon, show: can("rewards") },
+      ],
+    },
+    {
+      title: "TOR Project Registration",
+      items: [
+        tor("overview", "Overview Dashboard", torAny, ChartIcon),
+        tor("all", "All Registrations", torAny, TableIcon),
+        tor("lookup", "Project Lookup", torAny || can("tor.lookup"), SearchIcon),
+        tor("queue", "Registration Queue", torAdmin, InboxIcon),
+        tor("duplicates", "Duplicate Check", torAdmin, CopyIcon),
+        tor("review", "Admin Review", torAdmin, EyeIcon),
+        tor("pending", "Pending Approval", torAny, ClockIcon),
+        tor("approved", "Approved Projects", torAny, CheckCircleIcon),
+        tor("rejected", "Rejected Projects", torAny, XIcon),
+        tor("documents", "Document Requests", torAdmin, FileIcon),
+        tor("reports", "Reports & Export", torAny, ChartIcon),
+        tor("logs", "Activity Logs", torAdmin, LogIcon),
+        tor("settings", "TOR Settings", can("tor.settings"), KeyIcon),
       ],
     },
     {

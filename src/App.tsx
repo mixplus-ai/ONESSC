@@ -67,6 +67,10 @@ const PdpaAdmin = lazy(() => import("./pages/app/admin/pdpa/PdpaAdmin"));
 const SitePages = lazy(() => import("./pages/app/admin/site/SitePages"));
 const SiteEditor = lazy(() => import("./pages/app/admin/site/SiteEditor"));
 const SitePreview = lazy(() => import("./pages/app/admin/site/SitePreview"));
+const MyTor = lazy(() => import("./pages/app/tor/MyTor"));
+const TorForm = lazy(() => import("./pages/app/tor/TorForm"));
+const TorView = lazy(() => import("./pages/app/tor/TorView"));
+const TorAdmin = lazy(() => import("./pages/app/admin/tor/TorAdmin"));
 
 export default function App() {
   return (
@@ -117,6 +121,12 @@ export default function App() {
             <Route path="claims" element={<MyClaims />} />
             <Route path="warranty" element={<WarrantyCheck />} />
             <Route path="claims/new" element={<NewClaim />} />
+            <Route path="tor" element={<MyTor />} />
+            <Route path="tor/new" element={<TorForm />} />
+            <Route path="tor/:id/edit" element={<TorForm />} />
+            <Route path="tor/:id" element={<TorView />} />
+            <Route path="admin/tor" element={<TorAdmin />} />
+            <Route path="admin/tor/:tab" element={<TorAdmin />} />
             <Route path="admin/claims" element={<ClaimsAdmin />} />
             <Route path="admin/training" element={<TrainingAdmin />} />
             <Route path="admin/company-points" element={<CompanyPoints />} />

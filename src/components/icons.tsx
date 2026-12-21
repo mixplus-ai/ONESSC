@@ -106,3 +106,4 @@ export const LayersIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><pat
 export const ChevronRightIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M9 6l6 6-6 6" /></svg>;
 export const ChevronDownIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M6 9l6 6 6-6" /></svg>;
 export const ParentIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M9 20v-9a4 4 0 014-4h7M16 3l4 4-4 4" /></svg>;
+export const ClipboardIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3" /></svg>;

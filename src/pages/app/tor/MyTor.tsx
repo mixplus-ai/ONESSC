@@ -1,0 +1,60 @@
+import { Link } from "react-router-dom";
+import { Alert, ButtonLink, Card, Empty, Loading, PageTitle } from "../../../components/ui";
+import { LangToggle, StatusBadge } from "../../../components/tor/TorPieces";
+import { useAuth } from "../../../lib/auth";
+import { useRows } from "../../../lib/content";
+import { supabase } from "../../../lib/supabase";
+import { fmtBkk, fmtKwp, useT, type TorRegistration } from "../../../lib/tor";
+import { PlusIcon } from "../../../components/icons";
+
+/** Customer portal: my TOR project registrations, newest first. */
+export default function MyTor() {
+  const { t, lang } = useT();
+  const { profile } = useAuth();
+  const linked = profile?.company_status === "approved" && !!profile.company_id;
+  const { rows, loading } = useRows<TorRegistration>(
+    () => supabase.from("tor_registrations").select("*").eq("user_id", profile?.id ?? "").order("created_at", { ascending: false }),
+    [profile?.id],
+  );
+  return (
+    <div className="space-y-6">
+      <PageTitle
+        title="TOR Project Registration"
+        subtitle={t("ลงทะเบียนโครงการภาครัฐ (TOR / e-GP) เพื่อขอเอกสารประกอบการยื่นซอง และติดตามผลการพิจารณา", "Register government projects (TOR / e-GP), request supporting documents and track the result")}
+        actions={<><LangToggle />{linked && <ButtonLink to="/app/tor/new" variant="sun"><PlusIcon className="h-4 w-4" />{t("ลงทะเบียนโครงการใหม่", "New registration")}</ButtonLink>}</>}
+      />
+      {!linked && (
+        <Alert tone="amber">
+          {profile?.company_status === "pending"
+            ? t("บัญชีของคุณรอทีมงานอนุมัติการผูกบริษัท เมื่ออนุมัติแล้วจึงลงทะเบียนโครงการได้", "Your company link is waiting for approval. You can register projects once it is approved.")
+            : t("ก่อนลงทะเบียนโครงการ กรุณาผูกบัญชีกับบริษัท (เลขผู้เสียภาษี) ในหน้าข้อมูลส่วนตัว", "Before registering a project, link your account to your company (tax ID) on your profile page.")}{" "}
+          <Link to="/app/profile" className="font-semibold underline">{t("ไปที่ข้อมูลส่วนตัว", "Go to profile")}</Link>
+        </Alert>
+      )}
+      {loading ? <Loading /> : !rows.length ? (
+        <Empty>{t("ยังไม่มีการลงทะเบียนโครงการ", "No registrations yet")}</Empty>
+      ) : (
+        <div className="grid gap-3">
+          {rows.map((r) => (
+            <Link key={r.id} to={r.status === "draft" ? `/app/tor/${r.id}/edit` : `/app/tor/${r.id}`}>
+              <Card className="!p-4 transition hover:ring-navy-200">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs text-slate-500">{r.reg_no ?? t("ฉบับร่าง (ยังไม่ส่ง)", "Draft (not submitted)")}</p>
+                    <p className="mt-0.5 font-semibold text-navy-900">{r.project_name || t("(ยังไม่ระบุชื่อโครงการ)", "(no project name yet)")}</p>
+                    <p className="mt-0.5 text-sm text-slate-500">{[r.agency, r.province].filter(Boolean).join(" · ") || "-"} · {fmtKwp(r.total_kwp)}</p>
+                  </div>
+                  <div className="text-right">
+                    <StatusBadge status={r.status} />
+                    <p className="mt-1 text-xs text-slate-500">{r.submitted_at ? `${t("ส่งเมื่อ", "Submitted")} ${fmtBkk(r.submitted_at, lang)}` : `${t("แก้ไขล่าสุด", "Updated")} ${fmtBkk(r.updated_at, lang)}`}</p>
+                  </div>
+                </div>
+                {r.status === "rejected" && r.decision_reason && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{t("เหตุผล", "Reason")}: {r.decision_reason}</p>}
+              </Card>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

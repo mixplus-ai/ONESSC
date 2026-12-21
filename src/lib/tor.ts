@@ -1,0 +1,329 @@
+// TOR Project Registration: shared types, Thai/English labels, Bangkok dates, files and kWp helpers.
+// Workflow rules live in the database (migration 20261221000074): tor_submit, tor_take_next, tor_forward, tor_decide …
+import { useSyncExternalStore } from "react";
+import { supabase } from "./supabase";
+
+export type TorStatus = "draft" | "in_progress" | "approved" | "rejected";
+export type TorStage = "draft" | "queue" | "admin_review" | "pending_approval" | "approved" | "rejected";
+
+export interface TorRegistration {
+  id: string;
+  reg_no: string | null;
+  status: TorStatus;
+  stage: TorStage;
+  user_id: string | null;
+  company_id: string | null;
+  client_token: string | null;
+  applicant_name: string | null;
+  applicant_email: string | null;
+  applicant_phone: string | null;
+  applicant_position: string | null;
+  company_name: string | null;
+  company_tax_id: string | null;
+  project_name: string | null;
+  project_no: string | null;
+  egp_no: string | null;
+  tor_no: string | null;
+  agency: string | null;
+  province: string | null;
+  district: string | null;
+  subdistrict: string | null;
+  project_size_kwp: number | null;
+  details: string | null;
+  total_kwp: number;
+  doc_note: string | null;
+  submitted_at: string | null;
+  queue_seq: number | null;
+  dup_flag: boolean;
+  reviewer_id: string | null;
+  review_started_at: string | null;
+  review_note: string | null;
+  forwarded_by: string | null;
+  forwarded_at: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_reason: string | null;
+  source: "portal" | "solar_ppm";
+  legacy_reg_id: string | null;
+  legacy_created_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TorItem {
+  id?: string;
+  registration_id?: string;
+  variant_id: string | null;
+  sku: string | null;
+  product_name: string;
+  brand: string | null;
+  category: string | null;
+  qty: number;
+  watt_per_unit: number;
+  kwp?: number;
+  sort?: number;
+}
+
+export interface TorDocType {
+  id: string;
+  code: string;
+  name_th: string;
+  name_en: string | null;
+  is_other: boolean;
+  number_prefix: string | null;
+  template_html: string | null;
+  is_active: boolean;
+  sort: number;
+}
+
+export interface TorDocRequest {
+  id: string;
+  registration_id: string;
+  doc_type_id: string;
+  other_text: string | null;
+  status: "requested" | "issued" | "cancelled";
+  doc_no: string | null;
+  issued_at: string | null;
+  issued_by: string | null;
+  file_path: string | null;
+  created_at: string;
+}
+
+export interface TorFile {
+  id: string;
+  registration_id: string;
+  kind: "attachment" | "issued" | "internal";
+  path: string;
+  file_name: string;
+  size: number | null;
+  mime: string | null;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface TorEvent {
+  id: number;
+  registration_id: string;
+  action: string;
+  from_stage: string | null;
+  to_stage: string | null;
+  note: string | null;
+  public_note: boolean;
+  changes: Record<string, { old: unknown; new: unknown }> | null;
+  actor_id: string | null;
+  created_at: string;
+}
+
+export interface TorDuplicate {
+  id: string;
+  registration_id: string;
+  match_id: string;
+  kind: "project_no" | "egp_no" | "name";
+  score: number;
+  status: "open" | "duplicate" | "not_duplicate";
+  note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface TorSettings {
+  id: 1;
+  email_enabled: boolean;
+  email_from: string | null;
+  email_from_name: string | null;
+  admin_emails: string[];
+  sim_threshold: number;
+  require_files: boolean;
+  form_notice: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Language (TH / EN) — remembered per browser, shared by every TOR page
+// ---------------------------------------------------------------------------
+export type Lang = "th" | "en";
+const LANG_KEY = "torLang";
+const listeners = new Set<() => void>();
+const readLang = (): Lang => {
+  try { return localStorage.getItem(LANG_KEY) === "en" ? "en" : "th"; } catch { return "th"; }
+};
+let lang: Lang = readLang();
+export function setLang(l: Lang) {
+  lang = l;
+  try { localStorage.setItem(LANG_KEY, l); } catch { /* private mode */ }
+  listeners.forEach((f) => f());
+}
+/** t("ไทย", "English") picks the text for the chosen language. */
+export function useT() {
+  const l = useSyncExternalStore((cb) => { listeners.add(cb); return () => listeners.delete(cb); }, () => lang);
+  const t = (th: string, en: string) => (l === "en" ? en : th);
+  return { t, lang: l };
+}
+
+export const STATUS_LABEL: Record<TorStatus, [string, string]> = {
+  draft: ["ฉบับร่าง", "Draft"],
+  in_progress: ["กำลังดำเนินการ", "In Progress"],
+  approved: ["อนุมัติ", "Approved"],
+  rejected: ["ไม่อนุมัติ", "Rejected"],
+};
+export const STATUS_TONE: Record<TorStatus, "slate" | "amber" | "green" | "red"> = {
+  draft: "slate", in_progress: "amber", approved: "green", rejected: "red",
+};
+export const STAGE_LABEL: Record<TorStage, [string, string]> = {
+  draft: ["ฉบับร่าง", "Draft"],
+  queue: ["รอในคิวกลาง", "In queue"],
+  admin_review: ["Admin กำลังตรวจสอบ", "Admin review"],
+  pending_approval: ["รออนุมัติ", "Pending approval"],
+  approved: ["อนุมัติ", "Approved"],
+  rejected: ["ไม่อนุมัติ", "Rejected"],
+};
+export const STAGE_TONE: Record<TorStage, "slate" | "amber" | "green" | "red" | "navy"> = {
+  draft: "slate", queue: "amber", admin_review: "navy", pending_approval: "navy", approved: "green", rejected: "red",
+};
+export const ACTION_LABEL: Record<string, [string, string]> = {
+  created: ["สร้างฉบับร่าง", "Draft created"],
+  submitted: ["ส่งลงทะเบียน", "Submitted"],
+  taken: ["Admin รับเรื่อง", "Taken by Admin"],
+  released: ["คืนเข้าคิว", "Returned to queue"],
+  forwarded: ["ส่งต่อผู้อนุมัติ", "Forwarded to approver"],
+  sent_back: ["ผู้อนุมัติส่งกลับให้ตรวจเพิ่ม", "Sent back for review"],
+  approved: ["อนุมัติ", "Approved"],
+  rejected: ["ไม่อนุมัติ", "Rejected"],
+  edited: ["แก้ไขข้อมูล", "Edited"],
+  dup_checked: ["ตรวจพบรายการที่อาจซ้ำ", "Possible duplicate found"],
+  dup_resolved: ["ตรวจความซ้ำแล้ว", "Duplicate reviewed"],
+  doc_issued: ["ออกเอกสาร", "Document issued"],
+  imported: ["นำเข้าจากระบบเดิม", "Imported"],
+};
+export const DUP_KIND_LABEL: Record<TorDuplicate["kind"], [string, string]> = {
+  project_no: ["เลขโครงการตรงกัน", "Same project no."],
+  egp_no: ["เลข e-GP ตรงกัน", "Same e-GP no."],
+  name: ["ชื่อโครงการคล้ายกัน", "Similar project name"],
+};
+export const FIELD_LABEL: Record<string, [string, string]> = {
+  project_name: ["ชื่อโครงการ", "Project name"],
+  project_no: ["เลขโครงการ", "Project no."],
+  egp_no: ["เลข e-GP", "e-GP no."],
+  tor_no: ["เลข TOR", "TOR no."],
+  agency: ["หน่วยงาน", "Agency"],
+  province: ["จังหวัด", "Province"],
+  district: ["อำเภอ / เขต", "District"],
+  subdistrict: ["ตำบล / แขวง", "Sub-district"],
+  project_size_kwp: ["ขนาดโครงการ (kWp)", "Project size (kWp)"],
+  details: ["รายละเอียดเพิ่มเติม", "Details"],
+  doc_note: ["หมายเหตุเอกสาร", "Document note"],
+  review_note: ["บันทึกการตรวจ", "Review note"],
+  applicant_phone: ["เบอร์โทร", "Phone"],
+  applicant_position: ["ตำแหน่ง", "Position"],
+};
+
+// ---------------------------------------------------------------------------
+// Dates: always Asia/Bangkok
+// ---------------------------------------------------------------------------
+const TZ = "Asia/Bangkok";
+export function fmtBkk(iso: string | null | undefined, l: Lang = "th", withTime = true) {
+  if (!iso) return "-";
+  return new Date(iso).toLocaleString(l === "en" ? "en-GB" : "th-TH", {
+    timeZone: TZ, day: "numeric", month: "short", year: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
+  });
+}
+/** yyyy-mm-dd of a moment in Bangkok (for date filters). */
+export const bkkDate = (d = new Date()) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
+/** Bangkok midnight of a yyyy-mm-dd as an ISO instant. */
+export const bkkStartIso = (ymd: string) => new Date(`${ymd}T00:00:00+07:00`).toISOString();
+export const bkkEndIso = (ymd: string) => new Date(`${ymd}T23:59:59.999+07:00`).toISOString();
+
+export const fmtKwp = (n: number | null | undefined) =>
+  n == null ? "-" : `${Number(n).toLocaleString("en-US", { maximumFractionDigits: 3 })} kWp`;
+
+// ---------------------------------------------------------------------------
+// Product Master → item; panel wattage from the name / SKU / specs ("620W", "LR7-72HVH-615M")
+// ---------------------------------------------------------------------------
+export interface PickVariant {
+  id: string;
+  sku: string;
+  name: string;
+  specs: { label: string; value: string }[] | null;
+  product: { name: string; specs: { label: string; value: string }[] | null; brand: { name: string } | null; category: { name: string } | null } | null;
+}
+
+export function isPanel(v: PickVariant) {
+  const s = `${v.product?.category?.name ?? ""} ${v.product?.name ?? ""}`.toLowerCase();
+  return /แผง|panel|module|โมดูล|pv/.test(s);
+}
+
+export function guessWatt(v: PickVariant): number {
+  if (!isPanel(v)) return 0;
+  const specs = [...(v.specs ?? []), ...(v.product?.specs ?? [])];
+  for (const sp of specs) {
+    if (/(power|กำลัง|pmax|watt)/i.test(sp.label)) {
+      const m = String(sp.value).match(/(\d{3,4}(?:\.\d+)?)/);
+      if (m) return Number(m[1]);
+    }
+  }
+  const text = `${v.name} ${v.sku} ${v.product?.name ?? ""}`;
+  const m = text.match(/(\d{3,4})\s*(?:W|Wp)\b/i) ?? text.match(/-(\d{3})(?:[A-Z]|$|-)/);
+  return m ? Number(m[1]) : 0;
+}
+
+export async function loadPickVariants(): Promise<PickVariant[]> {
+  const { data } = await supabase
+    .from("product_variants")
+    .select("id, sku, name, specs, product:products(name, specs, brand:brands(name), category:product_categories(name))")
+    .eq("is_active", true)
+    .order("sku")
+    .limit(5000);
+  return ((data ?? []) as unknown as PickVariant[]).filter((v) => v.product);
+}
+
+export const variantLabel = (v: PickVariant) => [v.product?.name, v.name].filter(Boolean).join(" · ");
+
+// ---------------------------------------------------------------------------
+// Files (private bucket tor-files/<registration_id>/…)
+// ---------------------------------------------------------------------------
+export const MAX_FILE_MB = 20;
+const safe = (n: string) => n.normalize("NFC").replace(/[^\w.\-ก-๙]+/g, "_").slice(-80);
+
+export async function uploadTorFile(regId: string, file: File, kind: TorFile["kind"] = "attachment") {
+  if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`ไฟล์ ${file.name} ใหญ่เกิน ${MAX_FILE_MB} MB`);
+  const path = `${regId}/${crypto.randomUUID()}-${safe(file.name)}`;
+  const up = await supabase.storage.from("tor-files").upload(path, file, { contentType: file.type || undefined });
+  if (up.error) throw up.error;
+  const { data, error } = await supabase
+    .from("tor_files")
+    .insert({ registration_id: regId, kind, path, file_name: file.name, size: file.size, mime: file.type || null })
+    .select()
+    .single();
+  if (error) {
+    await supabase.storage.from("tor-files").remove([path]);
+    throw error;
+  }
+  return data as TorFile;
+}
+
+export async function openTorFile(path: string, downloadName?: string) {
+  const { data, error } = await supabase.storage.from("tor-files").createSignedUrl(path, 600, downloadName ? { download: downloadName } : undefined);
+  if (error || !data) { alert("เปิดไฟล์ไม่ได้: " + (error?.message ?? "")); return; }
+  window.open(data.signedUrl, "_blank", "noopener");
+}
+
+export async function removeTorFile(f: TorFile) {
+  const { error } = await supabase.from("tor_files").delete().eq("id", f.id);
+  if (error) throw error;
+  await supabase.storage.from("tor-files").remove([f.path]);
+}
+
+export const fmtSize = (n: number | null) => (n == null ? "" : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** Postgres errors from the tor_* functions are already in Thai: show them as they are. */
+export const errText = (e: unknown) => (e && typeof e === "object" && "message" in e ? String((e as { message: string }).message) : String(e));
+
+/** id → display name for history / reviewer columns (tor_people: Admin & Approver only). */
+export async function loadNames(ids: (string | null | undefined)[]): Promise<Map<string, string>> {
+  const uniq = [...new Set(ids.filter(Boolean) as string[])];
+  const m = new Map<string, string>();
+  if (!uniq.length) return m;
+  const { data } = await supabase.rpc("tor_people", { p_ids: uniq });
+  for (const p of (data ?? []) as { id: string; name: string }[]) m.set(p.id, p.name);
+  return m;
+}
