@@ -4,12 +4,14 @@ import { StageBadge, StatusBadge } from "../../../../components/tor/TorPieces";
 import { useAuth } from "../../../../lib/auth";
 import { PROVINCES } from "../../../../lib/provinces";
 import { supabase } from "../../../../lib/supabase";
-import { STAGE_LABEL, bkkEndIso, bkkStartIso, fmtBkk, fmtKwp, loadNames, useT, type TorRegistration, type TorStage } from "../../../../lib/tor";
+import { DUP_KIND_LABEL, SPPM_LABEL, STAGE_LABEL, bkkEndIso, bkkStartIso, fmtBkk, fmtKwp, loadNames, useT, type TorRegistration, type TorSppm, type TorStage } from "../../../../lib/tor";
 
 export interface TableProps {
   stages?: TorStage[];          // fixed stage filter (tabs)
   fifo?: boolean;               // queue: oldest first, no other sort
   mineToggle?: boolean;         // review: "only mine"
+  sppm?: boolean;               // SPPM card: filter by SPPM result, SPPM column
+  statusFirst?: boolean;        // status column in front
   allowDrafts?: boolean;
   onOpen: (id: string) => void;
   toolbar?: ReactNode;
@@ -27,7 +29,7 @@ const SORTS: { key: string; th: string; en: string }[] = [
 ];
 
 /** Search, filter, sort and paginate registrations on the server (count = exact). */
-export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolbar, reloadKey }: TableProps) {
+export function TorTable({ stages, fifo, mineToggle, sppm, statusFirst, allowDrafts, onOpen, toolbar, reloadKey }: TableProps) {
   const { t, lang } = useT();
   const { profile } = useAuth();
   const [q, setQ] = useState("");
@@ -42,6 +44,8 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
   const [stage, setStage] = useState("");
   const [dupOnly, setDupOnly] = useState(false);
   const [mine, setMine] = useState(false);
+  const [sppmF, setSppmF] = useState<TorSppm | "">(sppm ? "pending" : "");
+  const [dups, setDups] = useState<Map<string, { reg_no: string; kind: keyof typeof DUP_KIND_LABEL; score: number }[]>>(new Map());
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [sort, setSort] = useState("submitted_at");
@@ -52,7 +56,7 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
   const [names, setNames] = useState<Map<string, string>>(new Map());
 
   useEffect(() => { const h = setTimeout(() => setQq(q), 300); return () => clearTimeout(h); }, [q]);
-  useEffect(() => { setPage(0); }, [qq, province, sales, stage, dupOnly, mine, from, to, sort, asc]);
+  useEffect(() => { setPage(0); }, [qq, province, sales, stage, dupOnly, mine, sppmF, from, to, sort, asc]);
 
   useEffect(() => {
     let alive = true;
@@ -65,6 +69,7 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
     if (sales) req = req.eq("sales_member_id", sales);
     if (dupOnly) req = req.eq("dup_flag", true);
     if (mine && profile) req = req.eq("reviewer_id", profile.id);
+    if (sppm) req = sppmF ? req.eq("sppm_status", sppmF) : req.not("sppm_status", "is", null);
     if (from) req = req.gte("submitted_at", bkkStartIso(from));
     if (to) req = req.lte("submitted_at", bkkEndIso(to));
     const s = qq.trim().replace(/[,()*%\\]/g, " ").trim();
@@ -76,11 +81,32 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
       setRows(list);
       setCount(c ?? 0);
       setNames(await loadNames(list.map((r) => r.reviewer_id)));
+      // remark: which registration each row may duplicate (open or confirmed matches)
+      const ids = list.filter((r) => r.dup_flag).map((r) => r.id);
+      const m = new Map<string, { reg_no: string; kind: keyof typeof DUP_KIND_LABEL; score: number }[]>();
+      if (ids.length) {
+        const { data: du } = await supabase.from("tor_duplicates").select("registration_id, match_id, kind, score").in("registration_id", ids).neq("status", "not_duplicate").order("score", { ascending: false });
+        const dl = (du ?? []) as { registration_id: string; match_id: string; kind: keyof typeof DUP_KIND_LABEL; score: number }[];
+        const { data: mr } = dl.length ? await supabase.from("tor_registrations").select("id, reg_no").in("id", [...new Set(dl.map((d) => d.match_id))]) : { data: [] };
+        const regNo = new Map(((mr ?? []) as { id: string; reg_no: string | null }[]).map((x) => [x.id, x.reg_no ?? "?"]));
+        dl.forEach((d) => { const a = m.get(d.registration_id) ?? []; if (!a.some((x) => x.reg_no === regNo.get(d.match_id))) a.push({ reg_no: regNo.get(d.match_id) ?? "?", kind: d.kind, score: Number(d.score) }); m.set(d.registration_id, a); });
+      }
+      if (alive) setDups(m);
     });
     return () => { alive = false; };
-  }, [qq, province, sales, stage, dupOnly, mine, from, to, sort, asc, page, reloadKey, stages?.join(), fifo, allowDrafts, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [qq, province, sales, stage, dupOnly, mine, sppmF, from, to, sort, asc, page, reloadKey, stages?.join(), fifo, allowDrafts, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pages = Math.max(1, Math.ceil(count / PAGE));
+  const statusCell = (r: TorRegistration) => (
+    <td className="px-3 py-2">
+      <span className="flex flex-wrap gap-1">
+        <StageBadge stage={r.stage} />
+        {r.stage !== r.status && r.status !== "in_progress" && <StatusBadge status={r.status} />}
+        {r.sppm_status && <Badge tone={SPPM_LABEL[r.sppm_status][2]}>{SPPM_LABEL[r.sppm_status][lang === "en" ? 1 : 0]}</Badge>}
+        {r.dup_flag && <Badge tone="red">{t("อาจซ้ำ", "Duplicate?")}</Badge>}
+      </span>
+    </td>
+  );
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
@@ -93,10 +119,16 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
           <option value="">{t("ทุกเซลล์", "All sales")}</option>
           {salesList.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
         </Select>
-        {!stages && (
+        {sppm && (
+          <Select className="!w-auto" value={sppmF} onChange={(e) => setSppmF(e.target.value as TorSppm | "")} aria-label="SPPM">
+            {(Object.keys(SPPM_LABEL) as TorSppm[]).map((k) => <option key={k} value={k}>{SPPM_LABEL[k][lang === "en" ? 1 : 0]}</option>)}
+            <option value="">{t("SPPM ทุกสถานะ", "All SPPM")}</option>
+          </Select>
+        )}
+        {(!stages || stages.length > 1) && (
           <Select className="!w-auto" value={stage} onChange={(e) => setStage(e.target.value)} aria-label={t("ขั้นตอน", "Stage")}>
-            <option value="">{t("ทุกขั้นตอน", "All stages")}</option>
-            {(Object.keys(STAGE_LABEL) as TorStage[]).filter((k) => allowDrafts || k !== "draft").map((k) => <option key={k} value={k}>{STAGE_LABEL[k][lang === "en" ? 1 : 0]}</option>)}
+            <option value="">{stages ? t("ทุกสถานะในหัวข้อนี้", "Every status here") : t("ทุกขั้นตอน", "All stages")}</option>
+            {(stages ?? (Object.keys(STAGE_LABEL) as TorStage[])).filter((k) => allowDrafts || k !== "draft").map((k) => <option key={k} value={k}>{STAGE_LABEL[k][lang === "en" ? 1 : 0]}</option>)}
           </Select>
         )}
         <label className="flex items-center gap-1 text-xs text-slate-600">{t("ส่งตั้งแต่", "From")}<Input type="date" className="!w-auto !py-2" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
@@ -120,12 +152,13 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
                 {fifo && <th className="px-3 py-2">#</th>}
+                {statusFirst && <th className="px-3 py-2">{t("สถานะ", "Status")}</th>}
                 <th className="px-3 py-2">{t("เลขทะเบียน", "Registration ID")}</th>
                 <th className="px-3 py-2">{t("ส่งเมื่อ", "Submitted")}</th>
                 <th className="px-3 py-2">{t("โครงการ / หน่วยงาน", "Project / agency")}</th>
                 <th className="px-3 py-2">{t("บริษัท / เซลล์", "Company / sales")}</th>
                 <th className="px-3 py-2 text-right">kWp</th>
-                <th className="px-3 py-2">{t("สถานะ", "Status")}</th>
+                {!statusFirst && <th className="px-3 py-2">{t("สถานะ", "Status")}</th>}
                 <th className="px-3 py-2">{t("ผู้ตรวจ", "Reviewer")}</th>
               </tr>
             </thead>
@@ -133,6 +166,7 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
               {rows.map((r, n) => (
                 <tr key={r.id} onClick={() => onOpen(r.id)} className="cursor-pointer hover:bg-slate-50">
                   {fifo && <td className="px-3 py-2 text-slate-400">{page * PAGE + n + 1}</td>}
+                  {statusFirst && statusCell(r)}
                   <td className="px-3 py-2 font-mono text-xs">
                     {r.reg_no ?? "-"}
                     {r.legacy_reg_id && <span className="block text-[11px] text-slate-400">{t("เดิม", "Legacy")}: {r.legacy_reg_id}</span>}
@@ -141,12 +175,15 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
                   <td className="max-w-[22rem] px-3 py-2">
                     <span className="line-clamp-2 font-medium text-navy-900">{r.project_name ?? "-"}</span>
                     <span className="block truncate text-xs text-slate-500">{[r.agency, r.province].filter(Boolean).join(" · ")}</span>
+                    {dups.get(r.id)?.map((d) => (
+                      <span key={d.reg_no} className="mt-0.5 block text-xs font-medium text-red-600">
+                        ⚠ {t("ซ้ำกับ", "Duplicates")} <span className="font-mono">{d.reg_no}</span> ({DUP_KIND_LABEL[d.kind][lang === "en" ? 1 : 0]}{d.kind === "name" ? ` ${Math.round(d.score * 100)}%` : ""})
+                      </span>
+                    ))}
                   </td>
                   <td className="max-w-[14rem] truncate px-3 py-2 text-xs">{r.company_name ?? "-"}<span className="block truncate text-slate-500">{r.sales_name ? `${t("เซลล์", "Sales")}: ${r.sales_name}` : ""}</span></td>
                   <td className="whitespace-nowrap px-3 py-2 text-right text-xs">{fmtKwp(r.total_kwp)}</td>
-                  <td className="px-3 py-2">
-                    <span className="flex flex-wrap gap-1"><StageBadge stage={r.stage} />{r.stage !== r.status && r.status !== "in_progress" && <StatusBadge status={r.status} />}{r.dup_flag && <Badge tone="red">{t("อาจซ้ำ", "Duplicate?")}</Badge>}</span>
-                  </td>
+                  {!statusFirst && statusCell(r)}
                   <td className="px-3 py-2 text-xs">{(r.reviewer_id && names.get(r.reviewer_id)) || "-"}</td>
                 </tr>
               ))}

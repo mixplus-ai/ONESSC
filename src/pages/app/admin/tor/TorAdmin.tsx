@@ -7,7 +7,7 @@ import { supabase } from "../../../../lib/supabase";
 import { errText, useT, type TorStage } from "../../../../lib/tor";
 import { TorTable } from "./TorTable";
 import { TorCase } from "./TorCase";
-import { DocumentsTab, DuplicatesTab, LogsTab, LookupTab, ReportsTab } from "./TorTabs";
+import { DocumentsTab, LogsTab, LookupTab, ReportsTab } from "./TorTabs";
 import { SettingsTab } from "./TorSettings";
 
 type Perm = "any" | "admin" | "lookup" | "settings";
@@ -20,21 +20,18 @@ const MENUS: { key: string; th: string; en: string; subTh: string; subEn: string
   { key: "settings", th: "ตั้งค่า", en: "Settings", subTh: "อีเมล · ประเภทเอกสาร · นำเข้า SOLAR PPM", subEn: "E-mail · document types · SOLAR PPM import", perm: "settings" },
 ];
 
-/** Status cards inside "งานที่ต้องทำ": one page for every stage, the card picks the list. */
-type StatusKey = "queue" | "review" | "dups" | "pending" | "approved" | "rejected" | "all";
-const STATUS: { key: StatusKey; th: string; en: string; subTh: string; subEn: string; admin?: boolean; stages?: TorStage[] }[] = [
-  { key: "queue", th: "คำขอใหม่", en: "New", subTh: "รอรับเรื่อง (FIFO)", subEn: "In the queue (FIFO)", stages: ["queue"] },
-  { key: "review", th: "กำลังตรวจสอบ", en: "Reviewing", subTh: "Admin ตรวจสอบ", subEn: "Admin review", stages: ["admin_review"] },
-  { key: "dups", th: "อาจซ้ำ", en: "Possible duplicates", subTh: "รอตรวจความซ้ำ", subEn: "To check", admin: true },
-  { key: "pending", th: "รออนุมัติ", en: "Pending approval", subTh: "ส่งต่อผู้อนุมัติแล้ว", subEn: "With the approver", stages: ["pending_approval"] },
-  { key: "approved", th: "อนุมัติแล้ว", en: "Approved", subTh: "ออกเอกสารได้", subEn: "Documents can be issued", stages: ["approved"] },
-  { key: "rejected", th: "ไม่อนุมัติ", en: "Rejected", subTh: "แจ้งเหตุผลลูกค้าแล้ว", subEn: "Reason sent", stages: ["rejected"] },
-  { key: "all", th: "ทั้งหมด", en: "All", subTh: "ทุกสถานะ", subEn: "Every status" },
+/** Status cards inside "งานที่ต้องทำ": new → reviewing (duplicates remarked) → decision → SPPM. */
+type StatusKey = "queue" | "review" | "result" | "sppm";
+const STATUS: { key: StatusKey; th: string; en: string; subTh: string; subEn: string; stages: TorStage[] }[] = [
+  { key: "queue", th: "คำขอใหม่", en: "New", subTh: "ลูกค้าส่งมา · รอรับเรื่อง (FIFO)", subEn: "Sent by customers · FIFO", stages: ["queue"] },
+  { key: "review", th: "กำลังตรวจสอบ", en: "Reviewing", subTh: "Admin ตรวจสอบ · รวมรายการที่อาจซ้ำ", subEn: "Admin review · incl. possible duplicates", stages: ["admin_review"] },
+  { key: "result", th: "ผลการพิจารณา", en: "Decision", subTh: "รออนุมัติ · อนุมัติแล้ว · ไม่อนุมัติ", subEn: "Pending · approved · rejected", stages: ["pending_approval", "approved", "rejected"] },
+  { key: "sppm", th: "ส่ง SPPM อนุมัติ", en: "SPPM approval", subTh: "อนุมัติแล้ว · รอผลจาก SPPM", subEn: "Approved · waiting for SPPM", stages: ["approved"] },
 ];
 // old links (/app/admin/tor/queue …) still work
 const OLD: Record<string, [string, StatusKey?]> = {
-  overview: ["work"], all: ["work", "all"], queue: ["work", "queue"], review: ["work", "review"], duplicates: ["work", "dups"],
-  pending: ["work", "pending"], approved: ["work", "approved"], rejected: ["work", "rejected"], logs: ["reports"],
+  overview: ["work"], all: ["work", "result"], queue: ["work", "queue"], review: ["work", "review"], duplicates: ["work", "review"],
+  pending: ["work", "result"], approved: ["work", "result"], rejected: ["work", "result"], logs: ["reports"],
 };
 
 /** TOR back office (/app/admin/tor/:menu). Database policies enforce the same rights again. */
@@ -85,7 +82,7 @@ export default function TorAdmin() {
         ))}
       </nav>
       {err && <Alert>{err}</Alert>}
-      {tab === "work" && <Work status={(sp.get("s") as StatusKey) || "queue"} setStatus={(s) => setParam("s", s)} admin={allow.admin} tick={tick} onOpen={setOpen} onChanged={changed} takeNext={takeNext} busy={busy} />}
+      {tab === "work" && <Work status={(sp.get("s") as StatusKey) || "queue"} setStatus={(s) => setParam("s", s)} admin={allow.admin} tick={tick} onOpen={setOpen} takeNext={takeNext} busy={busy} />}
       {tab === "lookup" && <LookupTab onOpen={allow.any ? setOpen : undefined} />}
       {tab === "documents" && <DocumentsTab onOpen={setOpen} tick={tick} />}
       {tab === "reports" && (
@@ -102,46 +99,51 @@ export default function TorAdmin() {
         </div>
       )}
       {tab === "settings" && <SettingsTab />}
-      {open && <TorCase id={open} onClose={() => setOpen(null)} onChanged={changed} />}
+      {open && <TorCase id={open} view={tab === "work" ? sp.get("s") || "queue" : undefined} onClose={() => setOpen(null)} onChanged={changed} />}
     </div>
   );
 }
 
-function Work({ status, setStatus, admin, tick, onOpen, onChanged, takeNext, busy }: {
+function Work({ status, setStatus, admin, tick, onOpen, takeNext, busy }: {
   status: StatusKey; setStatus: (s: StatusKey) => void; admin: boolean; tick: number;
-  onOpen: (id: string) => void; onChanged: () => void; takeNext: () => void; busy: boolean;
+  onOpen: (id: string) => void; takeNext: () => void; busy: boolean;
 }) {
   const { t, lang } = useT();
-  const cards = STATUS.filter((x) => !x.admin || admin);
-  const cur = cards.find((x) => x.key === status) ?? cards[0];
-  const [n, setN] = useState<Partial<Record<StatusKey, number>>>({});
+  const cur = STATUS.find((x) => x.key === status) ?? STATUS[0];
+  const [n, setN] = useState<Partial<Record<StatusKey | "dups" | "pending", number>>>({});
   useEffect(() => {
-    const base = () => supabase.from("tor_registrations").select("id", { count: "exact", head: true }).neq("stage", "draft");
+    const base = () => supabase.from("tor_registrations").select("id", { count: "exact", head: true });
     const c = (q: PromiseLike<{ count: number | null }>) => Promise.resolve(q).then((r) => r.count ?? 0);
     Promise.all([
-      c(base().eq("stage", "queue")), c(base().eq("stage", "admin_review")), c(base().eq("dup_flag", true)),
-      c(base().eq("stage", "pending_approval")), c(base().eq("stage", "approved")), c(base().eq("stage", "rejected")),
-      c(base()),
-    ]).then(([queue, review, dups, pending, approved, rejected, all]) => setN({ queue, review, dups, pending, approved, rejected, all }));
+      c(base().eq("stage", "queue")), c(base().eq("stage", "admin_review")), c(base().eq("stage", "admin_review").eq("dup_flag", true)),
+      c(base().in("stage", ["pending_approval", "approved", "rejected"])), c(base().eq("stage", "pending_approval")), c(base().eq("sppm_status", "pending")),
+    ]).then(([queue, review, dups, result, pending, sppm]) => setN({ queue, review, dups, result, pending, sppm }));
   }, [tick]);
+  // small extra line under the main number
+  const extra: Partial<Record<StatusKey, string | null>> = {
+    review: n.dups ? t(`อาจซ้ำ ${n.dups} รายการ`, `${n.dups} possible duplicate(s)`) : null,
+    result: n.pending ? t(`รออนุมัติ ${n.pending}`, `${n.pending} pending`) : null,
+  };
+  const hot = (k: StatusKey) => (k === "queue" && (n.queue ?? 0) > 0) || (k === "sppm" && (n.sppm ?? 0) > 0);
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
-        {cards.map((c) => (
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        {STATUS.map((c) => (
           <button key={c.key} type="button" onClick={() => setStatus(c.key)}
-            className={cx("rounded-2xl px-3 py-3 text-left ring-1 transition", c.key === cur.key ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-navy-900 ring-slate-200 hover:ring-navy-300")}>
-            <span className={cx("block text-2xl font-bold", c.key !== cur.key && c.key === "dups" && (n.dups ?? 0) > 0 && "text-red-600", c.key !== cur.key && c.key === "queue" && (n.queue ?? 0) > 0 && "text-amber-600")}>{n[c.key] ?? "–"}</span>
+            className={cx("rounded-2xl px-4 py-3 text-left ring-1 transition", c.key === cur.key ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-navy-900 ring-slate-200 hover:ring-navy-300")}>
+            <span className="flex items-baseline gap-2">
+              <span className={cx("text-2xl font-bold", c.key !== cur.key && hot(c.key) && "text-amber-600")}>{c.key === "sppm" ? n.sppm ?? "–" : n[c.key] ?? "–"}</span>
+              {extra[c.key] && <span className={cx("rounded-full px-2 py-0.5 text-[11px] font-semibold", c.key === cur.key ? "bg-white/15 text-white" : c.key === "review" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800")}>{extra[c.key]}</span>}
+            </span>
             <span className="block text-sm font-semibold">{lang === "en" ? c.en : c.th}</span>
             <span className={cx("block truncate text-xs", c.key === cur.key ? "text-white/70" : "text-slate-500")}>{lang === "en" ? c.subEn : c.subTh}</span>
           </button>
         ))}
       </div>
-      {cur.key === "dups"
-        ? <DuplicatesTab onOpen={onOpen} tick={tick} onChanged={onChanged} />
-        : <TorTable key={cur.key} onOpen={onOpen} reloadKey={tick} stages={cur.stages} fifo={cur.key === "queue" || cur.key === "pending"}
-            mineToggle={cur.key === "review"}
-            toolbar={cur.key === "queue" && admin ? <Button variant="sun" onClick={takeNext} loading={busy}>{t("รับงานถัดไป (FIFO)", "Take next (FIFO)")}</Button> : undefined} />}
+      <TorTable key={cur.key} onOpen={onOpen} reloadKey={tick} stages={cur.stages} fifo={cur.key === "queue"}
+        mineToggle={cur.key === "review"} sppm={cur.key === "sppm"} statusFirst={cur.key === "result" || cur.key === "sppm"}
+        toolbar={cur.key === "queue" && admin ? <Button variant="sun" onClick={takeNext} loading={busy}>{t("รับงานถัดไป (FIFO)", "Take next (FIFO)")}</Button> : undefined} />
     </div>
   );
 }

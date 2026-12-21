@@ -139,6 +139,9 @@ begin
   assert (select company_name from public.tor_lookup('P-69/001') limit 1) is null, 'company hidden from sales';
   assert (select count(*) from public.tor_lookup((select reg_no from public.tor_lookup('P-69/001') limit 1))) >= 1, 'lookup by reg id';
   assert (select count(*) from public.tor_lookup('ติดตั้งโซลาร์เซลล์ อบต.บ้านนา')) = 2, 'lookup by name';
+  assert (select count(*) from public.tor_lookup('69/0')) >= 1, 'lookup by part of a project no.';
+  assert (select count(*) from public.tor_lookup('บ้านนา')) >= 2, 'lookup by part of a name';
+  assert (select count(*) from public.tor_lookup((select right(reg_no, 4) from public.tor_lookup('P-69/001') limit 1))) >= 1, 'lookup by part of reg id';
   begin
     perform public.tor_take_next();
     raise exception 'sales took from queue';
@@ -191,6 +194,39 @@ do $$ begin
   assert (select decision_reason from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000002') like 'ซ้ำ%', 'reason kept';
 end $$;
 
+-- after approval the project waits for SPPM; only the RPC changes it
+do $$ begin
+  assert (select sppm_status = 'pending' and sppm_sent_at is not null from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000001'), 'approval sends to SPPM';
+  assert (select sppm_status from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000002') is null, 'rejected not sent';
+  begin
+    perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'rejected', '');
+    raise exception 'SPPM rejected without a reason';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000002', 'approved', null);
+    raise exception 'SPPM on a rejected request';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'approved', 'ok');
+  assert (select sppm_status = 'approved' and sppm_decided_at is not null from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000001'), 'SPPM approved';
+  perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'pending', null);
+  assert (select sppm_status = 'pending' and sppm_decided_at is null from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000001'), 'back to waiting';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ begin
+  begin
+    update public.tor_registrations set sppm_status = 'approved' where id = '4e300000-0000-0000-0000-000000000001';
+    if found then raise exception 'customer set SPPM status'; end if;
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'approved', null);
+    raise exception 'customer called tor_sppm_set';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
 -- Admin issues a document: running number
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a02', true);
 do $$
@@ -209,6 +245,49 @@ do $$ begin
   delete from public.tor_doc_requests d using public.tor_doc_types t
    where t.id = d.doc_type_id and d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'DATASHEET';
   assert not found is false, 'admin removed a requested document';
+end $$;
+-- Admin keeps edited MAF wording; the customer cannot change it
+do $$ begin
+  update public.tor_doc_requests d set content_html = '<p>แก้ไขแล้ว</p>', doc_fields = '{"no":"SPPM-CD-6508-2845","date":"2026-12-17"}' from public.tor_doc_types t
+   where t.id = d.doc_type_id and d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
+  assert found, 'admin saved wording';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ begin
+  begin
+    update public.tor_doc_requests set content_html = 'x' where registration_id = '4e300000-0000-0000-0000-000000000001';
+    if found then raise exception 'customer edited wording'; end if;
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.tor_doc_requests set doc_fields = '{"no":"X-1"}' where registration_id = '4e300000-0000-0000-0000-000000000001';
+    if found then raise exception 'customer edited the document number'; end if;
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+-- Approver fixes the letter no. + date; the customer cannot; only MAF / WARRANTY
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a03', true);
+do $$ declare v uuid; begin
+  select d.id into v from public.tor_doc_requests d join public.tor_doc_types t on t.id = d.doc_type_id
+   where d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
+  perform public.tor_doc_set_fields(v, 'SPPM-CD-6512-0001', '2026-12-25', null);
+  assert (select doc_fields->>'no' = 'SPPM-CD-6512-0001' and doc_fields->>'date' = '2026-12-25' and content_html = '<p>แก้ไขแล้ว</p>'
+            from public.tor_doc_requests where id = v), 'approver set no + date, wording kept';
+  begin
+    perform public.tor_doc_set_fields(v, '', '2026-12-25', null);
+    raise exception 'empty no accepted';
+  exception when invalid_parameter_value then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ declare v uuid; begin
+  select d.id into v from public.tor_doc_requests d join public.tor_doc_types t on t.id = d.doc_type_id
+   where d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
+  begin
+    perform public.tor_doc_set_fields(v, 'X-0001', '2026-12-25', null);
+    raise exception 'customer set the document no.';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 -- the customer cannot change documents after submitting
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);

@@ -22,6 +22,11 @@ export interface TorRegistration {
   company_tax_id: string | null;
   sales_member_id: string | null;
   sales_name: string | null;
+  sppm_status: TorSppm | null;
+  sppm_sent_at: string | null;
+  sppm_decided_at: string | null;
+  sppm_note: string | null;
+  sppm_by: string | null;
   project_name: string | null;
   project_no: string | null;
   egp_no: string | null;
@@ -88,6 +93,8 @@ export interface TorDocRequest {
   issued_at: string | null;
   issued_by: string | null;
   file_path: string | null;
+  content_html: string | null;
+  doc_fields: TorDocFields | null;
   created_at: string;
 }
 
@@ -138,6 +145,7 @@ export interface TorSettings {
   sim_threshold: number;
   require_files: boolean;
   form_notice: string | null;
+  letter?: TorLetter;
 }
 
 // ---------------------------------------------------------------------------
@@ -182,6 +190,38 @@ export const STAGE_LABEL: Record<TorStage, [string, string]> = {
 export const STAGE_TONE: Record<TorStage, "slate" | "amber" | "green" | "red" | "navy"> = {
   draft: "slate", queue: "amber", admin_review: "navy", pending_approval: "navy", approved: "green", rejected: "red",
 };
+/** MAF and the warranty letter are written by us (edit the template, then print / sign);
+ *  every other requested document is simply uploaded (datasheet, certificates, letters…). */
+/** Letter look (TOR Settings): image paths in tor-files/letter/… */
+export interface TorLetter { logo_path?: string; header_path?: string; footer_path?: string; watermark_path?: string; signature_path?: string; stamp_path?: string }
+export const LETTER_SLOTS: { key: keyof TorLetter; th: string; en: string; hintTh: string }[] = [
+  { key: "header_path", th: "หัวกระดาษ", en: "Letterhead", hintTh: "แถบบนสุด: โลโก้ + ชื่อบริษัท ที่อยู่ เบอร์โทร (ภาพกว้างเต็มหน้า)" },
+  { key: "watermark_path", th: "ลายน้ำ", en: "Watermark", hintTh: "ภาพจาง ๆ กลางหน้า" },
+  { key: "footer_path", th: "แถบท้ายกระดาษ", en: "Footer", hintTh: "แถบล่างซ้าย" },
+  { key: "logo_path", th: "โลโก้เล็ก", en: "Small logo", hintTh: "แทนคำ [[โลโก้]] ในประโยค \"ภายใต้เครื่องหมายการค้า\"" },
+  { key: "signature_path", th: "ลายเซ็นผู้มีอำนาจ", en: "Signature", hintTh: "PNG พื้นใส · พิมพ์เฉพาะเมื่อ SPPM อนุมัติแล้ว" },
+  { key: "stamp_path", th: "ตราประทับบริษัท", en: "Company stamp", hintTh: "PNG พื้นใส · มุมล่างซ้าย · พิมพ์เฉพาะเมื่อ SPPM อนุมัติแล้ว" },
+];
+export async function signedTorUrl(path?: string | null) {
+  if (!path) return null;
+  const { data } = await supabase.storage.from("tor-files").createSignedUrl(path, 3600);
+  return data?.signedUrl ?? null;
+}
+export interface TorDocFields { title?: string; no?: string; date?: string }
+/** The number printed on the letter: Admin's own number (e.g. SPPM-CD-6508-2845) wins over the system number. */
+/** MAF / warranty letters start with this number until the Approver fills in the real SPPM number. */
+export const SPPM_NO_PLACEHOLDER = "SPPM-CD-XXXX-XXXX";
+export const docNoOf = (q: { doc_no: string | null; doc_fields?: TorDocFields | null }) => q.doc_fields?.no?.trim() || q.doc_no;
+export const EDIT_DOC_CODES = ["MAF", "WARRANTY"];
+export const isEditDoc = (type?: { code: string } | null) => !!type && EDIT_DOC_CODES.includes(type.code);
+
+export type TorSppm = "pending" | "approved" | "rejected";
+export const SPPM_LABEL: Record<TorSppm, [string, string, "amber" | "green" | "red"]> = {
+  pending: ["รอ SPPM อนุมัติ", "Waiting for SPPM", "amber"],
+  approved: ["SPPM อนุมัติแล้ว", "SPPM approved", "green"],
+  rejected: ["SPPM ไม่อนุมัติ", "SPPM rejected", "red"],
+};
+
 export const ACTION_LABEL: Record<string, [string, string]> = {
   created: ["สร้างฉบับร่าง", "Draft created"],
   submitted: ["ส่งลงทะเบียน", "Submitted"],
@@ -198,7 +238,11 @@ export const ACTION_LABEL: Record<string, [string, string]> = {
   doc_reverted: ["ย้อนกลับเอกสารเป็นรอออก", "Document taken back"],
   doc_cancelled: ["ยกเลิกเอกสาร", "Document cancelled"],
   doc_reopened: ["เปิดคำขอเอกสารใหม่", "Document reopened"],
+  doc_fields: ["แก้เลขที่/วันที่เอกสาร", "Document no./date changed"],
   reopened: ["ย้อนกลับผลการพิจารณาเพื่อแก้ไข", "Decision undone for correction"],
+  sppm_pending: ["ส่ง SPPM อนุมัติ / รอผล", "Waiting for SPPM"],
+  sppm_approved: ["SPPM อนุมัติ", "SPPM approved"],
+  sppm_rejected: ["SPPM ไม่อนุมัติ", "SPPM rejected"],
   imported: ["นำเข้าจากระบบเดิม", "Imported"],
 };
 export const DUP_KIND_LABEL: Record<TorDuplicate["kind"], [string, string]> = {

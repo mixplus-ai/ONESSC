@@ -5,7 +5,7 @@ import { DownloadIcon, TrashIcon } from "../../../components/icons";
 import { Stepper } from "../../../components/Stepper";
 import { InfoGrid, ItemsTable, LangToggle, Section, StatusBadge, Timeline } from "../../../components/tor/TorPieces";
 import { supabase } from "../../../lib/supabase";
-import { canWithdraw, errText, openTorFile, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
+import { canWithdraw, docNoOf, errText, openTorFile, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
 
 /** Customer portal: one registration — status, history, issued documents. */
 export default function TorView() {
@@ -77,7 +77,7 @@ export default function TorView() {
                   <span className="min-w-0 flex-1">
                     <span className="font-medium text-navy-900">{name}</span>
                     {q.other_text && <span className="block text-xs text-slate-500">{q.other_text}</span>}
-                    {q.doc_no && <span className="block font-mono text-xs text-slate-500">{q.doc_no}</span>}
+                    {docNoOf(q) && <span className="block font-mono text-xs text-slate-500">{docNoOf(q)}</span>}
                   </span>
                   {ready
                     ? <Button variant="sun" className="!py-1.5 text-sm" onClick={() => openTorFile(q.file_path!)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
