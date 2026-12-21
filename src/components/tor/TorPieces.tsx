@@ -89,7 +89,7 @@ export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText }: {
             </span>
             {r.status === "issued" ? <Badge tone="green">{t("ออกแล้ว", "Issued")}{r.doc_no ? ` · ${r.doc_no}` : ""}</Badge> : <Badge tone={r.status === "cancelled" ? "red" : "amber"}>{r.status === "cancelled" ? t("ยกเลิก", "Cancelled") : t("รอออกเอกสาร", "Requested")}</Badge>}
             {r.file_path && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => openTorFile(r.file_path!)}>{t("ดาวน์โหลด", "Download")}</button>}
-            {admin && onIssue && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onIssue(r)}>{r.status === "issued" ? t("จัดการ", "Manage") : t("ออกเอกสาร", "Issue")}</button>}
+            {admin && onIssue && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onIssue(r)}>{r.status === "requested" ? t("ออกเอกสาร", "Issue") : t("จัดการ", "Manage")}</button>}
             {admin && onEditText && d?.is_other && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onEditText(r)}>{t("แก้ไข", "Edit")}</button>}
             {admin && onRemove && <button type="button" className="rounded p-1 text-red-600 hover:bg-red-50" onClick={() => onRemove(r)} aria-label={t("ลบ", "Remove")} title={t("ลบเอกสารนี้ออกจากคำขอ", "Remove from request")}><TrashIcon className="h-3.5 w-3.5" /></button>}
           </li>

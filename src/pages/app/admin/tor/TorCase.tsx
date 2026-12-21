@@ -51,7 +51,7 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
   const [note, setNote] = useState("");
   const [edit, setEdit] = useState<Partial<TorRegistration> | null>(null);
   const [issue, setIssue] = useState<TorDocRequest | null>(null);
-  const [decide, setDecide] = useState<"approved" | "rejected" | "back" | null>(null);
+  const [decide, setDecide] = useState<"approved" | "rejected" | "back" | "reopen" | null>(null);
 
   const reload = () => loadCase(cur).then(setD);
   useEffect(() => { setD(undefined); setEdit(null); setErr(null); reload(); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,6 +112,8 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
         <Button variant="danger" onClick={() => setDecide("rejected")} disabled={busy}>{t("ไม่อนุมัติ", "Reject")}</Button>
         <Button onClick={() => setDecide("approved")} disabled={busy}>{t("อนุมัติ", "Approve")}</Button>
       </>}
+      {approver && (r.status === "approved" || r.status === "rejected") && r.source === "portal" &&
+        <Button variant="secondary" onClick={() => setDecide("reopen")} disabled={busy}>{t("ย้อนกลับผลการพิจารณา", "Undo decision")}</Button>}
       <Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button>
     </>
   );
@@ -198,12 +200,12 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
       </div>
 
       {decide && (
-        <Modal open onClose={() => setDecide(null)} title={decide === "approved" ? t("ยืนยันอนุมัติ", "Approve") : decide === "rejected" ? t("ไม่อนุมัติ", "Reject") : t("ส่งกลับให้ Admin ตรวจเพิ่ม", "Send back to Admin")}
+        <Modal open onClose={() => setDecide(null)} title={decide === "approved" ? t("ยืนยันอนุมัติ", "Approve") : decide === "rejected" ? t("ไม่อนุมัติ", "Reject") : decide === "reopen" ? t("ย้อนกลับผลการพิจารณา", "Undo decision") : t("ส่งกลับให้ Admin ตรวจเพิ่ม", "Send back to Admin")}
           footer={<><Button variant="ghost" onClick={() => setDecide(null)}>{t("ยกเลิก", "Cancel")}</Button>
             <Button variant={decide === "rejected" ? "danger" : "primary"} loading={busy}
-              onClick={() => decide === "back" ? run("tor_send_back", { p_id: r.id, p_note: note }) : run("tor_decide", { p_id: r.id, p_decision: decide, p_reason: note || null })}>
+              onClick={() => decide === "back" ? run("tor_send_back", { p_id: r.id, p_note: note }) : decide === "reopen" ? run("tor_reopen", { p_id: r.id, p_note: note }) : run("tor_decide", { p_id: r.id, p_decision: decide, p_reason: note || null })}>
               {t("ยืนยัน", "Confirm")}</Button></>}>
-          <Field label={decide === "approved" ? t("หมายเหตุถึงลูกค้า (ไม่บังคับ)", "Note to the customer (optional)") : decide === "rejected" ? t("เหตุผลที่ไม่อนุมัติ (ส่งให้ลูกค้าทางอีเมล)", "Reason (e-mailed to the customer)") : t("สิ่งที่ต้องตรวจเพิ่ม", "What to check")} required={decide !== "approved"}>
+          <Field label={decide === "approved" ? t("หมายเหตุถึงลูกค้า (ไม่บังคับ)", "Note to the customer (optional)") : decide === "rejected" ? t("เหตุผลที่ไม่อนุมัติ (ส่งให้ลูกค้าทางอีเมล)", "Reason (e-mailed to the customer)") : decide === "reopen" ? t("เหตุผลที่ย้อนกลับ (ลูกค้าเห็นในประวัติ) · รายการจะกลับไปที่ Admin ตรวจสอบ เพื่อแก้ไขแล้วส่งอนุมัติใหม่", "Reason (shown in history) · goes back to Admin review") : t("สิ่งที่ต้องตรวจเพิ่ม", "What to check")} required={decide !== "approved"}>
             <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
           {err && <div className="mt-3"><Alert>{err}</Alert></div>}
@@ -253,10 +255,30 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
     } catch (x) { setErr(errText(x)); }
     setBusy(false);
   }
+  async function setStatus(status: "requested" | "cancelled") {
+    const ask = status === "cancelled"
+      ? t("ยกเลิกเอกสารนี้? ลูกค้าจะไม่เห็นเอกสารนี้อีก (ระบุเหตุผลได้ ลูกค้าจะเห็นในประวัติ)", "Cancel this document? The customer will no longer see it. (Optional reason, shown to the customer.)")
+      : req.status === "issued"
+        ? t("ย้อนกลับเป็น \"รอออกเอกสาร\"? ไฟล์ที่แนบจะถูกเอาออก เลขเอกสารเดิมจะใช้ต่อเมื่อออกใหม่ (ระบุเหตุผลได้)", "Take back to \"Requested\"? The attached file is removed; the number is kept for re-issue. (Optional reason.)")
+        : t("เปิดคำขอเอกสารนี้ใหม่?", "Reopen this document request?");
+    const note = prompt(ask, "");
+    if (note === null) return;
+    setBusy(true); setErr(null);
+    const { error } = await supabase.rpc("tor_doc_set_status", { p_req: req.id, p_status: status, p_note: note || null });
+    setBusy(false);
+    if (error) setErr(errText(error)); else onDone();
+  }
   return (
     <Modal open onClose={onClose} title={`${t("ออกเอกสาร", "Issue document")}: ${title}`}
-      footer={<><Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button><Button onClick={confirm} loading={busy}>{req.status === "issued" ? t("บันทึก", "Save") : t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)")}</Button></>}>
+      footer={<>
+        {req.status === "issued" && <Button variant="ghost" onClick={() => setStatus("requested")} disabled={busy}>{t("ย้อนกลับเป็นรอออก", "Take back")}</Button>}
+        {req.status !== "cancelled" && <Button variant="ghost" className="text-red-600" onClick={() => setStatus("cancelled")} disabled={busy}>{t("ยกเลิกเอกสาร", "Cancel document")}</Button>}
+        {req.status === "cancelled" && <Button variant="secondary" onClick={() => setStatus("requested")} disabled={busy}>{t("เปิดคำขอใหม่", "Reopen")}</Button>}
+        <Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button>
+        {req.status !== "cancelled" && <Button onClick={confirm} loading={busy}>{req.status === "issued" ? t("บันทึก", "Save") : t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)")}</Button>}
+      </>}>
       <div className="space-y-4 text-sm">
+        {req.status === "cancelled" && <Alert>{t("เอกสารนี้ถูกยกเลิกแล้ว กด \"เปิดคำขอใหม่\" เพื่อออกเอกสารอีกครั้ง", "This document was cancelled. Reopen it to issue again.")}</Alert>}
         {req.other_text && <p>{t("ลูกค้าระบุ", "Customer asked for")}: <b>{req.other_text}</b></p>}
         <p>{t("เลขเอกสาร", "Document no.")}: <b className="font-mono">{req.doc_no ?? (type?.number_prefix ? `${type.number_prefix}-YYYY-NNNN (${t("ออกอัตโนมัติ", "auto")})` : t("ไม่มีเลข", "none"))}</b></p>
         <Button variant="secondary" onClick={print}>{t("พิมพ์ / บันทึกเป็น PDF จากแม่แบบ", "Print / save PDF from template")}</Button>

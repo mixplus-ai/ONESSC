@@ -195,6 +195,10 @@ export const ACTION_LABEL: Record<string, [string, string]> = {
   dup_checked: ["ตรวจพบรายการที่อาจซ้ำ", "Possible duplicate found"],
   dup_resolved: ["ตรวจความซ้ำแล้ว", "Duplicate reviewed"],
   doc_issued: ["ออกเอกสาร", "Document issued"],
+  doc_reverted: ["ย้อนกลับเอกสารเป็นรอออก", "Document taken back"],
+  doc_cancelled: ["ยกเลิกเอกสาร", "Document cancelled"],
+  doc_reopened: ["เปิดคำขอเอกสารใหม่", "Document reopened"],
+  reopened: ["ย้อนกลับผลการพิจารณาเพื่อแก้ไข", "Decision undone for correction"],
   imported: ["นำเข้าจากระบบเดิม", "Imported"],
 };
 export const DUP_KIND_LABEL: Record<TorDuplicate["kind"], [string, string]> = {
