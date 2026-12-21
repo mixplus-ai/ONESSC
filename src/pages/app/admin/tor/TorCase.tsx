@@ -269,7 +269,7 @@ const LETTER_CSS = `.c{text-align:center}.ind{text-indent:13mm}.gap{margin-top:5
 
 /** Print a letter in the A4 layout of the SOLAR PPM originals: letterhead, double frame, watermark band,
  *  title, number + date on the right, body, signature over the names, stamp at the left, footer bar. */
-async function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; signed: boolean; fileName: string }) {
+async function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; signed: boolean; fileName: string; approverView?: boolean }) {
   if (!w || w.closed) return;
   const { data: st } = await supabase.from("tor_settings").select("letter").eq("id", 1).maybeSingle();
   const L = ((st as { letter?: TorLetter } | null)?.letter ?? {}) as TorLetter;
@@ -300,7 +300,7 @@ ${LETTER_CSS}
 .draft{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:150px;font-weight:600;color:rgba(220,38,38,.10);transform:rotate(-28deg);pointer-events:none}
 .bar{position:sticky;top:0;z-index:5;background:#0f2a5c;color:#fff;padding:8px 12px;font:13px sans-serif}.bar button{margin-left:8px}
 @media print{html,body{background:#fff}.bar{display:none}.sheet{margin:0}}</style></head><body>
-<div class="bar">${o.draft ? "ฉบับร่าง · " : ""}${o.signed ? "" : "ยังไม่ใส่ลายเซ็น/ตราประทับ (รอ SPPM อนุมัติ) · "}กด Ctrl+P → ขนาด A4, ระยะขอบ "ไม่มี", เปิด "กราฟิกพื้นหลัง" แล้วบันทึกเป็น PDF <button onclick="print()">พิมพ์ / บันทึก PDF</button></div>
+<div class="bar">${o.draft ? "ฉบับร่าง · " : ""}${o.approverView ? "ตัวอย่างสำหรับผู้อนุมัติ (แสดงลายเซ็น/ตราประทับ) · " : o.signed ? "" : "ยังไม่ใส่ลายเซ็น/ตราประทับ (รอ SPPM อนุมัติ) · "}กด Ctrl+P → ขนาด A4, ระยะขอบ "ไม่มี", เปิด "กราฟิกพื้นหลัง" แล้วบันทึกเป็น PDF <button onclick="print()">พิมพ์ / บันทึก PDF</button></div>
 <div class="sheet">
   ${watermark ? `<div class="wm"><img src="${watermark}" alt=""></div><div class="gold"></div>` : ""}
   <div class="head">${header ? `<img src="${header}" alt="">` : ""}</div>
@@ -337,10 +337,33 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocReque
       .then(({ data: c }) => setAddress(((c as { address: string | null } | null)?.address ?? "").replace(/\s+/g, " ").trim()));
   }, [data.r.company_id]);
   const fromTemplate = () => type?.template_html ? fillTemplate(type.template_html, data.r, data.items, f.no || req.doc_no, { company_address: address, doc_date: f.date }) : `<p>${esc(req.other_text ?? title)}</p>`;
+  // Approver: read-only view with the signature + stamp images; the date in the text follows the date field
+  const startDate = useRef(f.date);
+  const [sig, setSig] = useState<{ signature: string | null; stamp: string | null } | null>(null);
+  useEffect(() => {
+    if (!fieldsOnly || !edit) return;
+    (async () => {
+      const { data: st } = await supabase.from("tor_settings").select("letter").eq("id", 1).maybeSingle();
+      const L = ((st as { letter?: TorLetter } | null)?.letter ?? {}) as TorLetter;
+      const [signature, stamp] = await Promise.all([signedTorUrl(L.signature_path), signedTorUrl(L.stamp_path)]);
+      setSig({ signature, stamp });
+    })();
+  }, [fieldsOnly, edit]);
+  const withDate = (html: string) => {
+    const a = thaiDate(startDate.current), b = thaiDate(f.date);
+    return a && b && a !== b ? html.split(a).join(b) : html;
+  };
+  useEffect(() => {
+    if (!fieldsOnly || !edit || !box.current) return;
+    box.current.innerHTML = withDate(req.content_html ?? fromTemplate())
+      .replace(/\[\[\s*ตราประทับ\s*\]\]/g, sig?.stamp ? `<img class="stamp" src="${sig.stamp}" alt="">` : "")
+      .replace(/\[\[\s*ลายเซ็น\s*\]\]/g, `<div class="sigline">${sig?.signature ? `<img src="${sig.signature}" alt="">` : ""}</div>`)
+      .replace(/\[\[\s*โลโก้\s*\]\]/g, "SOLAR PPM");
+  }, [fieldsOnly, edit, sig, address, f.date]); // eslint-disable-line react-hooks/exhaustive-deps
   // first open: the saved wording, else the template (once the company address is loaded)
   const filled = useRef(false);
   useEffect(() => {
-    if (!edit || !box.current || filled.current) return;
+    if (fieldsOnly || !edit || !box.current || filled.current) return;
     if (req.content_html) { box.current.innerHTML = req.content_html; filled.current = true; return; }
     box.current.innerHTML = fromTemplate();
     if (address || !data.r.company_id) filled.current = true;
@@ -355,8 +378,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocReque
   async function saveFields() {
     if (!f.no.trim() || !f.date) { setErr(t("กรุณาระบุเลขที่และวันที่เอกสาร", "Enter the document no. and date")); return false; }
     setBusy(true); setErr(null);
-    const html = box.current?.innerHTML;
-    const { error } = await supabase.rpc("tor_doc_set_fields", { p_req: req.id, p_no: f.no.trim(), p_date: f.date, p_content: req.content_html != null && html ? html : null });
+    const { error } = await supabase.rpc("tor_doc_set_fields", { p_req: req.id, p_no: f.no.trim(), p_date: f.date, p_content: req.content_html != null ? withDate(req.content_html) : null });
     setBusy(false);
     if (error) { setErr(errText(error)); return false; }
     setSaved(t("บันทึกแล้ว", "Saved"));
@@ -376,7 +398,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocReque
     if (edit) {
       const w = preparePrintWindow();
       await saveText();
-      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: data.r.sppm_status === "approved", fileName: `${f.no || type.code}-${data.r.reg_no}` });
+      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: fieldsOnly ? withDate(req.content_html ?? fromTemplate()) : box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: fieldsOnly || data.r.sppm_status === "approved", approverView: fieldsOnly, fileName: `${f.no || type.code}-${data.r.reg_no}` });
       return;
     }
     const w = preparePrintWindow();
@@ -433,7 +455,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocReque
               <Field label={t("เลขที่เอกสาร", "Document no.")} hint={req.doc_no && f.no !== req.doc_no ? t(`เลขในระบบ ${req.doc_no}`, `System no. ${req.doc_no}`) : f.no.includes("XXXX") ? t("ผู้อนุมัติจะแก้เป็นเลขจริง เช่น SPPM-CD-6508-2845", "Approver fills in the real no., e.g. SPPM-CD-6508-2845") : t("เช่น SPPM-CD-6508-2845", "e.g. SPPM-CD-6508-2845")}>
                 <Input className="font-mono" value={f.no} onChange={(e) => { setF({ ...f, no: e.target.value }); setSaved(null); }} placeholder={SPPM_NO_PLACEHOLDER} />
               </Field>
-              <Field label={t("วันที่เอกสาร", "Date")} hint={thaiDate(f.date)}><Input type="date" value={f.date} onChange={(e) => { swapDate(f.date, e.target.value); setF({ ...f, date: e.target.value }); setSaved(null); }} /></Field>
+              <Field label={t("วันที่เอกสาร", "Date")} hint={thaiDate(f.date)}><Input type="date" value={f.date} onChange={(e) => { if (!fieldsOnly) swapDate(f.date, e.target.value); setF({ ...f, date: e.target.value }); setSaved(null); }} /></Field>
             </div>
             <div>
               <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -447,7 +469,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocReque
               <style>{LETTER_CSS.replace(/(^|\})\s*\./g, "$1 .tor-letter .")}</style>
               <div ref={box} contentEditable={!fieldsOnly} suppressContentEditableWarning onInput={() => setSaved(null)}
                 className="tor-letter max-h-[55vh] min-h-[12rem] overflow-y-auto rounded-xl bg-white px-10 py-5 text-[15px] leading-relaxed ring-1 ring-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-500 [&_p]:mb-2 [&_table]:w-full [&_td]:border [&_td]:border-slate-200 [&_td]:px-2 [&_th]:border [&_th]:border-slate-200 [&_th]:px-2" />
-              <p className="mt-1 text-xs text-slate-500">{t("[[ลายเซ็น]] [[ตราประทับ]] [[โลโก้]] = ตำแหน่งรูปจากหน้าตั้งค่า (ลายเซ็น/ตราประทับขึ้นเมื่อ SPPM อนุมัติแล้ว)", "[[ลายเซ็น]] [[ตราประทับ]] [[โลโก้]] mark where the Settings images go")}</p>
+              {!fieldsOnly && <p className="mt-1 text-xs text-slate-500">{t("[[ลายเซ็น]] [[ตราประทับ]] [[โลโก้]] = ตำแหน่งรูปจากหน้าตั้งค่า (ลายเซ็น/ตราประทับขึ้นเมื่อ SPPM อนุมัติแล้ว)", "[[ลายเซ็น]] [[ตราประทับ]] [[โลโก้]] mark where the Settings images go")}</p>}
               {saved && <p className="mt-1 text-xs text-emerald-700">{saved}</p>}
             </div>
             <Button variant="secondary" onClick={print}>{t("ดูตัวอย่าง / พิมพ์เป็น PDF", "Preview / print PDF")}</Button>
