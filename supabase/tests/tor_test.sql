@@ -201,6 +201,22 @@ begin
   assert v ~ '^MAF-[0-9]{4}-0001$', 'doc no ' || v;
 end $$;
 
+-- Admin adds / removes requested documents on a submitted request
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a02', true);
+do $$ begin
+  insert into public.tor_doc_requests (registration_id, doc_type_id)
+  select '4e300000-0000-0000-0000-000000000001', id from public.tor_doc_types where code = 'DATASHEET';
+  delete from public.tor_doc_requests d using public.tor_doc_types t
+   where t.id = d.doc_type_id and d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'DATASHEET';
+  assert not found is false, 'admin removed a requested document';
+end $$;
+-- the customer cannot change documents after submitting
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ begin
+  delete from public.tor_doc_requests where registration_id = '4e300000-0000-0000-0000-000000000001';
+  assert not found, 'customer cannot remove documents after submit';
+end $$;
+
 -- customer sees public history + result, not internal steps
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
 do $$ begin

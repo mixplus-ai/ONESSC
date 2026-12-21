@@ -57,6 +57,23 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
   useEffect(() => { setD(undefined); setEdit(null); setErr(null); reload(); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const admin = can("tor.admin");
+  // Admin can change which documents a submitted request asks for (until the decision; issued ones too, with a warning)
+  const canDocs = admin && !!d && d.r.stage !== "draft" && d.r.status !== "rejected";
+  async function removeDoc(q: TorDocRequest) {
+    const ty = d?.types.find((x) => x.id === q.doc_type_id);
+    const msg = q.status === "issued"
+      ? t(`เอกสาร "${ty?.name_th ?? ""}" ออกแล้ว (${q.doc_no ?? "-"}) ยืนยันลบออกจากคำขอ? ลูกค้าจะดาวน์โหลดไม่ได้อีก`, `"${ty?.name_en ?? ty?.name_th ?? ""}" was issued (${q.doc_no ?? "-"}). Remove it? The customer will no longer see it.`)
+      : t(`ลบ "${ty?.name_th ?? ""}" ออกจากเอกสารที่ขอ?`, `Remove "${ty?.name_en ?? ty?.name_th ?? ""}" from the request?`);
+    if (!confirm(msg)) return;
+    const { error } = await supabase.from("tor_doc_requests").delete().eq("id", q.id);
+    if (error) setErr(errText(error)); else { await reload(); onChanged(); }
+  }
+  async function editDocText(q: TorDocRequest) {
+    const v = prompt(t("รายละเอียดเอกสาร \"อื่น ๆ\"", "Describe the \"Other\" document"), q.other_text ?? "");
+    if (v == null || !v.trim()) return;
+    const { error } = await supabase.from("tor_doc_requests").update({ other_text: v.trim() }).eq("id", q.id);
+    if (error) setErr(errText(error)); else reload();
+  }
   const approver = can("tor.approve");
   async function run(fn: string, args: Record<string, unknown>) {
     setBusy(true); setErr(null);
@@ -165,7 +182,9 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
         <Section title={`${t("สินค้า", "Products")} · ${fmtKwp(r.total_kwp)}`}><ItemsTable items={d.items} /></Section>
         <div className="grid gap-4 md:grid-cols-2">
           <Section title={t("เอกสารที่ขอ", "Requested documents")}>
-            <DocList reqs={d.reqs} types={d.types} admin={admin} onIssue={setIssue} />
+            <DocList reqs={d.reqs} types={d.types} admin={admin} onIssue={setIssue}
+              onRemove={canDocs ? removeDoc : undefined} onEditText={canDocs ? editDocText : undefined} />
+            {canDocs && <AddDoc data={d} onAdded={async () => { await reload(); onChanged(); }} onError={setErr} />}
             {r.doc_note && <p className="mt-2 text-xs text-slate-600">{r.doc_note}</p>}
           </Section>
           <Section title={t("ไฟล์แนบ", "Files")} actions={admin ? (
@@ -274,6 +293,38 @@ function SalesChange({ r, onSaved, onError }: { r: TorRegistration; onSaved: () 
         </Select>
       </div>
       <Button variant="secondary" className="!py-2 text-xs" onClick={save} loading={busy} disabled={val === (r.sales_member_id ?? "")}>{t("เปลี่ยนเซลล์", "Change sales")}</Button>
+    </div>
+  );
+}
+
+/** Admin: add a document type to a submitted request. */
+function AddDoc({ data, onAdded, onError }: { data: Data; onAdded: () => void; onError: (m: string) => void }) {
+  const { t, lang } = useT();
+  const have = new Set(data.reqs.map((q) => q.doc_type_id));
+  const options = data.types.filter((x) => x.is_active && !have.has(x.id));
+  const [pick, setPick] = useState("");
+  const [other, setOther] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ty = options.find((x) => x.id === pick);
+  if (!options.length) return null;
+  async function add() {
+    if (!ty) return;
+    if (ty.is_other && !other.trim()) { onError(t("กรุณาระบุรายละเอียดเอกสาร \"อื่น ๆ\"", "Describe the \"Other\" document")); return; }
+    setBusy(true);
+    const { error } = await supabase.from("tor_doc_requests").insert({ registration_id: data.r.id, doc_type_id: ty.id, other_text: ty.is_other ? other.trim() : null });
+    setBusy(false);
+    if (error) onError(errText(error)); else { setPick(""); setOther(""); onAdded(); }
+  }
+  return (
+    <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Select className="!w-auto min-w-[12rem] flex-1" value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t("เพิ่มเอกสาร", "Add document")}>
+          <option value="">{t("+ เพิ่มเอกสารที่ขอ", "+ Add a document")}</option>
+          {options.map((x) => <option key={x.id} value={x.id}>{lang === "en" && x.name_en ? x.name_en : x.name_th}</option>)}
+        </Select>
+        <Button variant="secondary" className="!py-2 text-xs" onClick={add} loading={busy} disabled={!pick}>{t("เพิ่ม", "Add")}</Button>
+      </div>
+      {ty?.is_other && <Input value={other} onChange={(e) => setOther(e.target.value)} placeholder={t("ระบุเอกสารที่ต้องการ", "Which document?")} maxLength={300} />}
     </div>
   );
 }
