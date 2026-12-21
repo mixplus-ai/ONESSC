@@ -23,6 +23,9 @@ export default function Profile() {
   const [busy, setBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState<{ tone: "green" | "red"; text: string } | null>(null);
   const [pwBusy, setPwBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookupMsg, setLookupMsg] = useState<{ tone: "green" | "amber" | "red"; text: string } | null>(null);
   if (!profile) return null;
   const tone = { none: "slate", pending: "amber", approved: "green", rejected: "red" } as const;
 
@@ -54,6 +57,39 @@ export default function Profile() {
     setMsg({ tone: "green", text: changedCompany && taxId && !isStaff ? "บันทึกแล้ว ข้อมูลบริษัทส่งให้ทีมงานตรวจสอบ" : "บันทึกแล้ว" });
   }
 
+  /** "ค้นหา": company name from our own companies table first, then the Revenue Department VAT registry. */
+  async function lookupCompany() {
+    const input = (n: string) => formRef.current?.elements.namedItem(n) as HTMLInputElement | null;
+    const taxId = (input("tax_id")?.value ?? "").replace(/\D/g, "");
+    if (!isValidThaiTaxId(taxId)) return setLookupMsg({ tone: "red", text: "กรอกเลขผู้เสียภาษี 13 หลักให้ถูกต้องก่อนค้นหา" });
+    setLookupBusy(true);
+    setLookupMsg(null);
+    const fill = (name: string) => {
+      const t = input("tax_id");
+      const c = input("company_name");
+      if (t) t.value = taxId;
+      if (c) c.value = name;
+    };
+    try {
+      const { data, error } = await supabase.rpc("lookup_company_by_tax", { p_tax_id: taxId });
+      if (!error && data) {
+        fill(String(data));
+        return setLookupMsg({ tone: "green", text: "พบบริษัทนี้ในระบบ เติมชื่อให้แล้ว กดบันทึกเพื่อส่งให้ทีมงานอนุมัติ" });
+      }
+      const r = await fetch(`/.netlify/functions/tax-lookup?tin=${taxId}`);
+      const j = (await r.json().catch(() => ({}))) as { found?: boolean; name?: string; error?: string };
+      if (j.found && j.name) {
+        fill(j.name);
+        return setLookupMsg({ tone: "green", text: "พบชื่อจากกรมสรรพากร เติมให้แล้ว กรุณาตรวจสอบแล้วกดบันทึก" });
+      }
+      setLookupMsg({ tone: "amber", text: j.error ?? "ไม่พบเลขนี้ในระบบและกรมสรรพากร (อาจไม่ได้จดภาษีมูลค่าเพิ่ม) กรุณากรอกชื่อบริษัทเอง" });
+    } catch {
+      setLookupMsg({ tone: "red", text: "ค้นหาไม่สำเร็จ ลองใหม่อีกครั้ง หรือกรอกชื่อบริษัทเอง" });
+    } finally {
+      setLookupBusy(false);
+    }
+  }
+
   async function changePassword(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -76,7 +112,7 @@ export default function Profile() {
       {profile.role === "user" && <MyCareTeam />}
       <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
         <Card>
-          <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
+          <form ref={formRef} onSubmit={save} className="grid gap-4 sm:grid-cols-2">
             <Field label="ชื่อ-นามสกุล"><Input name="full_name" defaultValue={profile.full_name ?? ""} autoComplete="name" /></Field>
             <Field label="เบอร์โทร"><Input name="phone" type="tel" defaultValue={profile.phone ?? ""} autoComplete="tel" /></Field>
             <Field label="LINE ID"><Input name="line_id" defaultValue={profile.line_id ?? ""} /></Field>
@@ -90,9 +126,26 @@ export default function Profile() {
               <p className="mt-1 text-xs text-slate-500">ผู้ใช้ที่กรอกเลขผู้เสียภาษีเดียวกันจะอยู่บริษัทเดียวกัน และเห็นแต้มบริษัทก้อนเดียวกันหลังทีมงานอนุมัติ การแก้เลขหรือชื่อบริษัทจะต้องรออนุมัติใหม่</p>
             </div>
             <Field label="เลขประจำตัวผู้เสียภาษี (13 หลัก)">
-              <Input name="tax_id" inputMode="numeric" maxLength={17} defaultValue={profile.tax_id ?? ""} placeholder="0105xxxxxxxxx" />
+              <div className="flex gap-2">
+                <Input
+                  name="tax_id"
+                  inputMode="numeric"
+                  maxLength={17}
+                  defaultValue={profile.tax_id ?? ""}
+                  placeholder="0105xxxxxxxxx"
+                  className="min-w-0 flex-1"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      lookupCompany();
+                    }
+                  }}
+                />
+                <Button type="button" variant="secondary" loading={lookupBusy} onClick={lookupCompany} className="shrink-0">ค้นหา</Button>
+              </div>
             </Field>
             <Field label="ชื่อบริษัท"><Input name="company_name" defaultValue={profile.company_name ?? ""} autoComplete="organization" /></Field>
+            {lookupMsg && <div className="sm:col-span-2"><Alert tone={lookupMsg.tone}>{lookupMsg.text}</Alert></div>}
             {msg && <div className="sm:col-span-2"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
             <div className="sm:col-span-2"><Button type="submit" loading={busy}>บันทึก</Button></div>
           </form>
