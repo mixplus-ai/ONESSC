@@ -201,6 +201,22 @@ begin
   assert v ~ '^MAF-[0-9]{4}-0001$', 'doc no ' || v;
 end $$;
 
+-- Admin adds / removes requested documents on a submitted request
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a02', true);
+do $$ begin
+  insert into public.tor_doc_requests (registration_id, doc_type_id)
+  select '4e300000-0000-0000-0000-000000000001', id from public.tor_doc_types where code = 'DATASHEET';
+  delete from public.tor_doc_requests d using public.tor_doc_types t
+   where t.id = d.doc_type_id and d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'DATASHEET';
+  assert not found is false, 'admin removed a requested document';
+end $$;
+-- the customer cannot change documents after submitting
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ begin
+  delete from public.tor_doc_requests where registration_id = '4e300000-0000-0000-0000-000000000001';
+  assert not found, 'customer cannot remove documents after submit';
+end $$;
+
 -- customer sees public history + result, not internal steps
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
 do $$ begin
@@ -266,6 +282,43 @@ do $$ begin
   assert not exists (select 1 from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000009'), 'deleted';
 end $$;
 reset role;
+
+
+-- Admin takes back / cancels / reopens a document; Approver undoes a decision
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a02', true);
+do $$
+declare v_req uuid; v_no text;
+begin
+  select d.id, d.doc_no into v_req, v_no from public.tor_doc_requests d join public.tor_doc_types t on t.id = d.doc_type_id
+   where d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
+  perform public.tor_doc_set_status(v_req, 'requested', 'ผิดชื่อบริษัท');
+  assert (select status = 'requested' and doc_no = v_no and file_path is null from public.tor_doc_requests where id = v_req), 'taken back, number kept';
+  assert public.tor_issue_doc(v_req) = v_no, 're-issue keeps the number';
+  perform public.tor_doc_set_status(v_req, 'cancelled', null);
+  assert (select status from public.tor_doc_requests where id = v_req) = 'cancelled', 'cancelled';
+  perform public.tor_doc_set_status(v_req, 'requested', null);
+  assert exists (select 1 from public.tor_events where registration_id = '4e300000-0000-0000-0000-000000000001' and action = 'doc_reopened'), 'logged';
+  begin
+    perform public.tor_reopen('4e300000-0000-0000-0000-000000000001', 'ทดสอบ');
+    raise exception 'admin without approve undid a decision';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a03', true);
+do $$ begin
+  begin
+    perform public.tor_reopen('4e300000-0000-0000-0000-000000000001', '');
+    raise exception 'undo without a reason';
+  exception when invalid_parameter_value then null;
+  end;
+  perform public.tor_reopen('4e300000-0000-0000-0000-000000000001', 'อนุมัติผิดรายการ');
+end $$;
+reset role;
+do $$ begin
+  assert (select status = 'in_progress' and stage = 'admin_review' and decided_at is null from public.tor_registrations
+           where id = '4e300000-0000-0000-0000-000000000001'), 'back to admin review';
+end $$;
 
 rollback;
 select 'ALL TOR REGISTRATION TESTS PASSED';

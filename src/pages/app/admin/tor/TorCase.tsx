@@ -51,12 +51,29 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
   const [note, setNote] = useState("");
   const [edit, setEdit] = useState<Partial<TorRegistration> | null>(null);
   const [issue, setIssue] = useState<TorDocRequest | null>(null);
-  const [decide, setDecide] = useState<"approved" | "rejected" | "back" | null>(null);
+  const [decide, setDecide] = useState<"approved" | "rejected" | "back" | "reopen" | null>(null);
 
   const reload = () => loadCase(cur).then(setD);
   useEffect(() => { setD(undefined); setEdit(null); setErr(null); reload(); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const admin = can("tor.admin");
+  // Admin can change which documents a submitted request asks for (until the decision; issued ones too, with a warning)
+  const canDocs = admin && !!d && d.r.stage !== "draft" && d.r.status !== "rejected";
+  async function removeDoc(q: TorDocRequest) {
+    const ty = d?.types.find((x) => x.id === q.doc_type_id);
+    const msg = q.status === "issued"
+      ? t(`เอกสาร "${ty?.name_th ?? ""}" ออกแล้ว (${q.doc_no ?? "-"}) ยืนยันลบออกจากคำขอ? ลูกค้าจะดาวน์โหลดไม่ได้อีก`, `"${ty?.name_en ?? ty?.name_th ?? ""}" was issued (${q.doc_no ?? "-"}). Remove it? The customer will no longer see it.`)
+      : t(`ลบ "${ty?.name_th ?? ""}" ออกจากเอกสารที่ขอ?`, `Remove "${ty?.name_en ?? ty?.name_th ?? ""}" from the request?`);
+    if (!confirm(msg)) return;
+    const { error } = await supabase.from("tor_doc_requests").delete().eq("id", q.id);
+    if (error) setErr(errText(error)); else { await reload(); onChanged(); }
+  }
+  async function editDocText(q: TorDocRequest) {
+    const v = prompt(t("รายละเอียดเอกสาร \"อื่น ๆ\"", "Describe the \"Other\" document"), q.other_text ?? "");
+    if (v == null || !v.trim()) return;
+    const { error } = await supabase.from("tor_doc_requests").update({ other_text: v.trim() }).eq("id", q.id);
+    if (error) setErr(errText(error)); else reload();
+  }
   const approver = can("tor.approve");
   async function run(fn: string, args: Record<string, unknown>) {
     setBusy(true); setErr(null);
@@ -95,6 +112,8 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
         <Button variant="danger" onClick={() => setDecide("rejected")} disabled={busy}>{t("ไม่อนุมัติ", "Reject")}</Button>
         <Button onClick={() => setDecide("approved")} disabled={busy}>{t("อนุมัติ", "Approve")}</Button>
       </>}
+      {approver && (r.status === "approved" || r.status === "rejected") && r.source === "portal" &&
+        <Button variant="secondary" onClick={() => setDecide("reopen")} disabled={busy}>{t("ย้อนกลับผลการพิจารณา", "Undo decision")}</Button>}
       <Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button>
     </>
   );
@@ -165,7 +184,9 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
         <Section title={`${t("สินค้า", "Products")} · ${fmtKwp(r.total_kwp)}`}><ItemsTable items={d.items} /></Section>
         <div className="grid gap-4 md:grid-cols-2">
           <Section title={t("เอกสารที่ขอ", "Requested documents")}>
-            <DocList reqs={d.reqs} types={d.types} admin={admin} onIssue={setIssue} />
+            <DocList reqs={d.reqs} types={d.types} admin={admin} onIssue={setIssue}
+              onRemove={canDocs ? removeDoc : undefined} onEditText={canDocs ? editDocText : undefined} />
+            {canDocs && <AddDoc data={d} onAdded={async () => { await reload(); onChanged(); }} onError={setErr} />}
             {r.doc_note && <p className="mt-2 text-xs text-slate-600">{r.doc_note}</p>}
           </Section>
           <Section title={t("ไฟล์แนบ", "Files")} actions={admin ? (
@@ -179,12 +200,12 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
       </div>
 
       {decide && (
-        <Modal open onClose={() => setDecide(null)} title={decide === "approved" ? t("ยืนยันอนุมัติ", "Approve") : decide === "rejected" ? t("ไม่อนุมัติ", "Reject") : t("ส่งกลับให้ Admin ตรวจเพิ่ม", "Send back to Admin")}
+        <Modal open onClose={() => setDecide(null)} title={decide === "approved" ? t("ยืนยันอนุมัติ", "Approve") : decide === "rejected" ? t("ไม่อนุมัติ", "Reject") : decide === "reopen" ? t("ย้อนกลับผลการพิจารณา", "Undo decision") : t("ส่งกลับให้ Admin ตรวจเพิ่ม", "Send back to Admin")}
           footer={<><Button variant="ghost" onClick={() => setDecide(null)}>{t("ยกเลิก", "Cancel")}</Button>
             <Button variant={decide === "rejected" ? "danger" : "primary"} loading={busy}
-              onClick={() => decide === "back" ? run("tor_send_back", { p_id: r.id, p_note: note }) : run("tor_decide", { p_id: r.id, p_decision: decide, p_reason: note || null })}>
+              onClick={() => decide === "back" ? run("tor_send_back", { p_id: r.id, p_note: note }) : decide === "reopen" ? run("tor_reopen", { p_id: r.id, p_note: note }) : run("tor_decide", { p_id: r.id, p_decision: decide, p_reason: note || null })}>
               {t("ยืนยัน", "Confirm")}</Button></>}>
-          <Field label={decide === "approved" ? t("หมายเหตุถึงลูกค้า (ไม่บังคับ)", "Note to the customer (optional)") : decide === "rejected" ? t("เหตุผลที่ไม่อนุมัติ (ส่งให้ลูกค้าทางอีเมล)", "Reason (e-mailed to the customer)") : t("สิ่งที่ต้องตรวจเพิ่ม", "What to check")} required={decide !== "approved"}>
+          <Field label={decide === "approved" ? t("หมายเหตุถึงลูกค้า (ไม่บังคับ)", "Note to the customer (optional)") : decide === "rejected" ? t("เหตุผลที่ไม่อนุมัติ (ส่งให้ลูกค้าทางอีเมล)", "Reason (e-mailed to the customer)") : decide === "reopen" ? t("เหตุผลที่ย้อนกลับ (ลูกค้าเห็นในประวัติ) · รายการจะกลับไปที่ Admin ตรวจสอบ เพื่อแก้ไขแล้วส่งอนุมัติใหม่", "Reason (shown in history) · goes back to Admin review") : t("สิ่งที่ต้องตรวจเพิ่ม", "What to check")} required={decide !== "approved"}>
             <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
           {err && <div className="mt-3"><Alert>{err}</Alert></div>}
@@ -234,10 +255,30 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
     } catch (x) { setErr(errText(x)); }
     setBusy(false);
   }
+  async function setStatus(status: "requested" | "cancelled") {
+    const ask = status === "cancelled"
+      ? t("ยกเลิกเอกสารนี้? ลูกค้าจะไม่เห็นเอกสารนี้อีก (ระบุเหตุผลได้ ลูกค้าจะเห็นในประวัติ)", "Cancel this document? The customer will no longer see it. (Optional reason, shown to the customer.)")
+      : req.status === "issued"
+        ? t("ย้อนกลับเป็น \"รอออกเอกสาร\"? ไฟล์ที่แนบจะถูกเอาออก เลขเอกสารเดิมจะใช้ต่อเมื่อออกใหม่ (ระบุเหตุผลได้)", "Take back to \"Requested\"? The attached file is removed; the number is kept for re-issue. (Optional reason.)")
+        : t("เปิดคำขอเอกสารนี้ใหม่?", "Reopen this document request?");
+    const note = prompt(ask, "");
+    if (note === null) return;
+    setBusy(true); setErr(null);
+    const { error } = await supabase.rpc("tor_doc_set_status", { p_req: req.id, p_status: status, p_note: note || null });
+    setBusy(false);
+    if (error) setErr(errText(error)); else onDone();
+  }
   return (
     <Modal open onClose={onClose} title={`${t("ออกเอกสาร", "Issue document")}: ${title}`}
-      footer={<><Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button><Button onClick={confirm} loading={busy}>{req.status === "issued" ? t("บันทึก", "Save") : t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)")}</Button></>}>
+      footer={<>
+        {req.status === "issued" && <Button variant="ghost" onClick={() => setStatus("requested")} disabled={busy}>{t("ย้อนกลับเป็นรอออก", "Take back")}</Button>}
+        {req.status !== "cancelled" && <Button variant="ghost" className="text-red-600" onClick={() => setStatus("cancelled")} disabled={busy}>{t("ยกเลิกเอกสาร", "Cancel document")}</Button>}
+        {req.status === "cancelled" && <Button variant="secondary" onClick={() => setStatus("requested")} disabled={busy}>{t("เปิดคำขอใหม่", "Reopen")}</Button>}
+        <Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button>
+        {req.status !== "cancelled" && <Button onClick={confirm} loading={busy}>{req.status === "issued" ? t("บันทึก", "Save") : t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)")}</Button>}
+      </>}>
       <div className="space-y-4 text-sm">
+        {req.status === "cancelled" && <Alert>{t("เอกสารนี้ถูกยกเลิกแล้ว กด \"เปิดคำขอใหม่\" เพื่อออกเอกสารอีกครั้ง", "This document was cancelled. Reopen it to issue again.")}</Alert>}
         {req.other_text && <p>{t("ลูกค้าระบุ", "Customer asked for")}: <b>{req.other_text}</b></p>}
         <p>{t("เลขเอกสาร", "Document no.")}: <b className="font-mono">{req.doc_no ?? (type?.number_prefix ? `${type.number_prefix}-YYYY-NNNN (${t("ออกอัตโนมัติ", "auto")})` : t("ไม่มีเลข", "none"))}</b></p>
         <Button variant="secondary" onClick={print}>{t("พิมพ์ / บันทึกเป็น PDF จากแม่แบบ", "Print / save PDF from template")}</Button>
@@ -274,6 +315,38 @@ function SalesChange({ r, onSaved, onError }: { r: TorRegistration; onSaved: () 
         </Select>
       </div>
       <Button variant="secondary" className="!py-2 text-xs" onClick={save} loading={busy} disabled={val === (r.sales_member_id ?? "")}>{t("เปลี่ยนเซลล์", "Change sales")}</Button>
+    </div>
+  );
+}
+
+/** Admin: add a document type to a submitted request. */
+function AddDoc({ data, onAdded, onError }: { data: Data; onAdded: () => void; onError: (m: string) => void }) {
+  const { t, lang } = useT();
+  const have = new Set(data.reqs.map((q) => q.doc_type_id));
+  const options = data.types.filter((x) => x.is_active && !have.has(x.id));
+  const [pick, setPick] = useState("");
+  const [other, setOther] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ty = options.find((x) => x.id === pick);
+  if (!options.length) return null;
+  async function add() {
+    if (!ty) return;
+    if (ty.is_other && !other.trim()) { onError(t("กรุณาระบุรายละเอียดเอกสาร \"อื่น ๆ\"", "Describe the \"Other\" document")); return; }
+    setBusy(true);
+    const { error } = await supabase.from("tor_doc_requests").insert({ registration_id: data.r.id, doc_type_id: ty.id, other_text: ty.is_other ? other.trim() : null });
+    setBusy(false);
+    if (error) onError(errText(error)); else { setPick(""); setOther(""); onAdded(); }
+  }
+  return (
+    <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Select className="!w-auto min-w-[12rem] flex-1" value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t("เพิ่มเอกสาร", "Add document")}>
+          <option value="">{t("+ เพิ่มเอกสารที่ขอ", "+ Add a document")}</option>
+          {options.map((x) => <option key={x.id} value={x.id}>{lang === "en" && x.name_en ? x.name_en : x.name_th}</option>)}
+        </Select>
+        <Button variant="secondary" className="!py-2 text-xs" onClick={add} loading={busy} disabled={!pick}>{t("เพิ่ม", "Add")}</Button>
+      </div>
+      {ty?.is_other && <Input value={other} onChange={(e) => setOther(e.target.value)} placeholder={t("ระบุเอกสารที่ต้องการ", "Which document?")} maxLength={300} />}
     </div>
   );
 }

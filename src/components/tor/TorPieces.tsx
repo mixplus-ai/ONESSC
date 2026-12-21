@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Badge, Select, cx } from "../ui";
 import { DISTRICTS } from "../../lib/districts";
+import { TrashIcon } from "../icons";
 import {
   ACTION_LABEL, FIELD_LABEL, STAGE_LABEL, STAGE_TONE, STATUS_LABEL, STATUS_TONE, fmtBkk, fmtKwp, fmtSize, openTorFile, setLang, useT, type TorRegistration,
   type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorStage, type TorStatus,
@@ -72,7 +73,7 @@ export function ItemsTable({ items }: { items: TorItem[] }) {
   );
 }
 
-export function DocList({ reqs, types, admin, onIssue }: { reqs: TorDocRequest[]; types: TorDocType[]; admin?: boolean; onIssue?: (r: TorDocRequest) => void }) {
+export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText }: { reqs: TorDocRequest[]; types: TorDocType[]; admin?: boolean; onIssue?: (r: TorDocRequest) => void; onRemove?: (r: TorDocRequest) => void; onEditText?: (r: TorDocRequest) => void }) {
   const { t, lang } = useT();
   const byId = new Map(types.map((d) => [d.id, d]));
   if (!reqs.length) return <p className="text-sm text-slate-500">-</p>;
@@ -88,7 +89,9 @@ export function DocList({ reqs, types, admin, onIssue }: { reqs: TorDocRequest[]
             </span>
             {r.status === "issued" ? <Badge tone="green">{t("ออกแล้ว", "Issued")}{r.doc_no ? ` · ${r.doc_no}` : ""}</Badge> : <Badge tone={r.status === "cancelled" ? "red" : "amber"}>{r.status === "cancelled" ? t("ยกเลิก", "Cancelled") : t("รอออกเอกสาร", "Requested")}</Badge>}
             {r.file_path && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => openTorFile(r.file_path!)}>{t("ดาวน์โหลด", "Download")}</button>}
-            {admin && onIssue && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onIssue(r)}>{r.status === "issued" ? t("จัดการ", "Manage") : t("ออกเอกสาร", "Issue")}</button>}
+            {admin && onIssue && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onIssue(r)}>{r.status === "requested" ? t("ออกเอกสาร", "Issue") : t("จัดการ", "Manage")}</button>}
+            {admin && onEditText && d?.is_other && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onEditText(r)}>{t("แก้ไข", "Edit")}</button>}
+            {admin && onRemove && <button type="button" className="rounded p-1 text-red-600 hover:bg-red-50" onClick={() => onRemove(r)} aria-label={t("ลบ", "Remove")} title={t("ลบเอกสารนี้ออกจากคำขอ", "Remove from request")}><TrashIcon className="h-3.5 w-3.5" /></button>}
           </li>
         );
       })}
