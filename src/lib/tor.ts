@@ -20,6 +20,8 @@ export interface TorRegistration {
   applicant_position: string | null;
   company_name: string | null;
   company_tax_id: string | null;
+  sales_member_id: string | null;
+  sales_name: string | null;
   project_name: string | null;
   project_no: string | null;
   egp_no: string | null;
@@ -215,6 +217,7 @@ export const FIELD_LABEL: Record<string, [string, string]> = {
   review_note: ["บันทึกการตรวจ", "Review note"],
   applicant_phone: ["เบอร์โทร", "Phone"],
   applicant_position: ["ตำแหน่ง", "Position"],
+  sales_name: ["เซลล์ที่ดูแล", "Sales in charge"],
 };
 
 // ---------------------------------------------------------------------------

@@ -33,6 +33,12 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
   const [q, setQ] = useState("");
   const [qq, setQq] = useState("");
   const [province, setProvince] = useState("");
+  const [sales, setSales] = useState("");
+  const [salesList, setSalesList] = useState<{ id: string; full_name: string }[]>([]);
+  useEffect(() => {
+    supabase.from("team_members").select("id, full_name").eq("department", "sales").order("sort").order("full_name")
+      .then(({ data }) => setSalesList((data ?? []) as { id: string; full_name: string }[]));
+  }, []);
   const [stage, setStage] = useState("");
   const [dupOnly, setDupOnly] = useState(false);
   const [mine, setMine] = useState(false);
@@ -46,7 +52,7 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
   const [names, setNames] = useState<Map<string, string>>(new Map());
 
   useEffect(() => { const h = setTimeout(() => setQq(q), 300); return () => clearTimeout(h); }, [q]);
-  useEffect(() => { setPage(0); }, [qq, province, stage, dupOnly, mine, from, to, sort, asc]);
+  useEffect(() => { setPage(0); }, [qq, province, sales, stage, dupOnly, mine, from, to, sort, asc]);
 
   useEffect(() => {
     let alive = true;
@@ -56,12 +62,13 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
     else if (!allowDrafts) req = req.neq("stage", "draft");
     if (stage) req = req.eq("stage", stage);
     if (province) req = req.eq("province", province);
+    if (sales) req = req.eq("sales_member_id", sales);
     if (dupOnly) req = req.eq("dup_flag", true);
     if (mine && profile) req = req.eq("reviewer_id", profile.id);
     if (from) req = req.gte("submitted_at", bkkStartIso(from));
     if (to) req = req.lte("submitted_at", bkkEndIso(to));
     const s = qq.trim().replace(/[,()*%\\]/g, " ").trim();
-    if (s) req = req.or(["reg_no", "legacy_reg_id", "project_name", "project_no", "egp_no", "tor_no", "agency", "company_name"].map((c) => `${c}.ilike.*${s}*`).join(","));
+    if (s) req = req.or(["reg_no", "legacy_reg_id", "project_name", "project_no", "egp_no", "tor_no", "agency", "company_name", "sales_name"].map((c) => `${c}.ilike.*${s}*`).join(","));
     req = fifo ? req.order("submitted_at", { ascending: true }).order("queue_seq", { ascending: true }) : req.order(sort, { ascending: asc, nullsFirst: false });
     req.range(page * PAGE, page * PAGE + PAGE - 1).then(async ({ data, count: c }) => {
       if (!alive) return;
@@ -71,16 +78,20 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
       setNames(await loadNames(list.map((r) => r.reviewer_id)));
     });
     return () => { alive = false; };
-  }, [qq, province, stage, dupOnly, mine, from, to, sort, asc, page, reloadKey, stages?.join(), fifo, allowDrafts, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [qq, province, sales, stage, dupOnly, mine, from, to, sort, asc, page, reloadKey, stages?.join(), fifo, allowDrafts, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pages = Math.max(1, Math.ceil(count / PAGE));
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
-        <Input className="!w-full sm:!w-72" placeholder={t("ค้นหา เลขทะเบียน / ชื่อ / เลขโครงการ / e-GP / หน่วยงาน / บริษัท", "Search ID / name / project no. / e-GP / agency / company")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input className="!w-full sm:!w-72" placeholder={t("ค้นหา เลขทะเบียน / ชื่อ / เลขโครงการ / e-GP / หน่วยงาน / บริษัท / เซลล์", "Search ID / name / project no. / e-GP / agency / company / sales")} value={q} onChange={(e) => setQ(e.target.value)} />
         <Select className="!w-auto" value={province} onChange={(e) => setProvince(e.target.value)} aria-label={t("จังหวัด", "Province")}>
           <option value="">{t("ทุกจังหวัด", "All provinces")}</option>
           {PROVINCES.map((p) => <option key={p}>{p}</option>)}
+        </Select>
+        <Select className="!w-auto" value={sales} onChange={(e) => setSales(e.target.value)} aria-label={t("เซลล์ที่ดูแล", "Sales in charge")}>
+          <option value="">{t("ทุกเซลล์", "All sales")}</option>
+          {salesList.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
         </Select>
         {!stages && (
           <Select className="!w-auto" value={stage} onChange={(e) => setStage(e.target.value)} aria-label={t("ขั้นตอน", "Stage")}>
@@ -112,7 +123,7 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
                 <th className="px-3 py-2">{t("เลขทะเบียน", "Registration ID")}</th>
                 <th className="px-3 py-2">{t("ส่งเมื่อ", "Submitted")}</th>
                 <th className="px-3 py-2">{t("โครงการ / หน่วยงาน", "Project / agency")}</th>
-                <th className="px-3 py-2">{t("บริษัท", "Company")}</th>
+                <th className="px-3 py-2">{t("บริษัท / เซลล์", "Company / sales")}</th>
                 <th className="px-3 py-2 text-right">kWp</th>
                 <th className="px-3 py-2">{t("สถานะ", "Status")}</th>
                 <th className="px-3 py-2">{t("ผู้ตรวจ", "Reviewer")}</th>
@@ -131,7 +142,7 @@ export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolba
                     <span className="line-clamp-2 font-medium text-navy-900">{r.project_name ?? "-"}</span>
                     <span className="block truncate text-xs text-slate-500">{[r.agency, r.province].filter(Boolean).join(" · ")}</span>
                   </td>
-                  <td className="max-w-[14rem] truncate px-3 py-2 text-xs">{r.company_name ?? "-"}</td>
+                  <td className="max-w-[14rem] truncate px-3 py-2 text-xs">{r.company_name ?? "-"}<span className="block truncate text-slate-500">{r.sales_name ? `${t("เซลล์", "Sales")}: ${r.sales_name}` : ""}</span></td>
                   <td className="whitespace-nowrap px-3 py-2 text-right text-xs">{fmtKwp(r.total_kwp)}</td>
                   <td className="px-3 py-2">
                     <span className="flex flex-wrap gap-1"><StageBadge stage={r.stage} />{r.stage !== r.status && r.status !== "in_progress" && <StatusBadge status={r.status} />}{r.dup_flag && <Badge tone="red">{t("อาจซ้ำ", "Duplicate?")}</Badge>}</span>

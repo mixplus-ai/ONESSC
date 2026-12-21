@@ -135,7 +135,8 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
         )}
 
         <Section title={t("ผู้สมัครและบริษัท", "Applicant & company")}>
-          <InfoGrid rows={[[t("ชื่อ", "Name"), r.applicant_name], [t("อีเมล", "E-mail"), r.applicant_email], [t("โทร", "Phone"), r.applicant_phone], [t("ตำแหน่ง", "Position"), r.applicant_position], [t("บริษัท", "Company"), r.company_name], [t("เลขผู้เสียภาษี", "Tax ID"), r.company_tax_id]]} />
+          <InfoGrid rows={[[t("ชื่อ", "Name"), r.applicant_name], [t("อีเมล", "E-mail"), r.applicant_email], [t("โทร", "Phone"), r.applicant_phone], [t("ตำแหน่ง", "Position"), r.applicant_position], [t("บริษัท", "Company"), r.company_name], [t("เลขผู้เสียภาษี", "Tax ID"), r.company_tax_id], [t("เซลล์ที่ดูแล", "Sales in charge"), r.sales_name]]} />
+          {canEdit && <SalesChange r={r} onSaved={async () => { await reload(); onChanged(); }} onError={setErr} />}
         </Section>
 
         <Section title={t("โครงการ", "Project")} actions={canEdit && !edit ? <Button variant="secondary" className="!py-1.5 text-xs" onClick={() => setEdit({ project_name: r.project_name, project_no: r.project_no, egp_no: r.egp_no, tor_no: r.tor_no, agency: r.agency, province: r.province, district: r.district, subdistrict: r.subdistrict, project_size_kwp: r.project_size_kwp, details: r.details, review_note: r.review_note })}>{t("แก้ไข", "Edit")}</Button> : undefined}>
@@ -201,7 +202,7 @@ export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], 
   const vals: Record<string, string> = {
     reg_no: r.reg_no ?? "", project_name: r.project_name ?? "", project_no: r.project_no ?? "-", egp_no: r.egp_no ?? "-", tor_no: r.tor_no ?? "-",
     agency: r.agency ?? "", province: r.province ?? "", district: r.district ?? "", subdistrict: r.subdistrict ?? "", company_name: r.company_name ?? "",
-    tax_id: r.company_tax_id ?? "", applicant_name: r.applicant_name ?? "", total_kwp: Number(r.total_kwp).toLocaleString("en-US", { maximumFractionDigits: 3 }), doc_no: docNo ?? "",
+    tax_id: r.company_tax_id ?? "", applicant_name: r.applicant_name ?? "", sales_name: r.sales_name ?? "", total_kwp: Number(r.total_kwp).toLocaleString("en-US", { maximumFractionDigits: 3 }), doc_no: docNo ?? "",
   };
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => (k === "items_table" ? itemsTable : esc(vals[k] ?? "")));
 }
@@ -243,5 +244,35 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
         {err && <Alert>{err}</Alert>}
       </div>
     </Modal>
+  );
+}
+
+/** Admin: change the sales in charge (logged in the history as an edit). */
+function SalesChange({ r, onSaved, onError }: { r: TorRegistration; onSaved: () => void; onError: (m: string) => void }) {
+  const { t } = useT();
+  const [list, setList] = useState<{ id: string; full_name: string; department: string }[]>([]);
+  const [val, setVal] = useState(r.sales_member_id ?? "");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    supabase.from("team_members").select("id, full_name, department").order("sort").order("full_name")
+      .then(({ data }) => setList((data ?? []) as typeof list));
+  }, []);
+  useEffect(() => setVal(r.sales_member_id ?? ""), [r.sales_member_id]);
+  async function save() {
+    setBusy(true);
+    const { error } = await supabase.from("tor_registrations").update({ sales_member_id: val || null }).eq("id", r.id);
+    setBusy(false);
+    if (error) onError(errText(error)); else onSaved();
+  }
+  return (
+    <div className="mt-3 flex flex-wrap items-end gap-2">
+      <div className="min-w-[14rem] flex-1">
+        <Select value={val} onChange={(e) => setVal(e.target.value)} aria-label={t("เปลี่ยนเซลล์ที่ดูแล", "Change sales")}>
+          <option value="">{t("— ไม่ระบุ —", "— None —")}</option>
+          {list.filter((m) => m.department === "sales" || m.id === r.sales_member_id).map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+        </Select>
+      </div>
+      <Button variant="secondary" className="!py-2 text-xs" onClick={save} loading={busy} disabled={val === (r.sales_member_id ?? "")}>{t("เปลี่ยนเซลล์", "Change sales")}</Button>
+    </div>
   );
 }

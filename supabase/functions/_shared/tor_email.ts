@@ -10,6 +10,7 @@ export interface DueTorEmail {
   project_name: string | null;
   agency: string | null;
   company_name: string | null;
+  sales_name?: string | null;
   applicant_name: string | null;
   note: string | null;
   registration_id: string;
@@ -50,7 +51,7 @@ export function buildTorEmail(e: DueTorEmail, ctx: { siteUrl: string }) {
     ["ชื่อโครงการ / Project", esc(e.project_name ?? "-")],
     ["หน่วยงาน / Agency", esc(e.agency ?? "-")],
   ];
-  if (admin) rows.push(["บริษัท / Company", esc(e.company_name ?? "-")], ["ผู้สมัคร / Applicant", esc(e.applicant_name ?? "-")]);
+  if (admin) rows.push(["บริษัท / Company", esc(e.company_name ?? "-")], ["ผู้สมัคร / Applicant", esc(e.applicant_name ?? "-")], ["เซลล์ที่ดูแล / Sales", esc(e.sales_name ?? "-")]);
   rows.push(["วันเวลา / Date", esc(bkk(e.created_at))]);
   const name = e.applicant_name?.trim();
   const reason = e.action === "rejected" && e.note && !admin ? e.note : null;

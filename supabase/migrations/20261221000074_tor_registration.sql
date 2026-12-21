@@ -92,6 +92,9 @@ create table public.tor_registrations (
   applicant_position text,
   company_name       text,
   company_tax_id     text,
+  -- sales in charge (team_members, default = the company's main sales; customer may pick another)
+  sales_member_id    uuid references public.team_members (id) on delete set null,
+  sales_name         text,
   -- 2. project
   project_name       text check (length(project_name) <= 500),
   project_no         text check (length(project_no) <= 100),
@@ -128,6 +131,7 @@ create table public.tor_registrations (
 );
 create index tor_reg_user_idx on public.tor_registrations (user_id);
 create index tor_reg_company_idx on public.tor_registrations (company_id);
+create index tor_reg_sales_idx on public.tor_registrations (sales_member_id);
 create index tor_reg_queue_idx on public.tor_registrations (stage, submitted_at, queue_seq);
 create index tor_reg_project_no_idx on public.tor_registrations (upper(regexp_replace(project_no, '[^A-Za-z0-9]', '', 'g')));
 create index tor_reg_status_idx on public.tor_registrations (status, submitted_at desc);
@@ -325,7 +329,16 @@ begin
         end if;
       end if;
     end if;
+    if new.sales_member_id is null and new.company_id is not null then
+      select c.sales_member_id into new.sales_member_id from public.companies c where c.id = new.company_id;
+    end if;
+    new.sales_name := (select t.full_name from public.team_members t where t.id = new.sales_member_id);
   else
+    if new.sales_member_id is distinct from old.sales_member_id then
+      new.sales_name := (select t.full_name from public.team_members t where t.id = new.sales_member_id);
+    elsif not v_rpc and auth.uid() is not null then
+      new.sales_name := old.sales_name;
+    end if;
     new.updated_at := now();
     if not v_rpc and auth.uid() is not null then
       if new.reg_no is distinct from old.reg_no or new.status is distinct from old.status or new.stage is distinct from old.stage
@@ -358,7 +371,7 @@ declare
 begin
   if old.stage = 'draft' or coalesce(current_setting('tor.rpc', true), '') = 'on' then return new; end if;
   foreach k in array array['project_name', 'project_no', 'egp_no', 'tor_no', 'agency', 'province', 'district', 'subdistrict',
-                           'project_size_kwp', 'details', 'doc_note', 'review_note', 'applicant_phone', 'applicant_position'] loop
+                           'project_size_kwp', 'details', 'doc_note', 'review_note', 'applicant_phone', 'applicant_position', 'sales_name'] loop
     if (to_jsonb(old) -> k) is distinct from (to_jsonb(new) -> k) then
       v_changes := v_changes || jsonb_build_object(k, jsonb_build_object('old', to_jsonb(old) -> k, 'new', to_jsonb(new) -> k));
     end if;
@@ -530,6 +543,9 @@ begin
   end if;
   if coalesce(trim(p.full_name), '') = '' then v_errors := array_append(v_errors, 'กรุณากรอกชื่อ-นามสกุลในข้อมูลส่วนตัว'); end if;
   if coalesce(trim(p.phone), '') = '' then v_errors := array_append(v_errors, 'กรุณากรอกเบอร์โทรในข้อมูลส่วนตัว'); end if;
+  if r.sales_member_id is null or not exists (select 1 from public.team_members t where t.id = r.sales_member_id) then
+    v_errors := array_append(v_errors, 'กรุณาเลือกเซลล์ที่ดูแล');
+  end if;
   if coalesce(trim(r.project_name), '') = '' then v_errors := array_append(v_errors, 'กรุณากรอกชื่อโครงการ'); end if;
   if coalesce(trim(r.agency), '') = '' then v_errors := array_append(v_errors, 'กรุณากรอกชื่อหน่วยงาน'); end if;
   if coalesce(trim(r.province), '') = '' then v_errors := array_append(v_errors, 'กรุณาเลือกจังหวัด'); end if;
@@ -723,7 +739,7 @@ end $$;
 -- Sales: has this project been registered? Limited columns only (no applicant, company, products or files).
 create or replace function public.tor_lookup(p_q text)
 returns table (reg_no text, legacy_reg_id text, project_name text, project_no text, egp_no text, agency text, province text,
-               status text, submitted_at timestamptz, match text, score numeric, company_name text)
+               status text, submitted_at timestamptz, match text, score numeric, company_name text, sales_name text)
 language plpgsql stable security definer set search_path = '' as $$
 declare
   v_q text := trim(coalesce(p_q, ''));
@@ -733,7 +749,7 @@ begin
   if length(v_q) < 3 then return; end if;
   return query
   select x.reg_no, x.legacy_reg_id, x.project_name, x.project_no, x.egp_no, x.agency, x.province, x.status,
-         coalesce(x.legacy_created_at, x.submitted_at), x.m, x.sc, case when v_full then x.company_name end
+         coalesce(x.legacy_created_at, x.submitted_at), x.m, x.sc, case when v_full then x.company_name end, x.sales_name
     from (
       select r.*,
              case when upper(r.reg_no) = upper(v_q) or upper(r.legacy_reg_id) = upper(v_q) then 'registration_id'
@@ -751,11 +767,11 @@ end $$;
 
 -- SOLAR PPM import: rows = [{legacy_reg_id, created_at, project_name, project_no, egp_no, tor_no, agency, province,
 --   district, subdistrict, project_size_kwp, total_kwp, company_tax_id, company_name, applicant_name, applicant_email,
---   applicant_phone, status (approved|rejected|in_progress), decision_reason, details}]. Upserts by legacy_reg_id.
+--   applicant_phone, sales_name (matched to team_members.full_name), status (approved|rejected|in_progress), decision_reason, details}]. Upserts by legacy_reg_id.
 create or replace function public.tor_import_legacy(p_rows jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
-  j jsonb; v_id uuid; v_at timestamptz; v_status text; v_new int := 0; v_upd int := 0; v_co uuid; v_tax text;
+  j jsonb; v_id uuid; v_at timestamptz; v_status text; v_new int := 0; v_upd int := 0; v_co uuid; v_tax text; v_sales uuid;
 begin
   if not (public.has_perm('tor.settings') or public.is_admin()) then raise exception 'ไม่มีสิทธิ์นำเข้า' using errcode = '42501'; end if;
   perform set_config('tor.rpc', 'on', true);
@@ -769,15 +785,22 @@ begin
     if v_status not in ('approved', 'rejected', 'in_progress') then v_status := 'in_progress'; end if;
     v_tax := nullif(regexp_replace(coalesce(j ->> 'company_tax_id', ''), '[^0-9]', '', 'g'), '');
     select c.id into v_co from public.companies c where c.tax_id = v_tax;
+    v_sales := null;
+    if coalesce(trim(j ->> 'sales_name'), '') <> '' then
+      select t.id into v_sales from public.team_members t
+       where lower(regexp_replace(t.full_name, '\s+', '', 'g')) = lower(regexp_replace(j ->> 'sales_name', '\s+', '', 'g'))
+       order by (t.department = 'sales') desc limit 1;
+    end if;
     select id into v_id from public.tor_registrations where legacy_reg_id = trim(j ->> 'legacy_reg_id');
     if v_id is null then
       insert into public.tor_registrations (reg_no, status, stage, source, legacy_reg_id, legacy_created_at, submitted_at, queue_seq,
-        company_id, company_name, company_tax_id, applicant_name, applicant_email, applicant_phone,
+        company_id, company_name, company_tax_id, applicant_name, applicant_email, applicant_phone, sales_member_id,
         project_name, project_no, egp_no, tor_no, agency, province, district, subdistrict, project_size_kwp, total_kwp, details,
         decision_reason, decided_at, created_at)
       values (public.tor_next_reg_no(v_at), v_status, case v_status when 'in_progress' then 'queue' else v_status end, 'solar_ppm',
         trim(j ->> 'legacy_reg_id'), v_at, v_at, nextval('public.tor_queue_seq'),
         v_co, j ->> 'company_name', v_tax, j ->> 'applicant_name', j ->> 'applicant_email', j ->> 'applicant_phone',
+        coalesce(v_sales, (select c.sales_member_id from public.companies c where c.id = v_co)),
         j ->> 'project_name', j ->> 'project_no', j ->> 'egp_no', j ->> 'tor_no', j ->> 'agency', j ->> 'province',
         j ->> 'district', j ->> 'subdistrict', nullif(j ->> 'project_size_kwp', '')::numeric, coalesce(nullif(j ->> 'total_kwp', '')::numeric, 0),
         j ->> 'details', j ->> 'decision_reason', case when v_status <> 'in_progress' then v_at end, v_at)
@@ -789,7 +812,7 @@ begin
     else
       update public.tor_registrations set
         legacy_created_at = v_at, company_id = coalesce(v_co, company_id), company_name = coalesce(j ->> 'company_name', company_name),
-        company_tax_id = coalesce(v_tax, company_tax_id),
+        company_tax_id = coalesce(v_tax, company_tax_id), sales_member_id = coalesce(v_sales, sales_member_id),
         project_name = coalesce(j ->> 'project_name', project_name), project_no = coalesce(j ->> 'project_no', project_no),
         egp_no = coalesce(j ->> 'egp_no', egp_no), tor_no = coalesce(j ->> 'tor_no', tor_no), agency = coalesce(j ->> 'agency', agency),
         province = coalesce(j ->> 'province', province), district = coalesce(j ->> 'district', district),
@@ -807,10 +830,10 @@ end $$;
 -- ---------------------------------------------------------------------------
 create or replace function public.tor_emails_due(p_limit int default 100)
 returns table (event_id bigint, audience text, to_email text, action text, reg_no text, project_name text, agency text,
-               company_name text, applicant_name text, note text, registration_id uuid, created_at timestamptz)
+               company_name text, applicant_name text, note text, registration_id uuid, created_at timestamptz, sales_name text)
 language sql stable security definer set search_path = '' as $$
   with ev as (
-    select e.*, r.reg_no, r.project_name, r.agency, r.company_name, r.applicant_name, r.applicant_email
+    select e.*, r.reg_no, r.project_name, r.agency, r.company_name, r.applicant_name, r.applicant_email, r.sales_name
       from public.tor_events e join public.tor_registrations r on r.id = e.registration_id
      where e.action in ('submitted', 'approved', 'rejected') and r.source = 'portal'
        and e.created_at > now() - interval '7 days'
@@ -823,7 +846,7 @@ language sql stable security definer set search_path = '' as $$
      where ev.action = 'submitted'
   )
   select x.event_id, x.audience, x.to_email, x.action, x.reg_no, x.project_name, x.agency, x.company_name, x.applicant_name,
-         x.note, x.registration_id, x.created_at
+         x.note, x.registration_id, x.created_at, x.sales_name
     from rcpt x
     left join public.tor_email_log l on l.event_id = x.event_id and l.to_email = x.to_email
    where l.id is null or (l.status = 'failed' and l.attempts < 5 and l.updated_at < now() - (l.attempts * interval '10 minutes'))

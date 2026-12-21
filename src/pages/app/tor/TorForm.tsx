@@ -15,6 +15,7 @@ import {
 type Project = Pick<TorRegistration, "project_name" | "project_no" | "egp_no" | "tor_no" | "agency" | "province" | "district" | "subdistrict" | "project_size_kwp" | "details">;
 const EMPTY: Project = { project_name: "", project_no: "", egp_no: "", tor_no: "", agency: "", province: "", district: "", subdistrict: "", project_size_kwp: null, details: "" };
 interface DocPick { on: boolean; other_text: string }
+interface SalesOption { id: string; full_name: string; position: string | null; phone: string | null; department: string }
 
 /** Customer: 5-step TOR project registration (draft is saved at each step; submit is done by the server). */
 export default function TorForm() {
@@ -29,7 +30,9 @@ export default function TorForm() {
 
   const [loading, setLoading] = useState(true);
   const [reg, setReg] = useState<TorRegistration | null>(null);
-  const [company, setCompany] = useState<{ name: string; tax_id: string; address: string | null; branch: string | null } | null>(null);
+  const [company, setCompany] = useState<{ name: string; tax_id: string; address: string | null; branch: string | null; sales_member_id: string | null; co_sales_member_ids: string[] | null } | null>(null);
+  const [salesList, setSalesList] = useState<SalesOption[]>([]);
+  const [salesId, setSalesId] = useState("");
   const [settings, setSettings] = useState<TorSettings | null>(null);
   const [p, setP] = useState<Project>(EMPTY);
   const [items, setItems] = useState<TorItem[]>([]);
@@ -48,14 +51,18 @@ export default function TorForm() {
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [{ data: st }, { data: dt }, co] = await Promise.all([
+      const [{ data: st }, { data: dt }, co, { data: tm }] = await Promise.all([
         supabase.from("tor_settings").select("*").eq("id", 1).maybeSingle(),
         supabase.from("tor_doc_types").select("*").eq("is_active", true).order("sort"),
-        profile?.company_id ? supabase.from("companies").select("name, tax_id, address, branch").eq("id", profile.company_id).maybeSingle() : Promise.resolve({ data: null }),
+        profile?.company_id ? supabase.from("companies").select("name, tax_id, address, branch, sales_member_id, co_sales_member_ids").eq("id", profile.company_id).maybeSingle() : Promise.resolve({ data: null }),
+        supabase.from("team_members").select("id, full_name, position, phone, department").order("sort").order("full_name"),
       ]);
       setSettings(st as TorSettings | null);
       setTypes((dt ?? []) as TorDocType[]);
-      setCompany(co.data as typeof company);
+      const coRow = co.data as typeof company;
+      setCompany(coRow);
+      setSalesList((tm ?? []) as SalesOption[]);
+      if (coRow?.sales_member_id) setSalesId(coRow.sales_member_id);
       if (id) {
         const [{ data: r }, { data: it }, { data: dr }, { data: fl }] = await Promise.all([
           supabase.from("tor_registrations").select("*").eq("id", id).maybeSingle(),
@@ -69,6 +76,7 @@ export default function TorForm() {
         if (rr) {
           setP({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, (rr as unknown as Record<string, unknown>)[k] ?? (k === "project_size_kwp" ? null : "")])) } as Project);
           setDocNote(rr.doc_note ?? "");
+          if (rr.sales_member_id) setSalesId(rr.sales_member_id);
         }
         setItems((it ?? []) as TorItem[]);
         setDocs(Object.fromEntries(((dr ?? []) as { doc_type_id: string; other_text: string | null }[]).map((d) => [d.doc_type_id, { on: true, other_text: d.other_text ?? "" }])));
@@ -81,6 +89,14 @@ export default function TorForm() {
   useEffect(() => { if (step === 2 && !variants) loadPickVariants().then(setVariants); }, [step, variants]);
   useEffect(() => { window.scrollTo({ top: 0 }); setErr(null); }, [step]);
 
+  const salesGroups = useMemo(() => {
+    const mineIds = [company?.sales_member_id, ...(company?.co_sales_member_ids ?? [])].filter(Boolean) as string[];
+    const mine = mineIds.map((x) => salesList.find((m) => m.id === x)).filter(Boolean) as SalesOption[];
+    // a sales picked earlier stays in the list even if it is not in the sales department
+    const rest = salesList.filter((m) => !mineIds.includes(m.id) && (m.department === "sales" || m.id === salesId));
+    return { mine, rest };
+  }, [company, salesList, salesId]);
+  const salesName = salesList.find((m) => m.id === salesId)?.full_name ?? reg?.sales_name ?? null;
   const STEPS = [t("ข้อมูลผู้สมัคร", "Applicant"), t("ข้อมูลโครงการ", "Project"), t("สินค้า", "Products"), t("เอกสาร", "Documents"), t("ตรวจสอบและส่ง", "Review & Submit")];
   const totalKwp = items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.watt_per_unit) || 0) / 1000, 0);
   const pickedDocs = types.filter((d) => docs[d.id]?.on);
@@ -92,6 +108,7 @@ export default function TorForm() {
       if (!linked) e.push(t("ยังไม่ได้ผูกบัญชีกับบริษัทที่อนุมัติแล้ว", "Account is not linked to an approved company"));
       if (!profile?.full_name?.trim()) e.push(t("กรุณากรอกชื่อ-นามสกุลในข้อมูลส่วนตัว", "Add your full name on your profile"));
       if (!profile?.phone?.trim()) e.push(t("กรุณากรอกเบอร์โทรในข้อมูลส่วนตัว", "Add your phone number on your profile"));
+      if (!salesId) e.push(t("กรุณาเลือกเซลล์ที่ดูแล", "Choose your sales contact"));
     }
     if (s === 1) {
       if (!p.project_name?.trim()) e.push(t("กรุณากรอกชื่อโครงการ", "Enter the project name"));
@@ -114,7 +131,7 @@ export default function TorForm() {
   // ---- save the current step to the draft ----
   async function ensureDraft(): Promise<string> {
     if (reg) return reg.id;
-    const ins = await supabase.from("tor_registrations").insert({ client_token: token.current }).select().single();
+    const ins = await supabase.from("tor_registrations").insert({ client_token: token.current, sales_member_id: salesId || null }).select().single();
     let row = ins.data as TorRegistration | null;
     if (ins.error) {
       // double click: the first insert already made the draft
@@ -128,6 +145,11 @@ export default function TorForm() {
 
   async function saveStep(s: number) {
     const rid = await ensureDraft();
+    if (s === 0 && salesId && reg?.sales_member_id !== salesId) {
+      const { data, error } = await supabase.from("tor_registrations").update({ sales_member_id: salesId }).eq("id", rid).select().single();
+      if (error) throw error;
+      setReg(data as TorRegistration);
+    }
     if (s === 1) {
       const body = { ...p, project_size_kwp: p.project_size_kwp === null || (p.project_size_kwp as unknown) === "" ? null : Number(p.project_size_kwp) };
       const { error } = await supabase.from("tor_registrations").update(body).eq("id", rid);
@@ -241,6 +263,20 @@ export default function TorForm() {
               [t("สาขา", "Branch"), company?.branch],
             ]} />
             <Link to="/app/profile" className="inline-block text-sm font-semibold text-navy-700 hover:underline">{t("แก้ไขข้อมูลส่วนตัว →", "Edit profile →")}</Link>
+            <Field required label={t("เซลล์ที่ดูแล", "Sales in charge")}
+              hint={t("ระบบเลือกเซลล์ที่ดูแลบริษัทของคุณให้ก่อน เปลี่ยนได้หากโครงการนี้มีเซลล์คนอื่นดูแล", "We pre-select your company's sales. Change it if another sales handles this project.")}>
+              <Select value={salesId} onChange={(e) => setSalesId(e.target.value)}>
+                <option value="">{t("— เลือกเซลล์ —", "— Choose sales —")}</option>
+                {salesGroups.mine.length > 0 && (
+                  <optgroup label={t("เซลล์ที่ดูแลบริษัทของคุณ", "Your company's sales")}>
+                    {salesGroups.mine.map((m) => <option key={m.id} value={m.id}>{salesLabel(m)}</option>)}
+                  </optgroup>
+                )}
+                <optgroup label={t("เซลล์ทั้งหมด", "All sales")}>
+                  {salesGroups.rest.map((m) => <option key={m.id} value={m.id}>{salesLabel(m)}</option>)}
+                </optgroup>
+              </Select>
+            </Field>
           </div>
         )}
 
@@ -310,7 +346,7 @@ export default function TorForm() {
           <div className="space-y-6">
             <h2 className="font-semibold text-navy-900">5. {t("ตรวจสอบและส่ง (Review & Submit)", "Review & Submit")}</h2>
             <ReviewBlock title={t("ผู้สมัคร", "Applicant")} onEdit={() => setStep(0)}>
-              <InfoGrid rows={[[t("ชื่อ", "Name"), profile?.full_name], [t("อีเมล / โทร", "E-mail / phone"), `${profile?.email ?? ""} · ${profile?.phone ?? ""}`], [t("บริษัท", "Company"), company?.name], [t("เลขผู้เสียภาษี", "Tax ID"), company?.tax_id]]} />
+              <InfoGrid rows={[[t("ชื่อ", "Name"), profile?.full_name], [t("อีเมล / โทร", "E-mail / phone"), `${profile?.email ?? ""} · ${profile?.phone ?? ""}`], [t("บริษัท", "Company"), company?.name], [t("เลขผู้เสียภาษี", "Tax ID"), company?.tax_id], [t("เซลล์ที่ดูแล", "Sales in charge"), salesName]]} />
             </ReviewBlock>
             <ReviewBlock title={t("โครงการ", "Project")} onEdit={() => setStep(1)}>
               <InfoGrid rows={[
@@ -411,4 +447,8 @@ function ProductsStep({ items, setItems, variants, totalKwp }: { items: TorItem[
       <p className="text-xs text-slate-500">{t("แผงโซลาร์: ระบบเติม W ต่อแผงจากรุ่นสินค้าให้ แก้ได้ · อินเวอร์เตอร์และอุปกรณ์อื่นใส่ 0 (ไม่นับใน kWp)", "Panels: W per panel is filled from the model and can be changed · inverters and accessories use 0 (not counted in kWp)")}</p>
     </div>
   );
+}
+
+function salesLabel(m: SalesOption) {
+  return [m.full_name, m.position, m.phone].filter(Boolean).join(" · ");
 }

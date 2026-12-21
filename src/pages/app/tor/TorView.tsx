@@ -49,7 +49,7 @@ export default function TorView() {
         <InfoGrid rows={[
           [t("หน่วยงาน", "Agency"), r.agency], [t("เลขโครงการ", "Project no."), r.project_no], [t("เลข e-GP", "e-GP no."), r.egp_no], [t("เลข TOR", "TOR no."), r.tor_no],
           [t("ที่ตั้ง", "Location"), [r.subdistrict, r.district, r.province].filter(Boolean).join(" · ")], [t("ขนาดโครงการ", "Project size"), r.project_size_kwp != null ? fmtKwp(r.project_size_kwp) : null],
-          [t("บริษัท", "Company"), r.company_name], [t("ผู้สมัคร", "Applicant"), r.applicant_name], [t("รายละเอียด", "Details"), r.details],
+          [t("บริษัท", "Company"), r.company_name], [t("ผู้สมัคร", "Applicant"), r.applicant_name], [t("เซลล์ที่ดูแล", "Sales in charge"), r.sales_name], [t("รายละเอียด", "Details"), r.details],
         ]} />
       </Section>
       <Section title={`${t("สินค้า", "Products")} · ${fmtKwp(r.total_kwp)}`}><ItemsTable items={d.items} /></Section>

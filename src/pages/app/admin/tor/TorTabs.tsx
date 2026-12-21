@@ -11,7 +11,7 @@ import {
 // ---------------------------------------------------------------------------
 // Project Lookup (Sales): tor_lookup() returns limited columns only
 // ---------------------------------------------------------------------------
-interface LookupRow { reg_no: string; legacy_reg_id: string | null; project_name: string; project_no: string | null; egp_no: string | null; agency: string | null; province: string | null; status: TorStatus; submitted_at: string; match: string; score: number; company_name: string | null }
+interface LookupRow { reg_no: string; legacy_reg_id: string | null; project_name: string; project_no: string | null; egp_no: string | null; agency: string | null; province: string | null; status: TorStatus; submitted_at: string; match: string; score: number; company_name: string | null; sales_name: string | null }
 export function LookupTab({ onOpen }: { onOpen?: (id: string) => void }) {
   const { t, lang } = useT();
   const [q, setQ] = useState("");
@@ -56,7 +56,7 @@ export function LookupTab({ onOpen }: { onOpen?: (id: string) => void }) {
                 {rows.map((r) => (
                   <tr key={r.reg_no} className={onOpen ? "cursor-pointer hover:bg-slate-50" : ""} onClick={() => openReg(r.reg_no)}>
                     <td className="px-3 py-2 font-mono text-xs">{r.reg_no}{r.legacy_reg_id && <span className="block text-[11px] text-slate-400">{r.legacy_reg_id}</span>}</td>
-                    <td className="px-3 py-2"><span className="font-medium">{r.project_name}</span><span className="block text-xs text-slate-500">{[r.agency, r.province, r.company_name].filter(Boolean).join(" · ")}</span></td>
+                    <td className="px-3 py-2"><span className="font-medium">{r.project_name}</span><span className="block text-xs text-slate-500">{[r.agency, r.province, r.company_name, r.sales_name && `${t("เซลล์", "Sales")}: ${r.sales_name}`].filter(Boolean).join(" · ")}</span></td>
                     <td className="px-3 py-2 text-xs">{[r.project_no, r.egp_no].filter(Boolean).join(" / ") || "-"}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-xs">{fmtBkk(r.submitted_at, lang, false)}</td>
                     <td className="px-3 py-2"><StatusBadge status={r.status} /></td>
@@ -236,10 +236,10 @@ export function ReportsTab() {
       const L = (x: [string, string]) => x[lang === "en" ? 1 : 0];
       const header = ["Registration ID", "Legacy ID", t("ส่งเมื่อ", "Submitted"), t("สถานะ", "Status"), t("ขั้นตอน", "Stage"), t("ชื่อโครงการ", "Project name"), t("เลขโครงการ", "Project no."), "e-GP", "TOR",
         t("หน่วยงาน", "Agency"), t("จังหวัด", "Province"), t("อำเภอ", "District"), t("ตำบล", "Sub-district"), t("ขนาดโครงการ kWp", "Project size kWp"), t("กำลังติดตั้งรวม kWp", "Total kWp"),
-        t("บริษัท", "Company"), t("เลขผู้เสียภาษี", "Tax ID"), t("ผู้สมัคร", "Applicant"), t("อีเมล", "E-mail"), t("โทร", "Phone"), t("อาจซ้ำ", "Duplicate flag"),
+        t("บริษัท", "Company"), t("เลขผู้เสียภาษี", "Tax ID"), t("ผู้สมัคร", "Applicant"), t("อีเมล", "E-mail"), t("โทร", "Phone"), t("เซลล์ที่ดูแล", "Sales in charge"), t("อาจซ้ำ", "Duplicate flag"),
         t("ผู้ตรวจ", "Reviewer"), t("ผู้พิจารณา", "Decided by"), t("พิจารณาเมื่อ", "Decided"), t("เหตุผล", "Reason")];
       const body: Cell[][] = regs.map((r) => [r.reg_no, r.legacy_reg_id, fmtBkk(r.legacy_created_at ?? r.submitted_at, lang), L(STATUS_LABEL[r.status]), L(STAGE_LABEL[r.stage]), r.project_name, r.project_no, r.egp_no, r.tor_no,
-        r.agency, r.province, r.district, r.subdistrict, r.project_size_kwp == null ? null : Number(r.project_size_kwp), Number(r.total_kwp), r.company_name, r.company_tax_id, r.applicant_name, r.applicant_email, r.applicant_phone,
+        r.agency, r.province, r.district, r.subdistrict, r.project_size_kwp == null ? null : Number(r.project_size_kwp), Number(r.total_kwp), r.company_name, r.company_tax_id, r.applicant_name, r.applicant_email, r.applicant_phone, r.sales_name,
         r.dup_flag ? "Y" : "", (r.reviewer_id && names.get(r.reviewer_id)) || null, (r.decided_by && names.get(r.decided_by)) || null, r.decided_at ? fmtBkk(r.decided_at, lang) : null, r.decision_reason]);
       const num = header.map((_, i) => i === 13 || i === 14);
       const s1: Sheet = { name: "Registrations", header, body, numeric: num };

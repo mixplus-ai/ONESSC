@@ -15,9 +15,12 @@ insert into public.staff_permissions (user_id, perm) values
   ('00000000-0000-0000-0000-0000000e0a02', 'tor.admin'),
   ('00000000-0000-0000-0000-0000000e0a03', 'tor.approve'),
   ('00000000-0000-0000-0000-0000000e0a04', 'tor.lookup');
-insert into public.companies (id, tax_id, name) values
-  ('4e000000-0000-0000-0000-000000000001', '2222222222222', 'TOR Solar Co'),
-  ('4e000000-0000-0000-0000-000000000002', '3333333333333', 'Other Co');
+insert into public.team_members (id, full_name, department) values
+  ('4e500000-0000-0000-0000-000000000001', 'Sale Somchai', 'sales'),
+  ('4e500000-0000-0000-0000-000000000002', 'Sale Suda', 'sales');
+insert into public.companies (id, tax_id, name, sales_member_id) values
+  ('4e000000-0000-0000-0000-000000000001', '2222222222222', 'TOR Solar Co', '4e500000-0000-0000-0000-000000000001'),
+  ('4e000000-0000-0000-0000-000000000002', '3333333333333', 'Other Co', null);
 update public.profiles set company_id = '4e000000-0000-0000-0000-000000000001', company_status = 'approved', full_name = 'Khun Cust', phone = '0811111111'
  where email = 'torcust@ssc.test';
 update public.profiles set company_id = '4e000000-0000-0000-0000-000000000002', company_status = 'approved', full_name = 'Khun Two', phone = '0822222222'
@@ -55,6 +58,9 @@ begin
   select * into r from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000001';
   assert r.status = 'draft' and r.reg_no is null, 'status/reg_no forced';
   assert r.applicant_name = 'Khun Cust' and r.company_name = 'TOR Solar Co' and r.company_tax_id = '2222222222222', 'snapshot from DB';
+  assert r.sales_member_id = '4e500000-0000-0000-0000-000000000001' and r.sales_name = 'Sale Somchai', 'default sales = company sales';
+  update public.tor_registrations set sales_name = 'Forged' where id = r.id;
+  assert (select sales_name from public.tor_registrations where id = r.id) = 'Sale Somchai', 'sales name comes from team_members';
   begin
     perform public.tor_submit('4e300000-0000-0000-0000-000000000001');
     raise exception 'submitted without items';
@@ -109,6 +115,13 @@ declare j jsonb;
 begin
   assert (select count(*) from public.tor_registrations) = 1, 'customer 2 sees only own';
   assert (select count(*) from public.tor_registration_items) = 1, 'own items only';
+  begin
+    perform public.tor_submit('4e300000-0000-0000-0000-000000000002');
+    raise exception 'submitted without sales';
+  exception when invalid_parameter_value then null;
+  end;
+  update public.tor_registrations set sales_member_id = '4e500000-0000-0000-0000-000000000002' where id = '4e300000-0000-0000-0000-000000000002';
+  assert (select sales_name from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000002') = 'Sale Suda', 'customer picks sales';
   j := public.tor_submit('4e300000-0000-0000-0000-000000000002');
   assert (j ->> 'duplicates')::int = 2, 'project_no + name warnings';
   assert (select status from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000002') = 'in_progress', 'not auto-rejected';

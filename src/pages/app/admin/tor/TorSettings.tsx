@@ -5,8 +5,8 @@ import { exportXlsx } from "../../../../lib/reports";
 import { errText, useT, type TorDocType, type TorSettings } from "../../../../lib/tor";
 
 const IMPORT_COLS = ["legacy_reg_id", "created_at", "project_name", "project_no", "egp_no", "tor_no", "agency", "province", "district", "subdistrict",
-  "project_size_kwp", "total_kwp", "company_tax_id", "company_name", "applicant_name", "applicant_email", "applicant_phone", "status", "decision_reason", "details"];
-const PLACEHOLDERS = "{{reg_no}} {{project_name}} {{project_no}} {{egp_no}} {{tor_no}} {{agency}} {{province}} {{district}} {{subdistrict}} {{company_name}} {{tax_id}} {{applicant_name}} {{total_kwp}} {{doc_no}} {{items_table}}";
+  "project_size_kwp", "total_kwp", "company_tax_id", "company_name", "applicant_name", "applicant_email", "applicant_phone", "sales_name", "status", "decision_reason", "details"];
+const PLACEHOLDERS = "{{reg_no}} {{project_name}} {{project_no}} {{egp_no}} {{tor_no}} {{agency}} {{province}} {{district}} {{subdistrict}} {{company_name}} {{tax_id}} {{applicant_name}} {{sales_name}} {{total_kwp}} {{doc_no}} {{items_table}}";
 
 /** TOR Settings: e-mail + duplicate threshold, document types / templates / numbering, SOLAR PPM import. */
 export function SettingsTab() {
