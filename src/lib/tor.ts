@@ -94,6 +94,7 @@ export interface TorDocRequest {
   issued_by: string | null;
   file_path: string | null;
   content_html: string | null;
+  doc_fields: TorDocFields | null;
   created_at: string;
 }
 
@@ -190,6 +191,9 @@ export const STAGE_TONE: Record<TorStage, "slate" | "amber" | "green" | "red" | 
 };
 /** MAF and the warranty letter are written by us (edit the template, then print / sign);
  *  every other requested document is simply uploaded (datasheet, certificates, letters…). */
+export interface TorDocFields { title?: string; no?: string; date?: string }
+/** The number printed on the letter: Admin's own number (e.g. SPPM-CD-6508-2845) wins over the system number. */
+export const docNoOf = (q: { doc_no: string | null; doc_fields?: TorDocFields | null }) => q.doc_fields?.no?.trim() || q.doc_no;
 export const EDIT_DOC_CODES = ["MAF", "WARRANTY"];
 export const isEditDoc = (type?: { code: string } | null) => !!type && EDIT_DOC_CODES.includes(type.code);
 

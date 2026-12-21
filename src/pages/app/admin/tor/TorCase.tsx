@@ -6,7 +6,7 @@ import { PROVINCES } from "../../../../lib/provinces";
 import { supabase } from "../../../../lib/supabase";
 import { esc, openPrintDoc, preparePrintWindow, table } from "../../../../lib/printdoc";
 import {
-  DUP_KIND_LABEL, SPPM_LABEL, errText, isEditDoc, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
+  DUP_KIND_LABEL, SPPM_LABEL, bkkDate, errText, isEditDoc, type TorDocFields, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
   type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorFile, type TorItem, type TorRegistration,
 } from "../../../../lib/tor";
 
@@ -236,7 +236,13 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
 }
 
 /** Fill a document type's template with the registration's data. */
-export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], docNo: string | null) {
+/** Thai long date, e.g. 17 ธันวาคม 2569 (input YYYY-MM-DD). */
+export function thaiDate(iso: string) {
+  if (!iso) return "";
+  return new Date(`${iso}T12:00:00+07:00`).toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "long", year: "numeric" });
+}
+export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], docNo: string | null, extra: { company_address?: string; doc_date?: string } = {}) {
+  const panels = [...new Map(items.filter((i) => Number(i.watt_per_unit) > 0).map((i) => [`${i.sku ?? i.product_name}|${i.watt_per_unit}`, `${i.sku ?? i.product_name} ขนาด ${Number(i.watt_per_unit).toLocaleString()} วัตต์`])).values()];
   const itemsTable = table([["#", "c"], ["สินค้า / Product"], ["SKU", "m"], ["จำนวน / Qty", "r"], ["kWp", "r"]],
     items.map((i, n) => [n + 1, i.product_name, i.sku ?? "-", Number(i.qty).toLocaleString(), Number(i.kwp ?? 0).toLocaleString("en-US", { maximumFractionDigits: 3 })]),
     { foot: ["", "รวม / Total", "", "", Number(r.total_kwp).toLocaleString("en-US", { maximumFractionDigits: 3 })] });
@@ -244,8 +250,30 @@ export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], 
     reg_no: r.reg_no ?? "", project_name: r.project_name ?? "", project_no: r.project_no ?? "-", egp_no: r.egp_no ?? "-", tor_no: r.tor_no ?? "-",
     agency: r.agency ?? "", province: r.province ?? "", district: r.district ?? "", subdistrict: r.subdistrict ?? "", company_name: r.company_name ?? "",
     tax_id: r.company_tax_id ?? "", applicant_name: r.applicant_name ?? "", sales_name: r.sales_name ?? "", total_kwp: Number(r.total_kwp).toLocaleString("en-US", { maximumFractionDigits: 3 }), doc_no: docNo ?? "",
+    doc_date: thaiDate(extra.doc_date ?? ""), company_address: extra.company_address ?? "", project_ref: r.egp_no || r.project_no || "-",
+    product_list: panels.join(" / ") || items.map((i) => i.product_name).join(" / "),
   };
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => (k === "items_table" ? itemsTable : esc(vals[k] ?? "")));
+}
+
+/** Print a letter in the A4 layout of the SOLAR PPM samples: framed page, title, number + date on the right, body. */
+function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; fileName: string }) {
+  if (!w || w.closed) return;
+  w.document.open();
+  w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${esc(o.fileName)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
+<style>@page{size:A4;margin:12mm}*{box-sizing:border-box}body{margin:0;font-family:Sarabun,sans-serif;font-size:15.5px;line-height:1.75;color:#111}
+.page{border:3px double #1e3a8a;min-height:270mm;padding:14mm 16mm;position:relative}
+h1{text-align:center;font-size:26px;margin:0 0 18px}.meta{text-align:right;font-weight:700;margin-bottom:14px}.meta div{margin:2px 0}
+.body p{margin:0 0 10px}.body table{border-collapse:collapse;width:100%;font-size:13px}.body td,.body th{border:1px solid #999;padding:3px 6px}
+.wm{position:fixed;top:40%;left:0;right:0;text-align:center;font-size:120px;color:rgba(220,38,38,.10);transform:rotate(-25deg);pointer-events:none}
+.bar{position:sticky;top:0;background:#0f2a5c;color:#fff;padding:8px 12px;font-family:sans-serif;font-size:13px}.bar button{margin-left:8px}
+@media print{.bar{display:none}}</style></head><body>
+<div class="bar">${o.draft ? "ร่างเอกสาร · " : ""}กด Ctrl+P แล้วเลือก "บันทึกเป็น PDF" <button onclick="print()">พิมพ์ / บันทึก PDF</button></div>
+${o.draft ? '<div class="wm">ร่าง</div>' : ""}
+<div class="page"><h1>${esc(o.title)}</h1><div class="meta">${o.no ? `<div>${esc(o.no)}</div>` : ""}${o.date ? `<div>วันที่ ${esc(thaiDate(o.date))}</div>` : ""}</div>
+<div class="body">${o.body}</div></div></body></html>`);
+  w.document.close();
 }
 
 function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Data; onClose: () => void; onDone: () => void }) {
@@ -258,24 +286,46 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
   const [saved, setSaved] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const title = type ? (lang === "en" && type.name_en ? type.name_en : type.name_th) : "";
-  const fromTemplate = () => type?.template_html ? fillTemplate(type.template_html, data.r, data.items, req.doc_no) : `<p>${esc(req.other_text ?? title)}</p>`;
-  useEffect(() => { if (edit && box.current) box.current.innerHTML = req.content_html ?? fromTemplate(); }, [edit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [f, setF] = useState<Required<TorDocFields>>({
+    title: req.doc_fields?.title ?? (type?.name_th ?? "").replace(/\s*\([^)]*\)\s*$/, ""),
+    no: req.doc_fields?.no ?? req.doc_no ?? "",
+    date: req.doc_fields?.date ?? bkkDate(),
+  });
+  const [address, setAddress] = useState("");
+  useEffect(() => {
+    if (!data.r.company_id) return;
+    supabase.from("companies").select("address").eq("id", data.r.company_id).maybeSingle()
+      .then(({ data: c }) => setAddress(((c as { address: string | null } | null)?.address ?? "").replace(/\s+/g, " ").trim()));
+  }, [data.r.company_id]);
+  const fromTemplate = () => type?.template_html ? fillTemplate(type.template_html, data.r, data.items, f.no || req.doc_no, { company_address: address, doc_date: f.date }) : `<p>${esc(req.other_text ?? title)}</p>`;
+  // first open: the saved wording, else the template (once the company address is loaded)
+  const filled = useRef(false);
+  useEffect(() => {
+    if (!edit || !box.current || filled.current) return;
+    if (req.content_html) { box.current.innerHTML = req.content_html; filled.current = true; return; }
+    box.current.innerHTML = fromTemplate();
+    if (address || !data.r.company_id) filled.current = true;
+  }, [edit, address]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveText() {
     if (!box.current) return null;
     const html = box.current.innerHTML;
-    const { error } = await supabase.from("tor_doc_requests").update({ content_html: html }).eq("id", req.id);
+    const { error } = await supabase.from("tor_doc_requests").update({ content_html: html, doc_fields: { title: f.title.trim(), no: f.no.trim(), date: f.date } }).eq("id", req.id);
     if (error) { setErr(errText(error)); return null; }
-    setSaved(t("บันทึกข้อความแล้ว", "Wording saved"));
+    setSaved(t("บันทึกแล้ว", "Saved"));
     return html;
   }
   async function print() {
     if (!type) return;
+    if (edit) {
+      const w = preparePrintWindow();
+      await saveText();
+      printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", fileName: `${f.no || type.code}-${data.r.reg_no}` });
+      return;
+    }
     const w = preparePrintWindow();
-    const body = edit && box.current ? box.current.innerHTML : fromTemplate();
-    if (edit) await saveText();
     await openPrintDoc({ title: type.name_th, titleEn: type.name_en ?? undefined, docNo: req.doc_no ?? t("(ออกเลขเมื่อยืนยัน)", "(numbered on issue)"), date: new Date().toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "long" }),
-      extra: [["อ้างอิง / Ref.", data.r.reg_no]], watermark: req.status === "issued" ? null : "ร่าง", body, signatures: ["ผู้มีอำนาจลงนาม / Authorized signature"], fileName: `${req.doc_no ?? type.code}-${data.r.reg_no}` }, w);
+      extra: [["อ้างอิง / Ref.", data.r.reg_no]], watermark: req.status === "issued" ? null : "ร่าง", body: fromTemplate(), signatures: ["ผู้มีอำนาจลงนาม / Authorized signature"], fileName: `${req.doc_no ?? type.code}-${data.r.reg_no}` }, w);
   }
   async function confirm() {
     if (!edit && !file && !req.file_path) { setErr(t("กรุณาเลือกไฟล์เอกสารที่จะอัปโหลด", "Choose the file to upload")); return; }
@@ -316,23 +366,30 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
       <div className="space-y-4 text-sm">
         {req.status === "cancelled" && <Alert>{t("เอกสารนี้ถูกยกเลิกแล้ว กด \"เปิดคำขอใหม่\" เพื่อออกเอกสารอีกครั้ง", "This document was cancelled. Reopen it to issue again.")}</Alert>}
         {req.other_text && <p>{t("ลูกค้าระบุ", "Customer asked for")}: <b>{req.other_text}</b></p>}
-        <p>{t("เลขเอกสาร", "Document no.")}: <b className="font-mono">{req.doc_no ?? (type?.number_prefix ? `${type.number_prefix}-YYYY-NNNN (${t("ออกอัตโนมัติ", "auto")})` : t("ไม่มีเลข", "none"))}</b></p>
+        {!edit && <p>{t("เลขเอกสาร", "Document no.")}: <b className="font-mono">{req.doc_no ?? (type?.number_prefix ? `${type.number_prefix}-YYYY-NNNN (${t("ออกอัตโนมัติ", "auto")})` : t("ไม่มีเลข", "none"))}</b></p>}
         {edit ? (
           <>
+            <div className="grid gap-3 sm:grid-cols-[2fr_1.4fr_1fr]">
+              <Field label={t("หัวเรื่องเอกสาร", "Title")}><Input value={f.title} onChange={(e) => { setF({ ...f, title: e.target.value }); setSaved(null); }} /></Field>
+              <Field label={t("เลขที่เอกสาร", "Document no.")} hint={req.doc_no && f.no !== req.doc_no ? t(`เลขในระบบ ${req.doc_no}`, `System no. ${req.doc_no}`) : t("พิมพ์เลขของผู้ผลิตได้ เช่น SPPM-CD-6508-2845", "e.g. SPPM-CD-6508-2845")}>
+                <Input className="font-mono" value={f.no} onChange={(e) => { setF({ ...f, no: e.target.value }); setSaved(null); }} placeholder={type?.number_prefix ? `${type.number_prefix}-YYYY-NNNN` : ""} />
+              </Field>
+              <Field label={t("วันที่เอกสาร", "Date")} hint={thaiDate(f.date)}><Input type="date" value={f.date} onChange={(e) => { setF({ ...f, date: e.target.value }); setSaved(null); }} /></Field>
+            </div>
             <div>
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-navy-900">{t("แก้ไขข้อความในเอกสาร", "Edit the wording")}</span>
+                <span className="font-semibold text-navy-900">{t("แก้ไขเนื้อหา", "Edit the content")}</span>
                 <span className="text-xs text-slate-500">{t("คลิกในกรอบแล้วพิมพ์แก้ได้เลย", "Click inside the box to edit")}</span>
                 <span className="ml-auto flex gap-2">
                   <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => { if (box.current && confirmReset()) box.current.innerHTML = fromTemplate(); }}>{t("ดึงจากแม่แบบใหม่", "Reset from template")}</Button>
-                  <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={saveText}>{t("บันทึกข้อความ", "Save wording")}</Button>
+                  <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={saveText}>{t("บันทึก", "Save")}</Button>
                 </span>
               </div>
               <div ref={box} contentEditable suppressContentEditableWarning onInput={() => setSaved(null)}
                 className="max-h-[50vh] min-h-[12rem] overflow-y-auto rounded-xl bg-white p-4 leading-relaxed ring-1 ring-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-500 [&_table]:w-full [&_td]:border [&_td]:border-slate-200 [&_td]:px-2 [&_th]:border [&_th]:border-slate-200 [&_th]:px-2" />
               {saved && <p className="mt-1 text-xs text-emerald-700">{saved}</p>}
             </div>
-            <Button variant="secondary" onClick={print}>{t("พิมพ์ / บันทึกเป็น PDF (ตามข้อความที่แก้)", "Print / save PDF (edited wording)")}</Button>
+            <Button variant="secondary" onClick={print}>{t("ดูตัวอย่าง / พิมพ์เป็น PDF", "Preview / print PDF")}</Button>
             <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><input type="file" accept=".pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
           </>
         ) : (
@@ -345,7 +402,7 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
       </div>
     </Modal>
   );
-  function confirmReset() { return window.confirm(t("แทนข้อความที่แก้ไว้ด้วยแม่แบบ?", "Replace the edited wording with the template?")); }
+  function confirmReset() { return window.confirm(t("แทนเนื้อหาที่แก้ไว้ด้วยแม่แบบ? (ใช้เลขที่และวันที่ที่กรอกไว้)", "Replace the edited content with the template? (uses the number and date above)")); }
 }
 
 /** Admin: change the sales in charge (logged in the history as an edit). */

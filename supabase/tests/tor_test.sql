@@ -248,7 +248,7 @@ do $$ begin
 end $$;
 -- Admin keeps edited MAF wording; the customer cannot change it
 do $$ begin
-  update public.tor_doc_requests d set content_html = '<p>แก้ไขแล้ว</p>' from public.tor_doc_types t
+  update public.tor_doc_requests d set content_html = '<p>แก้ไขแล้ว</p>', doc_fields = '{"no":"SPPM-CD-6508-2845","date":"2026-12-17"}' from public.tor_doc_types t
    where t.id = d.doc_type_id and d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
   assert found, 'admin saved wording';
 end $$;
@@ -257,6 +257,11 @@ do $$ begin
   begin
     update public.tor_doc_requests set content_html = 'x' where registration_id = '4e300000-0000-0000-0000-000000000001';
     if found then raise exception 'customer edited wording'; end if;
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.tor_doc_requests set doc_fields = '{"no":"X-1"}' where registration_id = '4e300000-0000-0000-0000-000000000001';
+    if found then raise exception 'customer edited the document number'; end if;
   exception when insufficient_privilege then null;
   end;
 end $$;

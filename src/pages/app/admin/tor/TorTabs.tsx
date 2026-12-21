@@ -4,7 +4,7 @@ import { StatusBadge } from "../../../../components/tor/TorPieces";
 import { supabase } from "../../../../lib/supabase";
 import { exportCsv, exportXlsx, type Cell, type Sheet } from "../../../../lib/reports";
 import {
-  ACTION_LABEL, STAGE_LABEL, STATUS_LABEL, bkkDate, bkkEndIso, bkkStartIso, errText, fmtBkk, fmtKwp, loadNames, useT,
+  ACTION_LABEL, docNoOf, STAGE_LABEL, STATUS_LABEL, bkkDate, bkkEndIso, bkkStartIso, errText, fmtBkk, fmtKwp, loadNames, useT,
   type TorDocRequest, type TorDocType, type TorEvent, type TorItem, type TorRegistration, type TorStatus,
 } from "../../../../lib/tor";
 
@@ -107,7 +107,7 @@ export function DocumentsTab({ onOpen, tick }: { onOpen: (id: string) => void; t
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = rows && (words.length ? rows.filter((d) => {
     const ty = types.get(d.doc_type_id);
-    const hay = [ty?.name_th, ty?.name_en, d.other_text, d.doc_no, d.reg?.reg_no, d.reg?.legacy_reg_id, d.reg?.project_name, d.reg?.project_no, d.reg?.egp_no, d.reg?.company_name].filter(Boolean).join(" ").toLowerCase();
+    const hay = [ty?.name_th, ty?.name_en, d.other_text, d.doc_no, d.doc_fields?.no, d.reg?.reg_no, d.reg?.legacy_reg_id, d.reg?.project_name, d.reg?.project_no, d.reg?.egp_no, d.reg?.company_name].filter(Boolean).join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   }) : rows);
   return (
@@ -132,7 +132,7 @@ export function DocumentsTab({ onOpen, tick }: { onOpen: (id: string) => void; t
                     <td className="px-3 py-2"><span className="font-medium">{ty ? (lang === "en" && ty.name_en ? ty.name_en : ty.name_th) : "?"}</span>{d.other_text && <span className="block text-xs text-slate-500">{d.other_text}</span>}</td>
                     <td className="px-3 py-2"><span className="font-mono text-xs">{d.reg?.reg_no}</span><span className="block text-xs text-slate-500">{d.reg?.project_name} · {d.reg?.company_name}</span></td>
                     <td className="px-3 py-2">{d.reg && <StatusBadge status={d.reg.status} />}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{d.doc_no ?? "-"}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{docNoOf(d) ?? "-"}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-xs">{fmtBkk(d.created_at, lang)}</td>
                   </tr>
                 );

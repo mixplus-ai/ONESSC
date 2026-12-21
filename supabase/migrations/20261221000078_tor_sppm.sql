@@ -111,6 +111,8 @@ grant execute on function public.tor_lookup(text) to authenticated;
 
 -- MAF / warranty letters: Admin edits the wording per request before printing (kept here)
 alter table public.tor_doc_requests add column if not exists content_html text;
+-- per-request letter fields Admin can edit: {"title": "...", "no": "SPPM-CD-6508-2845", "date": "2026-12-17"}
+alter table public.tor_doc_requests add column if not exists doc_fields jsonb;
 do $$ begin
   alter table public.tor_doc_requests add constraint tor_docreq_content_len check (length(content_html) <= 200000);
 exception when duplicate_object then null;
@@ -119,8 +121,8 @@ create or replace function public.tor_docreq_content_guard() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
   if auth.uid() is not null and not public.has_perm('tor.admin') then
-    if tg_op = 'INSERT' then new.content_html := null;
-    elsif new.content_html is distinct from old.content_html then
+    if tg_op = 'INSERT' then new.content_html := null; new.doc_fields := null;
+    elsif new.content_html is distinct from old.content_html or new.doc_fields is distinct from old.doc_fields then
       raise exception 'เฉพาะ Admin แก้ไขเนื้อหาเอกสารได้' using errcode = '42501';
     end if;
   end if;
@@ -129,5 +131,9 @@ end $$;
 drop trigger if exists tor_docreq_content_guard on public.tor_doc_requests;
 create trigger tor_docreq_content_guard before insert or update on public.tor_doc_requests
   for each row execute function public.tor_docreq_content_guard();
+
+-- SOLAR PPM wording for the two letters we prepare (from the owner's samples, Dec 2026); still editable in TOR Settings
+update public.tor_doc_types set template_html = '<p style="text-align:center">หนังสือฉบับนี้ออกไว้เพื่อแสดงว่า</p><p style="text-align:center">บริษัท โซลาร์ พีพีเอ็ม จำกัด (สำนักงานใหญ่) ตั้งอยู่เลขที่ 33-35 ถนนพิษณุโลก<br>แขวงดุสิต เขตดุสิต กรุงเทพมหานคร 10300<br>เป็นผู้ผลิตและจำหน่าย แผงโซลาร์เซลล์ ที่ได้รับมาตรฐานผลิตภัณฑ์อุตสาหกรรม<br>มอก.61730 เล่ม 2-2567 และ มอก.61215 เล่ม 1 (1) - 2561</p><p style="text-align:center"><b>แต่งตั้งให้</b></p><p style="text-align:center"><b>{{company_name}}</b><br>{{company_address}}<br>เลขประจำตัวผู้เสียภาษีอากร {{tax_id}}</p><p style="text-align:center">เป็นผู้แทนจำหน่าย แผงโซลาร์เซลล์ ภายใต้เครื่องหมายการค้า SOLAR PPM</p><p style="text-align:center"><b>สำหรับโครงการ</b></p><p style="text-align:center">{{project_name}} (เลขที่โครงการ : {{project_ref}})</p><p style="text-align:center">ตั้งแต่วันที่ {{doc_date}} เป็นต้นไป</p><p style="text-align:center">จึงออกหนังสือฉบับนี้ไว้เพื่อแสดงเป็นสำคัญ</p><p style="text-align:center;margin-top:5em">( นายชำนาญ พรพิไลลักษณ์ และ นางกนกกร แทนไกรศร )<br>กรรมการผู้มีอำนาจ<br>บริษัท โซลาร์ พีพีเอ็ม จำกัด</p>' where code = 'MAF';
+update public.tor_doc_types set template_html = '<p><b>เรื่อง</b> รับประกันผลิตภัณฑ์และรับรองคุณสมบัติ</p><p><b>เรียน</b> ท่านประธานและคณะกรรมการประกวดราคา</p><p style="text-indent:2.5em">ตามประกาศ {{agency}} โครงการ {{project_name}} (เลขที่โครงการ : {{project_ref}})</p><p style="text-indent:2.5em">บริษัท โซลาร์ พีพีเอ็ม จำกัด มีสำนักงานใหญ่ตั้งอยู่เลขที่ 33-35 ถนนพิษณุโลก แขวงดุสิต เขตดุสิต กรุงเทพฯ 10300 และ มีที่ตั้งโรงงานอยู่เลขที่ 17/9-10 หมู่ที่ 3 ตำบลหนองข้างคอก อำเภอเมืองชลบุรี จังหวัดชลบุรี 20000 ในฐานะที่เป็นผู้ผลิต ผลิตภัณฑ์แผงเซลล์แสงอาทิตย์ยี่ห้อ SOLAR PPM รุ่น {{product_list}}</p><p style="text-indent:2.5em">บริษัท โซลาร์ พีพีเอ็ม จำกัด ผู้ผลิตแผงเซลล์แสงอาทิตย์ยี่ห้อ SOLAR PPM ขอรับรองว่าผลิตภัณฑ์ที่นำเสนอ ได้ผ่านการรับรองคุณภาพและการทดสอบคุณสมบัติการออกแบบ ตามมาตรฐานอุตสาหกรรม (มอก) เลขที่ 61215 เล่ม 1(1) - 2561 และเลขที่ 61730 เล่ม 2-2567 ซึ่งผลิตจาก โรงงานที่ได้มาตรฐาน ISO9001, ISO14001 และ ISO45001 โดยผลิตภัณฑ์ที่นำเสนอได้รับรองการรับประกันคุณภาพแผงเซลล์แสงอาทิตย์ไม่น้อยกว่า 15 ปี และรับรองกำลังการผลิตไฟฟ้าของแผงเซลล์แสงอาทิตย์ไม่น้อยกว่าร้อยละ 80 ภายใน 30 ปี โดยผลิตภัณฑ์เป็นของแท้ ของใหม่ ไม่เคยใช้งานมาก่อน ไม่เป็นของเก่า เก็บอยู่ในสภาพที่พร้อมใช้งานได้ทันที เป็นรุ่นที่อยู่ในสายงานผลิตปัจจุบัน โดยแผงเซลล์แสงอาทิตย์ที่เสนอนี้มีคุณสมบัติตามข้อกำหนดของราชการที่กำหนดไว้ในเอกสารทุกประการ</p><p style="text-indent:2.5em">จึงเรียนมาเพื่อโปรดพิจารณา</p><p style="text-align:center;margin-top:2.5em">ขอแสดงความนับถือ</p><p style="text-align:center;margin-top:4em">( นายชำนาญ พรพิไลลักษณ์ และ นางกนกกร แทนไกรศร )<br>กรรมการผู้มีอำนาจ<br>บริษัท โซลาร์ พีพีเอ็ม จำกัด</p>' where code = 'WARRANTY';
 
 notify pgrst, 'reload schema';
