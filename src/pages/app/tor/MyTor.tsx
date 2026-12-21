@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, Button, ButtonLink, Card, Empty, Loading, PageTitle } from "../../../components/ui";
-import { LangToggle, StatusBadge } from "../../../components/tor/TorPieces";
+import { LangToggle, StatusBadge, TorProgress } from "../../../components/tor/TorPieces";
 import { useAuth } from "../../../lib/auth";
 import { useRows } from "../../../lib/content";
 import { supabase } from "../../../lib/supabase";
@@ -27,6 +27,18 @@ export default function MyTor() {
     [profile?.id],
   );
   const rows = allRows.filter((r) => !hidden.includes(r.id));
+  // latest update the customer may see (public history only, by RLS)
+  const [last, setLast] = useState<Record<string, { action: string; created_at: string }>>({});
+  const ids = allRows.filter((r) => r.status !== "draft").map((r) => r.id).join(",");
+  useEffect(() => {
+    if (!ids) return;
+    supabase.from("tor_events").select("registration_id, action, created_at").in("registration_id", ids.split(",")).order("created_at", { ascending: false })
+      .then(({ data }) => {
+        const m: Record<string, { action: string; created_at: string }> = {};
+        for (const e of (data ?? []) as { registration_id: string; action: string; created_at: string }[]) m[e.registration_id] ??= e;
+        setLast(m);
+      });
+  }, [ids]);
   return (
     <div className="space-y-6">
       <PageTitle
@@ -50,13 +62,14 @@ export default function MyTor() {
           {rows.map((r) => (
             <Link key={r.id} to={r.status === "draft" ? `/app/tor/${r.id}/edit` : `/app/tor/${r.id}`}>
               <Card className="!p-4 transition hover:ring-navy-200">
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="grid items-start gap-3 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_auto]">
                   <div className="min-w-0">
                     <p className="font-mono text-xs text-slate-500">{r.reg_no ?? t("ฉบับร่าง (ยังไม่ส่ง)", "Draft (not submitted)")}</p>
                     <p className="mt-0.5 font-semibold text-navy-900">{r.project_name || t("(ยังไม่ระบุชื่อโครงการ)", "(no project name yet)")}</p>
                     <p className="mt-0.5 text-sm text-slate-500">{[r.agency, r.province].filter(Boolean).join(" · ") || "-"} · {fmtKwp(r.total_kwp)}</p>
                   </div>
-                  <div className="text-right">
+                  <TorProgress r={r} last={last[r.id]} />
+                  <div className="md:text-right">
                     <StatusBadge status={r.status} />
                     <p className="mt-1 text-xs text-slate-500">{r.submitted_at ? `${t("ส่งเมื่อ", "Submitted")} ${fmtBkk(r.submitted_at, lang)}` : `${t("แก้ไขล่าสุด", "Updated")} ${fmtBkk(r.updated_at, lang)}`}</p>
                   </div>

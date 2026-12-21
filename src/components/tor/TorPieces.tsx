@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Badge, Select, cx } from "../ui";
 import { DISTRICTS } from "../../lib/districts";
 import {
-  ACTION_LABEL, FIELD_LABEL, STAGE_LABEL, STAGE_TONE, STATUS_LABEL, STATUS_TONE, fmtBkk, fmtKwp, fmtSize, openTorFile, setLang, useT,
+  ACTION_LABEL, FIELD_LABEL, STAGE_LABEL, STAGE_TONE, STATUS_LABEL, STATUS_TONE, fmtBkk, fmtKwp, fmtSize, openTorFile, setLang, useT, type TorRegistration,
   type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorStage, type TorStatus,
 } from "../../lib/tor";
 
@@ -162,5 +162,39 @@ export function DistrictSelect({ province, value, onChange }: { province?: strin
       {v && !list.includes(v) && <option value={v}>{v}</option>}
       {list.map((d) => <option key={d} value={d}>{d}</option>)}
     </Select>
+  );
+}
+
+/** Customer-facing progress of one request: 4 steps + what is happening now + the latest update. */
+export function TorProgress({ r, last }: { r: Pick<TorRegistration, "status" | "stage">; last?: { action: string; created_at: string } | null }) {
+  const { t, lang } = useT();
+  const steps = [t("ส่งคำขอ", "Submitted"), t("เจ้าหน้าที่ตรวจสอบ", "Review"), t("รออนุมัติ", "Approval"), r.status === "rejected" ? t("ไม่อนุมัติ", "Rejected") : t("อนุมัติ", "Approved")];
+  const at = r.status === "approved" || r.status === "rejected" ? 4 : r.stage === "pending_approval" ? 2 : r.stage === "admin_review" || r.stage === "queue" ? 1 : r.status === "draft" ? -1 : 1;
+  const now = r.status === "draft" ? t("ฉบับร่าง ยังไม่ได้ส่ง", "Draft, not submitted yet")
+    : r.status === "approved" ? t("อนุมัติแล้ว", "Approved")
+    : r.status === "rejected" ? t("ไม่อนุมัติ", "Rejected")
+    : r.stage === "queue" ? t("รอเจ้าหน้าที่รับเรื่อง", "Waiting for our team")
+    : r.stage === "admin_review" ? t("เจ้าหน้าที่กำลังตรวจสอบ", "Our team is reviewing")
+    : r.stage === "pending_approval" ? t("รอผู้อนุมัติพิจารณา", "Waiting for approval") : "-";
+  const tone = r.status === "rejected" ? "bg-red-500" : r.status === "approved" ? "bg-emerald-500" : "bg-navy-700";
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center gap-1" aria-label={now}>
+        {steps.map((s, i) => {
+          const done = i < at;
+          const cur = i === at;
+          return (
+            <div key={i} className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className={cx("h-1.5 rounded-full", done ? tone : cur ? "bg-sun-400" : "bg-slate-200")} />
+              <span className={cx("truncate text-[11px]", done || cur ? "font-semibold text-navy-900" : "text-slate-400")}>{s}</span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-1.5 text-sm text-slate-700">
+        <span className="font-semibold">{t("สถานะงาน", "Now")}:</span> {now}
+        {last && <span className="text-slate-500"> · {t("อัปเดตล่าสุด", "Last update")}: {(ACTION_LABEL[last.action] ?? [last.action, last.action])[lang === "en" ? 1 : 0]} {fmtBkk(last.created_at, lang)}</span>}
+      </p>
+    </div>
   );
 }
