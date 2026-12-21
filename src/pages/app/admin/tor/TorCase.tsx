@@ -8,6 +8,7 @@ import { esc, openPrintDoc, preparePrintWindow, table } from "../../../../lib/pr
 import {
   DUP_KIND_LABEL, SPPM_LABEL, bkkDate, errText, isEditDoc, signedTorUrl, type TorDocFields, type TorLetter, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
   type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorFile, type TorItem, type TorRegistration,
+  SPPM_NO_PLACEHOLDER,
 } from "../../../../lib/tor";
 
 interface Data {
@@ -204,7 +205,7 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
         <div className={r.stage === "queue" ? "grid gap-4" : "grid gap-4 md:grid-cols-2"}>
           {/* requested documents are handled from "กำลังตรวจสอบ" onwards, not while the request is new */}
           {r.stage !== "queue" && <Section title={t("เอกสารที่ขอ", "Requested documents")}>
-            <DocList reqs={d.reqs} types={d.types} admin={admin} onIssue={setIssue}
+            <DocList reqs={d.reqs} types={d.types} admin={admin} onIssue={setIssue} onFields={approver ? setIssue : undefined}
               onRemove={canDocs ? removeDoc : undefined} onEditText={canDocs ? editDocText : undefined} />
             {canDocs && <AddDoc data={d} onAdded={async () => { await reload(); onChanged(); }} onError={setErr} />}
             {r.doc_note && <p className="mt-2 text-xs text-slate-600">{r.doc_note}</p>}
@@ -231,7 +232,7 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
           {err && <div className="mt-3"><Alert>{err}</Alert></div>}
         </Modal>
       )}
-      {issue && <IssueDoc req={issue} data={d} onClose={() => setIssue(null)} onDone={() => { setIssue(null); reload(); onChanged(); }} />}
+      {issue && <IssueDoc req={issue} data={d} fieldsOnly={!admin} onClose={() => setIssue(null)} onDone={() => { setIssue(null); reload(); onChanged(); }} />}
     </Modal>
   );
 }
@@ -313,7 +314,8 @@ ${LETTER_CSS}
   w.document.close();
 }
 
-function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Data; onClose: () => void; onDone: () => void }) {
+/** Admin writes / uploads and issues the document. fieldsOnly = Approver: only the letter no. + date (MAF / warranty). */
+function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocRequest; data: Data; onClose: () => void; onDone: () => void; fieldsOnly?: boolean }) {
   const { t, lang } = useT();
   const type = data.types.find((x) => x.id === req.doc_type_id);
   const edit = isEditDoc(type);   // MAF / warranty: we write it; everything else is uploaded
@@ -325,7 +327,7 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
   const title = type ? (lang === "en" && type.name_en ? type.name_en : type.name_th) : "";
   const [f, setF] = useState<Required<TorDocFields>>({
     title: req.doc_fields?.title ?? LETTER_TITLE[type?.code ?? ""] ?? (type?.name_th ?? "").replace(/\s*\([^)]*\)\s*$/, ""),
-    no: req.doc_fields?.no ?? req.doc_no ?? "",
+    no: req.doc_fields?.no ?? (edit ? SPPM_NO_PLACEHOLDER : req.doc_no ?? ""),
     date: req.doc_fields?.date ?? bkkDate(),
   });
   const [address, setAddress] = useState("");
@@ -344,7 +346,24 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
     if (address || !data.r.company_id) filled.current = true;
   }, [edit, address]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the letter body repeats the date ("ตั้งแต่วันที่ …"): keep it in step with the date field
+  function swapDate(from: string, to: string) {
+    if (!box.current || !from || !to || from === to) return;
+    const a = thaiDate(from), b = thaiDate(to);
+    if (a && b && box.current.innerHTML.includes(a)) box.current.innerHTML = box.current.innerHTML.split(a).join(b);
+  }
+  async function saveFields() {
+    if (!f.no.trim() || !f.date) { setErr(t("กรุณาระบุเลขที่และวันที่เอกสาร", "Enter the document no. and date")); return false; }
+    setBusy(true); setErr(null);
+    const html = box.current?.innerHTML;
+    const { error } = await supabase.rpc("tor_doc_set_fields", { p_req: req.id, p_no: f.no.trim(), p_date: f.date, p_content: req.content_html != null && html ? html : null });
+    setBusy(false);
+    if (error) { setErr(errText(error)); return false; }
+    setSaved(t("บันทึกแล้ว", "Saved"));
+    return true;
+  }
   async function saveText() {
+    if (fieldsOnly) return (await saveFields()) ? box.current?.innerHTML ?? null : null;
     if (!box.current) return null;
     const html = box.current.innerHTML;
     const { error } = await supabase.from("tor_doc_requests").update({ content_html: html, doc_fields: { title: f.title.trim(), no: f.no.trim(), date: f.date } }).eq("id", req.id);
@@ -392,8 +411,11 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
   }
   const issueLabel = req.status === "issued" ? t("บันทึก", "Save") : edit ? t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)") : t("อัปโหลดและส่งให้ลูกค้า", "Upload & issue");
   return (
-    <Modal open onClose={onClose} wide={edit} title={`${edit ? t("แก้ไขและออกเอกสาร", "Edit & issue") : t("อัปโหลดเอกสาร", "Upload document")}: ${title}`}
-      footer={<>
+    <Modal open onClose={onClose} wide={edit} title={`${fieldsOnly ? t("แก้เลขที่ / วันที่เอกสาร", "Document no. / date") : edit ? t("แก้ไขและออกเอกสาร", "Edit & issue") : t("อัปโหลดเอกสาร", "Upload document")}: ${title}`}
+      footer={fieldsOnly ? <>
+        <Button variant="ghost" onClick={onClose}>{t("ปิด", "Close")}</Button>
+        <Button onClick={async () => { if (await saveFields()) onDone(); }} loading={busy}>{t("บันทึกเลขที่และวันที่", "Save no. & date")}</Button>
+      </> : <>
         {req.status === "issued" && <Button variant="ghost" onClick={() => setStatus("requested")} disabled={busy}>{t("ย้อนกลับเป็นรอออก", "Take back")}</Button>}
         {req.status !== "cancelled" && <Button variant="ghost" className="text-red-600" onClick={() => setStatus("cancelled")} disabled={busy}>{t("ยกเลิกเอกสาร", "Cancel document")}</Button>}
         {req.status === "cancelled" && <Button variant="secondary" onClick={() => setStatus("requested")} disabled={busy}>{t("เปิดคำขอใหม่", "Reopen")}</Button>}
@@ -407,29 +429,29 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
         {edit ? (
           <>
             <div className="grid gap-3 sm:grid-cols-[2fr_1.4fr_1fr]">
-              <Field label={t("หัวเรื่องเอกสาร", "Title")}><Input value={f.title} onChange={(e) => { setF({ ...f, title: e.target.value }); setSaved(null); }} /></Field>
-              <Field label={t("เลขที่เอกสาร", "Document no.")} hint={req.doc_no && f.no !== req.doc_no ? t(`เลขในระบบ ${req.doc_no}`, `System no. ${req.doc_no}`) : t("พิมพ์เลขของผู้ผลิตได้ เช่น SPPM-CD-6508-2845", "e.g. SPPM-CD-6508-2845")}>
-                <Input className="font-mono" value={f.no} onChange={(e) => { setF({ ...f, no: e.target.value }); setSaved(null); }} placeholder={type?.number_prefix ? `${type.number_prefix}-YYYY-NNNN` : ""} />
+              <Field label={t("หัวเรื่องเอกสาร", "Title")}><Input value={f.title} disabled={fieldsOnly} onChange={(e) => { setF({ ...f, title: e.target.value }); setSaved(null); }} /></Field>
+              <Field label={t("เลขที่เอกสาร", "Document no.")} hint={req.doc_no && f.no !== req.doc_no ? t(`เลขในระบบ ${req.doc_no}`, `System no. ${req.doc_no}`) : f.no.includes("XXXX") ? t("ผู้อนุมัติจะแก้เป็นเลขจริง เช่น SPPM-CD-6508-2845", "Approver fills in the real no., e.g. SPPM-CD-6508-2845") : t("เช่น SPPM-CD-6508-2845", "e.g. SPPM-CD-6508-2845")}>
+                <Input className="font-mono" value={f.no} onChange={(e) => { setF({ ...f, no: e.target.value }); setSaved(null); }} placeholder={SPPM_NO_PLACEHOLDER} />
               </Field>
-              <Field label={t("วันที่เอกสาร", "Date")} hint={thaiDate(f.date)}><Input type="date" value={f.date} onChange={(e) => { setF({ ...f, date: e.target.value }); setSaved(null); }} /></Field>
+              <Field label={t("วันที่เอกสาร", "Date")} hint={thaiDate(f.date)}><Input type="date" value={f.date} onChange={(e) => { swapDate(f.date, e.target.value); setF({ ...f, date: e.target.value }); setSaved(null); }} /></Field>
             </div>
             <div>
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-navy-900">{t("แก้ไขเนื้อหา", "Edit the content")}</span>
-                <span className="text-xs text-slate-500">{t("คลิกในกรอบแล้วพิมพ์แก้ได้เลย", "Click inside the box to edit")}</span>
-                <span className="ml-auto flex gap-2">
+                <span className="font-semibold text-navy-900">{fieldsOnly ? t("เนื้อหาเอกสาร", "Content") : t("แก้ไขเนื้อหา", "Edit the content")}</span>
+                <span className="text-xs text-slate-500">{fieldsOnly ? t("ผู้อนุมัติแก้ได้เฉพาะเลขที่และวันที่ (วันที่ในเนื้อหาเปลี่ยนตามให้)", "Approver changes only the no. and date (the date in the text follows)") : t("คลิกในกรอบแล้วพิมพ์แก้ได้เลย", "Click inside the box to edit")}</span>
+                {!fieldsOnly && <span className="ml-auto flex gap-2">
                   <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => { if (box.current && confirmReset()) box.current.innerHTML = fromTemplate(); }}>{t("ดึงจากแม่แบบใหม่", "Reset from template")}</Button>
                   <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={saveText}>{t("บันทึก", "Save")}</Button>
-                </span>
+                </span>}
               </div>
               <style>{LETTER_CSS.replace(/(^|\})\s*\./g, "$1 .tor-letter .")}</style>
-              <div ref={box} contentEditable suppressContentEditableWarning onInput={() => setSaved(null)}
+              <div ref={box} contentEditable={!fieldsOnly} suppressContentEditableWarning onInput={() => setSaved(null)}
                 className="tor-letter max-h-[55vh] min-h-[12rem] overflow-y-auto rounded-xl bg-white px-10 py-5 text-[15px] leading-relaxed ring-1 ring-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-500 [&_p]:mb-2 [&_table]:w-full [&_td]:border [&_td]:border-slate-200 [&_td]:px-2 [&_th]:border [&_th]:border-slate-200 [&_th]:px-2" />
               <p className="mt-1 text-xs text-slate-500">{t("[[ลายเซ็น]] [[ตราประทับ]] [[โลโก้]] = ตำแหน่งรูปจากหน้าตั้งค่า (ลายเซ็น/ตราประทับขึ้นเมื่อ SPPM อนุมัติแล้ว)", "[[ลายเซ็น]] [[ตราประทับ]] [[โลโก้]] mark where the Settings images go")}</p>
               {saved && <p className="mt-1 text-xs text-emerald-700">{saved}</p>}
             </div>
             <Button variant="secondary" onClick={print}>{t("ดูตัวอย่าง / พิมพ์เป็น PDF", "Preview / print PDF")}</Button>
-            <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><input type="file" accept=".pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
+            {!fieldsOnly && <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><input type="file" accept=".pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>}
           </>
         ) : (
           <Field label={t("เลือกไฟล์เอกสาร (PDF / รูป / Word / Excel) · ลูกค้าดาวน์โหลดได้เมื่อโครงการอนุมัติ", "Choose the file (PDF / image / Word / Excel) · customer downloads it once approved")} required={!req.file_path}>

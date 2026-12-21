@@ -209,6 +209,8 @@ export async function signedTorUrl(path?: string | null) {
 }
 export interface TorDocFields { title?: string; no?: string; date?: string }
 /** The number printed on the letter: Admin's own number (e.g. SPPM-CD-6508-2845) wins over the system number. */
+/** MAF / warranty letters start with this number until the Approver fills in the real SPPM number. */
+export const SPPM_NO_PLACEHOLDER = "SPPM-CD-XXXX-XXXX";
 export const docNoOf = (q: { doc_no: string | null; doc_fields?: TorDocFields | null }) => q.doc_fields?.no?.trim() || q.doc_no;
 export const EDIT_DOC_CODES = ["MAF", "WARRANTY"];
 export const isEditDoc = (type?: { code: string } | null) => !!type && EDIT_DOC_CODES.includes(type.code);
@@ -236,6 +238,7 @@ export const ACTION_LABEL: Record<string, [string, string]> = {
   doc_reverted: ["ย้อนกลับเอกสารเป็นรอออก", "Document taken back"],
   doc_cancelled: ["ยกเลิกเอกสาร", "Document cancelled"],
   doc_reopened: ["เปิดคำขอเอกสารใหม่", "Document reopened"],
+  doc_fields: ["แก้เลขที่/วันที่เอกสาร", "Document no./date changed"],
   reopened: ["ย้อนกลับผลการพิจารณาเพื่อแก้ไข", "Decision undone for correction"],
   sppm_pending: ["ส่ง SPPM อนุมัติ / รอผล", "Waiting for SPPM"],
   sppm_approved: ["SPPM อนุมัติ", "SPPM approved"],

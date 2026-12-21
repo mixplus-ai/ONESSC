@@ -73,7 +73,7 @@ export function ItemsTable({ items }: { items: TorItem[] }) {
   );
 }
 
-export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText }: { reqs: TorDocRequest[]; types: TorDocType[]; admin?: boolean; onIssue?: (r: TorDocRequest) => void; onRemove?: (r: TorDocRequest) => void; onEditText?: (r: TorDocRequest) => void }) {
+export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText, onFields }: { reqs: TorDocRequest[]; types: TorDocType[]; admin?: boolean; onFields?: (r: TorDocRequest) => void; onIssue?: (r: TorDocRequest) => void; onRemove?: (r: TorDocRequest) => void; onEditText?: (r: TorDocRequest) => void }) {
   const { t, lang } = useT();
   const byId = new Map(types.map((d) => [d.id, d]));
   if (!reqs.length) return <p className="text-sm text-slate-500">-</p>;
@@ -90,6 +90,7 @@ export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText }: {
             {r.status === "issued" ? <Badge tone="green">{t("ออกแล้ว", "Issued")}{docNoOf(r) ? ` · ${docNoOf(r)}` : ""}</Badge> : <Badge tone={r.status === "cancelled" ? "red" : "amber"}>{r.status === "cancelled" ? t("ยกเลิก", "Cancelled") : t("รอออกเอกสาร", "Requested")}</Badge>}
             {r.file_path && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => openTorFile(r.file_path!)}>{t("ดาวน์โหลด", "Download")}</button>}
             {admin && onIssue && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onIssue(r)}>{r.status !== "requested" ? t("จัดการ", "Manage") : isEditDoc(d) ? t("แก้ไขและออกเอกสาร", "Edit & issue") : t("อัปโหลดเอกสาร", "Upload")}</button>}
+            {!admin && onFields && isEditDoc(d) && r.status !== "cancelled" && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onFields(r)}>{t("แก้เลขที่ / วันที่", "No. / date")}</button>}
             {admin && onEditText && d?.is_other && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onEditText(r)}>{t("แก้ไข", "Edit")}</button>}
             {admin && onRemove && <button type="button" className="rounded p-1 text-red-600 hover:bg-red-50" onClick={() => onRemove(r)} aria-label={t("ลบ", "Remove")} title={t("ลบเอกสารนี้ออกจากคำขอ", "Remove from request")}><TrashIcon className="h-3.5 w-3.5" /></button>}
           </li>

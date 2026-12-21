@@ -265,6 +265,30 @@ do $$ begin
   exception when insufficient_privilege then null;
   end;
 end $$;
+-- Approver fixes the letter no. + date; the customer cannot; only MAF / WARRANTY
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a03', true);
+do $$ declare v uuid; begin
+  select d.id into v from public.tor_doc_requests d join public.tor_doc_types t on t.id = d.doc_type_id
+   where d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
+  perform public.tor_doc_set_fields(v, 'SPPM-CD-6512-0001', '2026-12-25', null);
+  assert (select doc_fields->>'no' = 'SPPM-CD-6512-0001' and doc_fields->>'date' = '2026-12-25' and content_html = '<p>แก้ไขแล้ว</p>'
+            from public.tor_doc_requests where id = v), 'approver set no + date, wording kept';
+  begin
+    perform public.tor_doc_set_fields(v, '', '2026-12-25', null);
+    raise exception 'empty no accepted';
+  exception when invalid_parameter_value then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ declare v uuid; begin
+  select d.id into v from public.tor_doc_requests d join public.tor_doc_types t on t.id = d.doc_type_id
+   where d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
+  begin
+    perform public.tor_doc_set_fields(v, 'X-0001', '2026-12-25', null);
+    raise exception 'customer set the document no.';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
 -- the customer cannot change documents after submitting
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
 do $$ begin
