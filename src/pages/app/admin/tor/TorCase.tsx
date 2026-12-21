@@ -494,11 +494,11 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
               {saved && <p className="mt-1 text-xs text-emerald-700">{saved}</p>}
             </div>
             <Button variant="secondary" onClick={print}>{t("ดูตัวอย่าง / พิมพ์เป็น PDF", "Preview / print PDF")}</Button>
-            {!fieldsOnly && <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><input type="file" accept=".pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>}
+            {!fieldsOnly && <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><FilePick accept=".pdf,image/*" file={file} onPick={setFile} /></Field>}
           </>
         ) : (
           <Field label={t("เลือกไฟล์เอกสาร (PDF / รูป / Word / Excel) · ลูกค้าดาวน์โหลดได้เมื่อโครงการอนุมัติ", "Choose the file (PDF / image / Word / Excel) · customer downloads it once approved")} required={!req.file_path}>
-            <input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.zip" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(null); }} />
+            <FilePick accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.zip" file={file} onPick={(f) => { setFile(f); setErr(null); }} />
             {req.file_path && !file && <span className="mt-1 block text-xs text-slate-500">{t("มีไฟล์แนบอยู่แล้ว เลือกไฟล์ใหม่เพื่อแทนที่", "A file is attached; choose another to replace it")}</span>}
           </Field>
         )}
@@ -568,5 +568,24 @@ function AddDoc({ data, onAdded, onError }: { data: Data; onAdded: () => void; o
       </div>
       {ty?.is_other && <Input value={other} onChange={(e) => setOther(e.target.value)} placeholder={t("ระบุเอกสารที่ต้องการ", "Which document?")} maxLength={300} />}
     </div>
+  );
+}
+
+/** Big "choose file" button (also takes a dropped file) instead of the browser's plain file input. */
+function FilePick({ accept, file, onPick }: { accept: string; file: File | null; onPick: (f: File | null) => void }) {
+  const { t } = useT();
+  const [over, setOver] = useState(false);
+  return (
+    <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onPick(f); }}
+      className={`mt-1 flex cursor-pointer flex-wrap items-center gap-3 rounded-xl border-2 border-dashed px-4 py-3 transition ${over ? "border-navy-500 bg-navy-50" : "border-slate-300 bg-slate-50 hover:border-navy-400"}`}>
+      <input type="file" accept={accept} className="sr-only" onChange={(e) => { onPick(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+      <span className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm">
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2}><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        {file ? t("เปลี่ยนไฟล์", "Change file") : t("เลือกไฟล์", "Choose file")}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-sm text-slate-600">{file ? <b className="text-navy-900">{file.name}</b> : t("หรือลากไฟล์มาวางตรงนี้", "or drop a file here")}</span>
+      {file && <button type="button" className="text-xs text-red-600 hover:underline" onClick={(e) => { e.preventDefault(); onPick(null); }}>{t("เอาออก", "Remove")}</button>}
+    </label>
   );
 }
