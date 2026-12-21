@@ -145,7 +145,8 @@ export function DuplicatesTab({ onOpen, tick, onChanged }: { onOpen: (id: string
 export function DocumentsTab({ onOpen, tick }: { onOpen: (id: string) => void; tick: number }) {
   const { t, lang } = useT();
   const [status, setStatus] = useState("requested");
-  const [rows, setRows] = useState<(TorDocRequest & { reg?: Pick<TorRegistration, "id" | "reg_no" | "project_name" | "status" | "company_name"> })[] | null>(null);
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<(TorDocRequest & { reg?: Pick<TorRegistration, "id" | "reg_no" | "project_name" | "status" | "company_name" | "project_no" | "egp_no" | "legacy_reg_id"> })[] | null>(null);
   const [types, setTypes] = useState<Map<string, TorDocType>>(new Map());
   useEffect(() => {
     setRows(null);
@@ -157,24 +158,35 @@ export function DocumentsTab({ onOpen, tick }: { onOpen: (id: string) => void; t
       setTypes(new Map(((ty ?? []) as TorDocType[]).map((x) => [x.id, x])));
       const ids = [...new Set(list.map((d) => d.registration_id))];
       if (ids.length) {
-        const { data: regs } = await supabase.from("tor_registrations").select("id, reg_no, project_name, status, company_name, stage").in("id", ids).neq("stage", "draft");
+        const { data: regs } = await supabase.from("tor_registrations").select("id, reg_no, project_name, status, company_name, stage, project_no, egp_no, legacy_reg_id").in("id", ids).neq("stage", "draft");
         const by = new Map(((regs ?? []) as NonNullable<NonNullable<typeof rows>[number]["reg"]>[]).map((r) => [r.id, r]));
         list.forEach((d) => { d.reg = by.get(d.registration_id); });
       }
       setRows(list.filter((d) => d.reg));
     })();
   }, [status, tick]);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = rows && (words.length ? rows.filter((d) => {
+    const ty = types.get(d.doc_type_id);
+    const hay = [ty?.name_th, ty?.name_en, d.other_text, d.doc_no, d.reg?.reg_no, d.reg?.legacy_reg_id, d.reg?.project_name, d.reg?.project_no, d.reg?.egp_no, d.reg?.company_name].filter(Boolean).join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  }) : rows);
   return (
     <div className="space-y-3">
-      <Select className="!w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
-        <option value="requested">{t("รอออกเอกสาร", "Requested")}</option><option value="issued">{t("ออกแล้ว", "Issued")}</option><option value="">{t("ทั้งหมด", "All")}</option>
-      </Select>
-      {rows === null ? <Loading /> : !rows.length ? <Empty>{t("ไม่มีรายการ", "Nothing here")}</Empty> : (
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="!w-full sm:!w-96" value={q} onChange={(e) => setQ(e.target.value)}
+          placeholder={t("ค้นหา ชื่อโครงการ / เลขทะเบียน TOR / เลขโครงการ / e-GP / เลขเอกสาร / บริษัท", "Search project / TOR no. / project no. / e-GP / doc no. / company")} />
+        <Select className="!w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="requested">{t("รอออกเอกสาร", "Requested")}</option><option value="issued">{t("ออกแล้ว", "Issued")}</option><option value="">{t("ทั้งหมด", "All")}</option>
+        </Select>
+        {shown && <span className="text-xs text-slate-500">{t(`${shown.length} รายการ`, `${shown.length} items`)}</span>}
+      </div>
+      {rows === null || shown === null ? <Loading /> : !shown.length ? <Empty>{t("ไม่มีรายการ", "Nothing here")}</Empty> : (
         <div className="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
           <table className="w-full min-w-[44rem] text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="px-3 py-2">{t("เอกสาร", "Document")}</th><th className="px-3 py-2">Registration</th><th className="px-3 py-2">{t("สถานะโครงการ", "Project status")}</th><th className="px-3 py-2">{t("เลขเอกสาร", "Doc no.")}</th><th className="px-3 py-2">{t("ขอเมื่อ", "Requested")}</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((d) => {
+              {shown.map((d) => {
                 const ty = types.get(d.doc_type_id);
                 return (
                   <tr key={d.id} className="cursor-pointer hover:bg-slate-50" onClick={() => onOpen(d.registration_id)}>
