@@ -336,7 +336,13 @@ export const variantLabel = (v: PickVariant) => [v.product?.name, v.name].filter
 // Files (private bucket tor-files/<registration_id>/…)
 // ---------------------------------------------------------------------------
 export const MAX_FILE_MB = 20;
-const safe = (n: string) => n.normalize("NFC").replace(/[^\w.\-ก-๙]+/g, "_").slice(-80);
+// Storage keys must be plain ASCII (Thai letters give "Invalid key"); the real file name is kept in tor_files.file_name
+const safe = (n: string) => {
+  const dot = n.lastIndexOf(".");
+  const ext = dot > 0 ? n.slice(dot + 1).replace(/[^A-Za-z0-9]/g, "").slice(0, 10).toLowerCase() : "";
+  const base = (dot > 0 ? n.slice(0, dot) : n).normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/_+/g, "_").replace(/^[_.-]+|[_.-]+$/g, "").slice(0, 60) || "file";
+  return ext ? `${base}.${ext}` : base;
+};
 
 export async function uploadTorFile(regId: string, file: File, kind: TorFile["kind"] = "attachment") {
   if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`ไฟล์ ${file.name} ใหญ่เกิน ${MAX_FILE_MB} MB`);
