@@ -99,7 +99,7 @@ export default function TorAdmin() {
         </div>
       )}
       {tab === "settings" && <SettingsTab />}
-      {open && <TorCase id={open} onClose={() => setOpen(null)} onChanged={changed} />}
+      {open && <TorCase id={open} view={tab === "work" ? sp.get("s") || "queue" : undefined} onClose={() => setOpen(null)} onChanged={changed} />}
     </div>
   );
 }

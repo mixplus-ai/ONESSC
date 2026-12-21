@@ -42,7 +42,8 @@ export async function loadCase(id: string): Promise<Data | null> {
 }
 
 /** Back-office view of one registration with the actions the signed-in role may take at this stage. */
-export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+/** view = the status card it was opened from: "sppm" shows the SPPM result box, otherwise the SSC decision box. */
+export function TorCase({ id, view, onClose, onChanged }: { id: string; view?: string; onClose: () => void; onChanged: () => void }) {
   const { t, lang } = useT();
   const { profile, can, isAdmin } = useAuth();
   const [cur, setCur] = useState(id);
@@ -100,6 +101,7 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
   const mineReview = r.reviewer_id === profile?.id || isAdmin;
   const openDups = d.dups.filter((x) => x.status === "open");
   const canEdit = admin && (r.stage === "queue" || r.stage === "admin_review");
+  const showSppm = view === "sppm";
 
   const footer = (
     <>
@@ -110,8 +112,6 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
       </>}
       {approver && r.stage === "pending_approval" && <>
         <Button variant="secondary" onClick={() => setDecide("back")} disabled={busy}>{t("ส่งกลับให้ตรวจเพิ่ม", "Send back")}</Button>
-        <Button variant="danger" onClick={() => setDecide("rejected")} disabled={busy}>{t("ไม่อนุมัติ", "Reject")}</Button>
-        <Button onClick={() => setDecide("approved")} disabled={busy}>{t("อนุมัติ", "Approve")}</Button>
       </>}
       {approver && (r.status === "approved" || r.status === "rejected") && r.source === "portal" &&
         <Button variant="secondary" onClick={() => setDecide("reopen")} disabled={busy}>{t("ย้อนกลับผลการพิจารณา", "Undo decision")}</Button>}
@@ -132,7 +132,25 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
         {(admin && r.stage === "admin_review" && mineReview) && (
           <Field label={t("บันทึกถึงผู้อนุมัติ (ไม่บังคับ)", "Note to the approver (optional)")}><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         )}
-        {r.status === "approved" && r.sppm_status && (
+        {!showSppm && ["pending_approval", "approved", "rejected"].includes(r.stage) && (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50 px-4 py-3 ring-1 ring-slate-200">
+            <span className="text-sm font-semibold text-navy-900">SSC</span>
+            {r.stage === "pending_approval" ? <Badge tone="amber">{t("รอ SSC อนุมัติ", "Waiting for SSC")}</Badge>
+              : r.status === "approved" ? <Badge tone="green">{t("SSC อนุมัติ", "SSC approved")}</Badge>
+              : <Badge tone="red">{t("SSC ไม่อนุมัติ", "SSC rejected")}</Badge>}
+            <span className="text-xs text-slate-500">
+              {r.decided_at && `${t("พิจารณาเมื่อ", "Decided")} ${fmtBkk(r.decided_at, lang)}${r.decided_by ? ` (${d.names.get(r.decided_by) ?? "-"})` : ""}`}
+              {r.status === "approved" && r.sppm_status && ` · ${t("ส่งต่อ SPPM แล้ว", "Sent to SPPM")}: ${SPPM_LABEL[r.sppm_status][lang === "en" ? 1 : 0]}`}
+            </span>
+            {approver && r.stage === "pending_approval" && (
+              <span className="ml-auto flex flex-wrap gap-2">
+                <Button variant="danger" className="!px-3 !py-1.5 text-xs" onClick={() => setDecide("rejected")} disabled={busy}>{t("SSC ไม่อนุมัติ", "SSC reject")}</Button>
+                <Button className="!px-3 !py-1.5 text-xs" onClick={() => setDecide("approved")} disabled={busy}>{t("SSC อนุมัติ", "SSC approve")}</Button>
+              </span>
+            )}
+          </div>
+        )}
+        {showSppm && r.status === "approved" && r.sppm_status && (
           <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50 px-4 py-3 ring-1 ring-slate-200">
             <span className="text-sm font-semibold text-navy-900">SPPM</span>
             <Badge tone={SPPM_LABEL[r.sppm_status][2]}>{SPPM_LABEL[r.sppm_status][lang === "en" ? 1 : 0]}</Badge>
@@ -221,7 +239,7 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
       </div>
 
       {decide && (
-        <Modal open onClose={() => setDecide(null)} title={decide === "approved" ? t("ยืนยันอนุมัติ", "Approve") : decide === "rejected" ? t("ไม่อนุมัติ", "Reject") : decide === "reopen" ? t("ย้อนกลับผลการพิจารณา", "Undo decision") : decide === "sppm_approved" ? t("บันทึกผล: SPPM อนุมัติ", "SPPM approved") : decide === "sppm_rejected" ? t("บันทึกผล: SPPM ไม่อนุมัติ", "SPPM rejected") : t("ส่งกลับให้ Admin ตรวจเพิ่ม", "Send back to Admin")}
+        <Modal open onClose={() => setDecide(null)} title={decide === "approved" ? t("ยืนยัน SSC อนุมัติ (แล้วส่งต่อ SPPM)", "SSC approve (then to SPPM)") : decide === "rejected" ? t("SSC ไม่อนุมัติ", "SSC reject") : decide === "reopen" ? t("ย้อนกลับผลการพิจารณา", "Undo decision") : decide === "sppm_approved" ? t("บันทึกผล: SPPM อนุมัติ", "SPPM approved") : decide === "sppm_rejected" ? t("บันทึกผล: SPPM ไม่อนุมัติ", "SPPM rejected") : t("ส่งกลับให้ Admin ตรวจเพิ่ม", "Send back to Admin")}
           footer={<><Button variant="ghost" onClick={() => setDecide(null)}>{t("ยกเลิก", "Cancel")}</Button>
             <Button variant={decide === "rejected" || decide === "sppm_rejected" ? "danger" : "primary"} loading={busy}
               onClick={() => decide === "sppm_approved" || decide === "sppm_rejected" ? run("tor_sppm_set", { p_id: r.id, p_status: decide.slice(5), p_note: note || null }) : decide === "back" ? run("tor_send_back", { p_id: r.id, p_note: note }) : decide === "reopen" ? run("tor_reopen", { p_id: r.id, p_note: note }) : run("tor_decide", { p_id: r.id, p_decision: decide, p_reason: note || null })}>
