@@ -22,6 +22,11 @@ export interface TorRegistration {
   company_tax_id: string | null;
   sales_member_id: string | null;
   sales_name: string | null;
+  sppm_status: TorSppm | null;
+  sppm_sent_at: string | null;
+  sppm_decided_at: string | null;
+  sppm_note: string | null;
+  sppm_by: string | null;
   project_name: string | null;
   project_no: string | null;
   egp_no: string | null;
@@ -182,6 +187,13 @@ export const STAGE_LABEL: Record<TorStage, [string, string]> = {
 export const STAGE_TONE: Record<TorStage, "slate" | "amber" | "green" | "red" | "navy"> = {
   draft: "slate", queue: "amber", admin_review: "navy", pending_approval: "navy", approved: "green", rejected: "red",
 };
+export type TorSppm = "pending" | "approved" | "rejected";
+export const SPPM_LABEL: Record<TorSppm, [string, string, "amber" | "green" | "red"]> = {
+  pending: ["รอ SPPM อนุมัติ", "Waiting for SPPM", "amber"],
+  approved: ["SPPM อนุมัติแล้ว", "SPPM approved", "green"],
+  rejected: ["SPPM ไม่อนุมัติ", "SPPM rejected", "red"],
+};
+
 export const ACTION_LABEL: Record<string, [string, string]> = {
   created: ["สร้างฉบับร่าง", "Draft created"],
   submitted: ["ส่งลงทะเบียน", "Submitted"],
@@ -199,6 +211,9 @@ export const ACTION_LABEL: Record<string, [string, string]> = {
   doc_cancelled: ["ยกเลิกเอกสาร", "Document cancelled"],
   doc_reopened: ["เปิดคำขอเอกสารใหม่", "Document reopened"],
   reopened: ["ย้อนกลับผลการพิจารณาเพื่อแก้ไข", "Decision undone for correction"],
+  sppm_pending: ["ส่ง SPPM อนุมัติ / รอผล", "Waiting for SPPM"],
+  sppm_approved: ["SPPM อนุมัติ", "SPPM approved"],
+  sppm_rejected: ["SPPM ไม่อนุมัติ", "SPPM rejected"],
   imported: ["นำเข้าจากระบบเดิม", "Imported"],
 };
 export const DUP_KIND_LABEL: Record<TorDuplicate["kind"], [string, string]> = {

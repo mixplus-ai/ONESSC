@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Empty, Input, Loading, Select } from "../../../../components/ui";
 import { StatusBadge } from "../../../../components/tor/TorPieces";
 import { supabase } from "../../../../lib/supabase";
 import { exportCsv, exportXlsx, type Cell, type Sheet } from "../../../../lib/reports";
 import {
-  ACTION_LABEL, DUP_KIND_LABEL, STAGE_LABEL, STATUS_LABEL, bkkDate, bkkEndIso, bkkStartIso, errText, fmtBkk, fmtKwp, loadNames, useT,
-  type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorItem, type TorRegistration, type TorStatus,
+  ACTION_LABEL, STAGE_LABEL, STATUS_LABEL, bkkDate, bkkEndIso, bkkStartIso, errText, fmtBkk, fmtKwp, loadNames, useT,
+  type TorDocRequest, type TorDocType, type TorEvent, type TorItem, type TorRegistration, type TorStatus,
 } from "../../../../lib/tor";
 
 // ---------------------------------------------------------------------------
@@ -18,25 +18,31 @@ export function LookupTab({ onOpen }: { onOpen?: (id: string) => void }) {
   const [rows, setRows] = useState<LookupRow[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  async function go(e?: React.FormEvent) {
+  const seq = useRef(0);
+  async function go(e?: React.FormEvent, quiet = false) {
     e?.preventDefault();
-    if (q.trim().length < 3) { setErr(t("พิมพ์อย่างน้อย 3 ตัวอักษร", "Type at least 3 characters")); return; }
+    const s = q.trim();
+    if (s.length < 2) { if (!quiet) setErr(t("พิมพ์อย่างน้อย 2 ตัวอักษร", "Type at least 2 characters")); setRows(null); return; }
+    const my = ++seq.current;
     setBusy(true); setErr(null);
-    const { data, error } = await supabase.rpc("tor_lookup", { p_q: q.trim() });
+    const { data, error } = await supabase.rpc("tor_lookup", { p_q: s });
+    if (my !== seq.current) return;
     setBusy(false);
     if (error) { setErr(errText(error)); return; }
     setRows((data ?? []) as LookupRow[]);
   }
+  // search while typing (part of a number or name is enough)
+  useEffect(() => { const h = setTimeout(() => go(undefined, true), 400); return () => clearTimeout(h); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   async function openReg(regNo: string) {
     if (!onOpen) return;
     const { data } = await supabase.from("tor_registrations").select("id").eq("reg_no", regNo).maybeSingle();
     if (data) onOpen((data as { id: string }).id);
   }
-  const MATCH: Record<string, [string, string]> = { registration_id: ["เลขทะเบียนตรง", "Registration ID"], project_no: ["เลขโครงการตรง", "Project no."], egp_no: ["เลข e-GP ตรง", "e-GP no."], name: ["ชื่อคล้าย", "Similar name"] };
+  const MATCH: Record<string, [string, string]> = { registration_id: ["เลขทะเบียน", "Registration ID"], project_no: ["เลขโครงการ", "Project no."], egp_no: ["เลข e-GP", "e-GP no."], tor_no: ["เลข TOR", "TOR no."], name_part: ["ชื่อโครงการ", "Project name"], agency: ["หน่วยงาน", "Agency"], name: ["ชื่อคล้าย", "Similar name"] };
   return (
     <div className="space-y-4">
       <form onSubmit={go} className="flex flex-wrap gap-2">
-        <Input className="!w-full sm:!w-[28rem]" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("เลขโครงการ / เลข e-GP / Registration ID (TOR-…) / ชื่อโครงการ", "Project no. / e-GP no. / Registration ID (TOR-…) / project name")} />
+        <Input className="!w-full sm:!w-[28rem]" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("พิมพ์บางส่วนก็ได้: เลขโครงการ / e-GP / เลขทะเบียน TOR / ชื่อโครงการ / หน่วยงาน", "Any part: project no. / e-GP / TOR no. / project name / agency")} />
         <Button type="submit" loading={busy}>{t("ค้นหา", "Search")}</Button>
       </form>
       <p className="text-xs text-slate-500">{t("แสดงเฉพาะข้อมูลที่จำเป็นต่อการตรวจว่าโครงการเคยลงทะเบียนแล้วหรือไม่ (ไม่แสดงผู้สมัคร สินค้า และไฟล์)", "Shows only what is needed to see whether a project is already registered (no applicant, products or files)")}</p>
@@ -67,73 +73,6 @@ export function LookupTab({ onOpen }: { onOpen?: (id: string) => void }) {
             </table>
           </div>
         </>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Duplicate Check: exact project / e-GP no. and name similarity ≥ threshold
-// ---------------------------------------------------------------------------
-type DupRow = TorDuplicate & { reg?: Pick<TorRegistration, "id" | "reg_no" | "project_name" | "project_no" | "egp_no" | "agency" | "company_name">; match?: DupRow["reg"] };
-export function DuplicatesTab({ onOpen, tick, onChanged }: { onOpen: (id: string) => void; tick: number; onChanged: () => void }) {
-  const { t, lang } = useT();
-  const [status, setStatus] = useState("open");
-  const [rows, setRows] = useState<DupRow[] | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const load = async () => {
-    setRows(null);
-    let q = supabase.from("tor_duplicates").select("*").order("created_at", { ascending: true }).limit(300);
-    if (status) q = q.eq("status", status);
-    const { data } = await q;
-    const list = (data ?? []) as DupRow[];
-    const ids = [...new Set(list.flatMap((d) => [d.registration_id, d.match_id]))];
-    if (ids.length) {
-      const { data: regs } = await supabase.from("tor_registrations").select("id, reg_no, project_name, project_no, egp_no, agency, company_name").in("id", ids);
-      const by = new Map(((regs ?? []) as NonNullable<DupRow["reg"]>[]).map((r) => [r.id, r]));
-      list.forEach((d) => { d.reg = by.get(d.registration_id); d.match = by.get(d.match_id); });
-    }
-    setRows(list);
-  };
-  useEffect(() => { load(); }, [status, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-  async function resolve(id: string, s: string) {
-    const { error } = await supabase.rpc("tor_resolve_duplicate", { p_dup: id, p_status: s, p_note: null });
-    if (error) setErr(errText(error)); else { load(); onChanged(); }
-  }
-  const side = (r: DupRow["reg"]) => r && (
-    <button type="button" className="min-w-0 text-left hover:underline" onClick={() => onOpen(r.id)}>
-      <span className="font-mono text-xs">{r.reg_no}</span><span className="block font-medium">{r.project_name}</span>
-      <span className="block text-xs text-slate-500">{[r.project_no, r.egp_no, r.agency, r.company_name].filter(Boolean).join(" · ")}</span>
-    </button>
-  );
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Select className="!w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="open">{t("รอตรวจ", "Open")}</option><option value="duplicate">{t("ซ้ำจริง", "Duplicate")}</option><option value="not_duplicate">{t("ไม่ซ้ำ", "Not duplicate")}</option><option value="">{t("ทั้งหมด", "All")}</option>
-        </Select>
-        <p className="text-xs text-slate-500">{t("ตรวจ Exact Match ของเลขโครงการ / e-GP และความคล้ายของชื่อโครงการตั้งแต่เกณฑ์ที่ตั้งไว้ (ค่าเริ่มต้น 90%) · ระบบไม่ปฏิเสธคำขออัตโนมัติ", "Exact project / e-GP no. match and project-name similarity from the set threshold (default 90%) · never rejects automatically")}</p>
-      </div>
-      {err && <Alert>{err}</Alert>}
-      {rows === null ? <Loading /> : !rows.length ? <Empty>{t("ไม่มีรายการ", "Nothing here")}</Empty> : (
-        <div className="space-y-2">
-          {rows.map((d) => (
-            <div key={d.id} className="grid items-center gap-3 rounded-2xl bg-white p-4 text-sm shadow-sm ring-1 ring-slate-200 md:grid-cols-[1fr_auto_1fr_auto]">
-              <div>{side(d.reg)}</div>
-              <div className="text-center"><Badge tone={d.kind === "name" ? "amber" : "red"}>{DUP_KIND_LABEL[d.kind][lang === "en" ? 1 : 0]}</Badge><p className="mt-1 text-lg font-bold text-navy-900">{Math.round(Number(d.score) * 100)}%</p></div>
-              <div>{side(d.match)}</div>
-              <div className="flex gap-2">
-                {d.status === "open" ? <>
-                  <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => resolve(d.id, "not_duplicate")}>{t("ไม่ซ้ำ", "Not duplicate")}</Button>
-                  <Button variant="danger" className="!px-2.5 !py-1 text-xs" onClick={() => resolve(d.id, "duplicate")}>{t("ซ้ำจริง", "Duplicate")}</Button>
-                </> : <>
-                  <Badge tone={d.status === "duplicate" ? "red" : "green"}>{d.status === "duplicate" ? t("ซ้ำจริง", "Duplicate") : t("ไม่ซ้ำ", "Not duplicate")}</Badge>
-                  <button type="button" className="text-xs text-slate-500 hover:underline" onClick={() => resolve(d.id, "open")}>{t("เปิดใหม่", "Reopen")}</button>
-                </>}
-              </div>
-            </div>
-          ))}
-        </div>
       )}
     </div>
   );

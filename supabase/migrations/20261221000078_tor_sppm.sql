@@ -1,0 +1,112 @@
+-- TOR: after the internal approval a project goes to SPPM for approval (tracked here),
+-- and Project Lookup matches part of any number or name. Safe to run more than once.
+
+alter table public.tor_registrations
+  add column if not exists sppm_status     text,
+  add column if not exists sppm_sent_at    timestamptz,
+  add column if not exists sppm_decided_at timestamptz,
+  add column if not exists sppm_note       text,
+  add column if not exists sppm_by         uuid references auth.users (id) on delete set null;
+do $$ begin
+  alter table public.tor_registrations add constraint tor_reg_sppm_status_chk check (sppm_status in ('pending', 'approved', 'rejected'));
+exception when duplicate_object then null;
+end $$;
+create index if not exists tor_reg_sppm_idx on public.tor_registrations (sppm_status) where sppm_status is not null;
+
+-- SPPM columns change only through tor_sppm_set(); approval opens the SPPM step, undoing the approval clears it
+create or replace function public.tor_reg_sppm() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare v_rpc boolean := coalesce(current_setting('tor.rpc', true), '') = 'on';
+begin
+  if tg_op = 'INSERT' then
+    if not v_rpc and auth.uid() is not null then
+      new.sppm_status := null; new.sppm_sent_at := null; new.sppm_decided_at := null; new.sppm_note := null; new.sppm_by := null;
+    end if;
+    return new;
+  end if;
+  if not v_rpc and auth.uid() is not null and (
+       new.sppm_status is distinct from old.sppm_status or new.sppm_sent_at is distinct from old.sppm_sent_at
+    or new.sppm_decided_at is distinct from old.sppm_decided_at or new.sppm_note is distinct from old.sppm_note
+    or new.sppm_by is distinct from old.sppm_by) then
+    raise exception 'เปลี่ยนสถานะ SPPM ได้ผ่านขั้นตอนของระบบเท่านั้น' using errcode = '42501';
+  end if;
+  if new.status = 'approved' and old.status is distinct from 'approved' and new.source = 'portal' then
+    new.sppm_status := 'pending'; new.sppm_sent_at := now(); new.sppm_decided_at := null; new.sppm_note := null; new.sppm_by := null;
+  elsif new.status is distinct from 'approved' and old.status = 'approved' then
+    new.sppm_status := null; new.sppm_sent_at := null; new.sppm_decided_at := null; new.sppm_note := null; new.sppm_by := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists tor_reg_sppm on public.tor_registrations;
+create trigger tor_reg_sppm before insert or update on public.tor_registrations
+  for each row execute function public.tor_reg_sppm();
+
+-- requests approved before this change wait for SPPM too
+update public.tor_registrations set sppm_status = 'pending', sppm_sent_at = coalesce(decided_at, now())
+ where status = 'approved' and source = 'portal' and sppm_status is null;
+
+-- Admin or Approver records the SPPM result (or puts it back to waiting)
+create or replace function public.tor_sppm_set(p_id uuid, p_status text, p_note text default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare r record;
+begin
+  select * into r from public.tor_registrations where id = p_id for update;
+  if not found or not (public.has_perm('tor.admin') or public.has_perm('tor.approve')) then
+    raise exception 'ไม่มีสิทธิ์' using errcode = '42501';
+  end if;
+  if r.status <> 'approved' then raise exception 'ต้องอนุมัติภายในก่อน จึงส่ง SPPM ได้' using errcode = '55000'; end if;
+  if p_status not in ('pending', 'approved', 'rejected') then raise exception 'สถานะ SPPM ไม่ถูกต้อง' using errcode = '22023'; end if;
+  if p_status = 'rejected' and length(trim(coalesce(p_note, ''))) < 3 then
+    raise exception 'กรุณาระบุเหตุผลที่ SPPM ไม่อนุมัติ' using errcode = '22023';
+  end if;
+  perform set_config('tor.rpc', 'on', true);
+  update public.tor_registrations
+     set sppm_status = p_status,
+         sppm_sent_at = coalesce(sppm_sent_at, now()),
+         sppm_decided_at = case when p_status = 'pending' then null else now() end,
+         sppm_by = case when p_status = 'pending' then null else auth.uid() end,
+         sppm_note = nullif(trim(coalesce(p_note, '')), '')
+   where id = p_id;
+  perform set_config('tor.rpc', '', true);
+  perform public.tor_log(p_id, 'sppm_' || p_status, 'approved', 'approved', p_note, false);
+end $$;
+revoke execute on function public.tor_sppm_set(uuid, text, text) from public, anon;
+grant execute on function public.tor_sppm_set(uuid, text, text) to authenticated;
+
+-- Project Lookup: part of a registration / project / e-GP / TOR no., agency or project name is enough
+create or replace function public.tor_lookup(p_q text)
+returns table (reg_no text, legacy_reg_id text, project_name text, project_no text, egp_no text, agency text, province text,
+               status text, submitted_at timestamptz, match text, score numeric, company_name text, sales_name text)
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_q text := trim(coalesce(p_q, ''));
+  v_like text;
+  v_full boolean := public.has_perm('tor.admin') or public.has_perm('tor.approve');
+begin
+  if not (public.has_perm('tor.lookup') or v_full) then raise exception 'ไม่มีสิทธิ์ค้นหาโครงการ' using errcode = '42501'; end if;
+  if length(v_q) < 2 then return; end if;
+  v_like := '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
+  return query
+  select x.reg_no, x.legacy_reg_id, x.project_name, x.project_no, x.egp_no, x.agency, x.province, x.status,
+         coalesce(x.legacy_created_at, x.submitted_at), x.m, x.sc, case when v_full then x.company_name end, x.sales_name
+    from (
+      select r.*,
+             case when r.reg_no ilike v_like or r.legacy_reg_id ilike v_like then 'registration_id'
+                  when r.project_no ilike v_like or (length(public.tor_norm_no(v_q)) >= 2 and public.tor_norm_no(r.project_no) like '%' || public.tor_norm_no(v_q) || '%') then 'project_no'
+                  when r.egp_no ilike v_like or (length(public.tor_norm_no(v_q)) >= 2 and public.tor_norm_no(r.egp_no) like '%' || public.tor_norm_no(v_q) || '%') then 'egp_no'
+                  when r.tor_no ilike v_like then 'tor_no'
+                  when r.project_name ilike v_like then 'name_part'
+                  when r.agency ilike v_like then 'agency'
+                  else 'name' end as m,
+             case when r.project_name ilike v_like then 0.95 else public.tor_similarity(v_q, r.project_name) end::numeric as sc
+        from public.tor_registrations r
+       where r.stage <> 'draft'
+    ) x
+   where x.m <> 'name' or x.sc >= 0.6
+   order by (x.m in ('registration_id', 'project_no', 'egp_no', 'tor_no')) desc, x.sc desc, x.submitted_at desc
+   limit 50;
+end $$;
+revoke execute on function public.tor_lookup(text) from public, anon;
+grant execute on function public.tor_lookup(text) to authenticated;
+
+notify pgrst, 'reload schema';

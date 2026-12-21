@@ -139,6 +139,9 @@ begin
   assert (select company_name from public.tor_lookup('P-69/001') limit 1) is null, 'company hidden from sales';
   assert (select count(*) from public.tor_lookup((select reg_no from public.tor_lookup('P-69/001') limit 1))) >= 1, 'lookup by reg id';
   assert (select count(*) from public.tor_lookup('ติดตั้งโซลาร์เซลล์ อบต.บ้านนา')) = 2, 'lookup by name';
+  assert (select count(*) from public.tor_lookup('69/0')) >= 1, 'lookup by part of a project no.';
+  assert (select count(*) from public.tor_lookup('บ้านนา')) >= 2, 'lookup by part of a name';
+  assert (select count(*) from public.tor_lookup((select right(reg_no, 4) from public.tor_lookup('P-69/001') limit 1))) >= 1, 'lookup by part of reg id';
   begin
     perform public.tor_take_next();
     raise exception 'sales took from queue';
@@ -189,6 +192,39 @@ do $$ begin
   perform public.tor_decide('4e300000-0000-0000-0000-000000000001', 'approved', null);
   assert (select status from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000001') = 'approved', 'approved';
   assert (select decision_reason from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000002') like 'ซ้ำ%', 'reason kept';
+end $$;
+
+-- after approval the project waits for SPPM; only the RPC changes it
+do $$ begin
+  assert (select sppm_status = 'pending' and sppm_sent_at is not null from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000001'), 'approval sends to SPPM';
+  assert (select sppm_status from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000002') is null, 'rejected not sent';
+  begin
+    perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'rejected', '');
+    raise exception 'SPPM rejected without a reason';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000002', 'approved', null);
+    raise exception 'SPPM on a rejected request';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'approved', 'ok');
+  assert (select sppm_status = 'approved' and sppm_decided_at is not null from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000001'), 'SPPM approved';
+  perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'pending', null);
+  assert (select sppm_status = 'pending' and sppm_decided_at is null from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000001'), 'back to waiting';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ begin
+  begin
+    update public.tor_registrations set sppm_status = 'approved' where id = '4e300000-0000-0000-0000-000000000001';
+    if found then raise exception 'customer set SPPM status'; end if;
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'approved', null);
+    raise exception 'customer called tor_sppm_set';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 
 -- Admin issues a document: running number
