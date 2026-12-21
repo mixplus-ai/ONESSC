@@ -45,7 +45,7 @@ export function TorTable({ stages, fifo, mineToggle, sppm, noSppm, statusFirst, 
   const [stage, setStage] = useState("");
   const [dupOnly, setDupOnly] = useState(false);
   const [mine, setMine] = useState(false);
-  const [sppmF, setSppmF] = useState<TorSppm | "">(sppm ? "pending" : "");
+  const [sppmF, setSppmF] = useState<TorSppm | "">("");
   const [dups, setDups] = useState<Map<string, { reg_no: string; kind: keyof typeof DUP_KIND_LABEL; score: number }[]>>(new Map());
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -76,6 +76,7 @@ export function TorTable({ stages, fifo, mineToggle, sppm, noSppm, statusFirst, 
     if (to) req = req.lte("submitted_at", bkkEndIso(to));
     const s = qq.trim().replace(/[,()*%\\]/g, " ").trim();
     if (s) req = req.or(["reg_no", "legacy_reg_id", "project_name", "project_no", "egp_no", "tor_no", "agency", "company_name", "sales_name"].map((c) => `${c}.ilike.*${s}*`).join(","));
+    if (sppm) req = req.order("sppm_decided_at", { ascending: false, nullsFirst: true });   // not yet approved by SPPM first
     req = fifo ? req.order("submitted_at", { ascending: true }).order("queue_seq", { ascending: true }) : req.order(sort, { ascending: asc, nullsFirst: false });
     req.range(page * PAGE, page * PAGE + PAGE - 1).then(async ({ data, count: c }) => {
       if (!alive) return;
@@ -123,8 +124,8 @@ export function TorTable({ stages, fifo, mineToggle, sppm, noSppm, statusFirst, 
         </Select>
         {sppm && (
           <Select className="!w-auto" value={sppmF} onChange={(e) => setSppmF(e.target.value as TorSppm | "")} aria-label="SPPM">
-            {(Object.keys(SPPM_LABEL) as TorSppm[]).map((k) => <option key={k} value={k}>{SPPM_LABEL[k][lang === "en" ? 1 : 0]}</option>)}
             <option value="">{t("SPPM ทุกสถานะ", "All SPPM")}</option>
+            {(Object.keys(SPPM_LABEL) as TorSppm[]).map((k) => <option key={k} value={k}>{SPPM_LABEL[k][lang === "en" ? 1 : 0]}</option>)}
           </Select>
         )}
         {(!stages || stages.length > 1) && (

@@ -26,7 +26,7 @@ const STATUS: { key: StatusKey; th: string; en: string; subTh: string; subEn: st
   { key: "queue", th: "คำขอใหม่", en: "New", subTh: "ลูกค้าส่งมา · รอรับเรื่อง (FIFO)", subEn: "Sent by customers · FIFO", stages: ["queue"] },
   { key: "review", th: "กำลังตรวจสอบ", en: "Reviewing", subTh: "Admin ตรวจสอบ · รวมรายการที่อาจซ้ำ", subEn: "Admin review · incl. possible duplicates", stages: ["admin_review"] },
   { key: "result", th: "ผลการพิจารณา", en: "Decision", subTh: "รอ SSC อนุมัติ · SSC ไม่อนุมัติ (อนุมัติแล้วไปที่ส่ง SPPM)", subEn: "Waiting for SSC · rejected (approved ones move to SPPM)", stages: ["pending_approval", "approved", "rejected"] },
-  { key: "sppm", th: "ส่ง SPPM อนุมัติ", en: "SPPM approval", subTh: "อนุมัติแล้ว · รอผลจาก SPPM", subEn: "Approved · waiting for SPPM", stages: ["approved"] },
+  { key: "sppm", th: "ส่ง SPPM อนุมัติ", en: "SPPM approval", subTh: "ตัวเลข = SPPM ยังไม่อนุมัติ · รายการที่อนุมัติแล้วยังอยู่ในลิสต์", subEn: "Number = not yet approved by SPPM · approved ones stay listed", stages: ["approved"] },
 ];
 // old links (/app/admin/tor/queue …) still work
 const OLD: Record<string, [string, StatusKey?]> = {

@@ -220,7 +220,7 @@ export const isEditDoc = (type?: { code: string } | null) => !!type && EDIT_DOC_
 
 export type TorSppm = "pending" | "approved" | "rejected";
 export const SPPM_LABEL: Record<TorSppm, [string, string, "amber" | "green" | "red"]> = {
-  pending: ["รอ SPPM อนุมัติ", "Waiting for SPPM", "amber"],
+  pending: ["SPPM ยังไม่อนุมัติ", "SPPM not approved yet", "amber"],
   approved: ["SPPM อนุมัติแล้ว", "SPPM approved", "green"],
   rejected: ["SPPM ไม่อนุมัติ", "SPPM rejected", "red"],
 };
