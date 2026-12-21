@@ -886,23 +886,23 @@ alter table public.tor_email_log enable row level security;
 -- settings: everyone signed in reads the form notice; TOR Settings edits
 create policy tor_settings_select on public.tor_settings for select to authenticated using (true);
 create policy tor_settings_update on public.tor_settings for update to authenticated
-  using (public.has_perm('tor.settings')) with check (public.has_perm('tor.settings'));
+  using ((select public.has_perm('tor.settings'))) with check ((select public.has_perm('tor.settings')));
 
 create policy tor_doc_types_select on public.tor_doc_types for select to authenticated
-  using (is_active or public.has_perm('tor.admin') or public.has_perm('tor.settings'));
+  using (is_active or (select public.has_perm('tor.admin')) or (select public.has_perm('tor.settings')));
 create policy tor_doc_types_write on public.tor_doc_types for all to authenticated
-  using (public.has_perm('tor.settings')) with check (public.has_perm('tor.settings'));
+  using ((select public.has_perm('tor.settings'))) with check ((select public.has_perm('tor.settings')));
 
 -- registrations: customer = own rows; Admin / Approver = all. Sales has no table access (tor_lookup only).
 create policy tor_reg_select on public.tor_registrations for select to authenticated
   using (user_id = (select auth.uid()) or (select public.tor_is_admin()) or (select public.tor_is_approver()));
 create policy tor_reg_insert on public.tor_registrations for insert to authenticated
-  with check (user_id = (select auth.uid()) and status = 'draft' and public.my_company_id() is not null);
+  with check (user_id = (select auth.uid()) and status = 'draft' and (select public.my_company_id()) is not null);
 create policy tor_reg_update on public.tor_registrations for update to authenticated
   using ((user_id = (select auth.uid()) and status = 'draft') or ((select public.tor_is_admin()) and stage in ('queue', 'admin_review')))
   with check ((user_id = (select auth.uid()) and status = 'draft') or ((select public.tor_is_admin()) and stage in ('queue', 'admin_review')));
 create policy tor_reg_delete on public.tor_registrations for delete to authenticated
-  using ((user_id = (select auth.uid()) and status = 'draft') or (public.is_admin() and stage = 'draft'));
+  using ((user_id = (select auth.uid()) and status = 'draft') or ((select public.is_admin()) and stage = 'draft'));
 
 create policy tor_items_select on public.tor_registration_items for select to authenticated using (public.tor_can_read(registration_id));
 create policy tor_items_write on public.tor_registration_items for all to authenticated
@@ -910,26 +910,26 @@ create policy tor_items_write on public.tor_registration_items for all to authen
 
 create policy tor_docreq_select on public.tor_doc_requests for select to authenticated using (public.tor_can_read(registration_id));
 create policy tor_docreq_write on public.tor_doc_requests for all to authenticated
-  using (public.tor_can_edit(registration_id) or public.has_perm('tor.admin'))
-  with check (public.tor_can_edit(registration_id) or public.has_perm('tor.admin'));
+  using (public.tor_can_edit(registration_id) or (select public.has_perm('tor.admin')))
+  with check (public.tor_can_edit(registration_id) or (select public.has_perm('tor.admin')));
 
 -- customers never see Admin's internal files
 create policy tor_files_select on public.tor_files for select to authenticated
-  using (public.tor_can_read(registration_id) and (kind <> 'internal' or public.has_perm('tor.admin') or public.has_perm('tor.approve')));
+  using (public.tor_can_read(registration_id) and (kind <> 'internal' or (select public.has_perm('tor.admin')) or (select public.has_perm('tor.approve'))));
 create policy tor_files_insert on public.tor_files for insert to authenticated
-  with check ((public.tor_can_edit(registration_id) and kind = 'attachment') or public.has_perm('tor.admin'));
+  with check ((public.tor_can_edit(registration_id) and kind = 'attachment') or (select public.has_perm('tor.admin')));
 create policy tor_files_delete on public.tor_files for delete to authenticated
-  using ((public.tor_can_edit(registration_id) and kind = 'attachment') or public.has_perm('tor.admin'));
+  using ((public.tor_can_edit(registration_id) and kind = 'attachment') or (select public.has_perm('tor.admin')));
 
 create policy tor_dup_select on public.tor_duplicates for select to authenticated
-  using (public.has_perm('tor.admin') or public.has_perm('tor.approve'));
+  using ((select public.has_perm('tor.admin')) or (select public.has_perm('tor.approve')));
 
 -- history: customer sees the public steps of their own registration
 create policy tor_events_select on public.tor_events for select to authenticated
-  using (public.has_perm('tor.admin') or public.has_perm('tor.approve')
+  using ((select public.has_perm('tor.admin')) or (select public.has_perm('tor.approve'))
          or (public_note and exists (select 1 from public.tor_registrations r where r.id = registration_id and r.user_id = (select auth.uid()))));
 
-create policy tor_email_log_select on public.tor_email_log for select to authenticated using (public.has_perm('tor.admin'));
+create policy tor_email_log_select on public.tor_email_log for select to authenticated using ((select public.has_perm('tor.admin')));
 
 -- ---------------------------------------------------------------------------
 -- Private storage: tor-files/<registration_id>/<file>
@@ -949,7 +949,7 @@ language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.tor_files f
      where f.path = p_name and public.tor_can_read(f.registration_id)
-       and (f.kind <> 'internal' or public.has_perm('tor.admin') or public.has_perm('tor.approve')))
+       and (f.kind <> 'internal' or (select public.has_perm('tor.admin')) or (select public.has_perm('tor.approve'))))
   or exists (
     select 1 from public.tor_doc_requests d
      where d.file_path = p_name and public.tor_can_read(d.registration_id))
@@ -958,8 +958,8 @@ $$;
 create policy tor_files_obj_select on storage.objects for select to authenticated
   using (bucket_id = 'tor-files' and public.tor_file_readable(name));
 create policy tor_files_obj_insert on storage.objects for insert to authenticated
-  with check (bucket_id = 'tor-files' and (public.tor_can_edit(public.tor_file_reg(name)) or public.has_perm('tor.admin')));
+  with check (bucket_id = 'tor-files' and (public.tor_can_edit(public.tor_file_reg(name)) or (select public.has_perm('tor.admin'))));
 create policy tor_files_obj_delete on storage.objects for delete to authenticated
-  using (bucket_id = 'tor-files' and (public.tor_can_edit(public.tor_file_reg(name)) or public.has_perm('tor.admin')));
+  using (bucket_id = 'tor-files' and (public.tor_can_edit(public.tor_file_reg(name)) or (select public.has_perm('tor.admin'))));
 
 grant usage on sequence public.tor_queue_seq to authenticated;
