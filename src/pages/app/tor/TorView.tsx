@@ -5,7 +5,9 @@ import { DownloadIcon, TrashIcon } from "../../../components/icons";
 import { Stepper } from "../../../components/Stepper";
 import { InfoGrid, ItemsTable, LangToggle, Section, StatusBadge, Timeline } from "../../../components/tor/TorPieces";
 import { supabase } from "../../../lib/supabase";
-import { canWithdraw, docNoOf, isEditDoc, errText, openTorFile, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
+import { preparePrintWindow } from "../../../lib/printdoc";
+import { LETTER_TITLE, printLetter } from "../../../lib/torLetter";
+import { canWithdraw, docNoOf, isEditDoc, torVerifyUrl, errText, openTorFile, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
 
 /** Customer portal: one registration — status, history, issued documents. */
 export default function TorView() {
@@ -38,6 +40,15 @@ export default function TorView() {
     setBusy(true); setErr(null);
     try { await withdrawTor(r.id); nav("/app/tor"); } catch (x) { setErr(errText(x)); setBusy(false); }
   }
+  async function printSaved(q: TorDocRequest, code: string) {
+    const w = preparePrintWindow();
+    await printLetter(w, {
+      title: q.doc_fields?.title || LETTER_TITLE[code] || "", no: docNoOf(q) ?? "", date: q.doc_fields?.date ?? (q.issued_at ?? "").slice(0, 10),
+      body: q.content_html ?? "", draft: false, signed: true, fileName: `${docNoOf(q) ?? code}-${d?.r?.reg_no ?? ""}`,
+      verifyUrl: q.verify_token ? torVerifyUrl(q.verify_token) : undefined,
+    });
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <PageTitle
@@ -83,7 +94,9 @@ export default function TorView() {
               // MAF / warranty letters only after SPPM approved; every other document as soon as staff uploaded it
               const letter = isEditDoc(ty);
               const waitSppm = letter && r.sppm_status !== "approved";
-              const ready = q.status === "issued" && !!q.file_path && !waitSppm;
+              // a letter issued without a signed PDF attached is printed from the saved wording
+              const fromText = letter && !q.file_path && !!q.content_html;
+              const ready = q.status === "issued" && (!!q.file_path || fromText) && !waitSppm;
               return (
                 <li key={q.id} className="flex flex-wrap items-center gap-3 py-3">
                   <span className="min-w-0 flex-1">
@@ -92,7 +105,7 @@ export default function TorView() {
                     {ready && docNoOf(q) && <span className="block font-mono text-xs text-slate-500">{docNoOf(q)}</span>}
                   </span>
                   {ready
-                    ? <Button variant="sun" className="!py-1.5 text-sm" onClick={() => openTorFile(q.file_path!)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
+                    ? <Button variant="sun" className="!py-1.5 text-sm" onClick={() => fromText ? printSaved(q, ty?.code ?? "") : openTorFile(q.file_path!)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
                     : <span className="text-xs text-slate-500">{waitSppm ? t("รอ SPPM อนุมัติ", "Waiting for SPPM approval") : t("กำลังจัดเตรียมเอกสาร", "Being prepared")}</span>}
                 </li>
               );
