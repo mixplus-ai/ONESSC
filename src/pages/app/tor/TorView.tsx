@@ -1,15 +1,19 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
-import { Alert, ButtonLink, Loading, PageTitle } from "../../../components/ui";
+import { useNavigate, useParams } from "react-router-dom";
+import { Alert, Button, ButtonLink, Loading, PageTitle } from "../../../components/ui";
+import { TrashIcon } from "../../../components/icons";
 import { Stepper } from "../../../components/Stepper";
 import { DocList, FileList, InfoGrid, ItemsTable, LangToggle, Section, StatusBadge, Timeline } from "../../../components/tor/TorPieces";
 import { supabase } from "../../../lib/supabase";
-import { fmtBkk, fmtKwp, useT, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
+import { canWithdraw, errText, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
 
 /** Customer portal: one registration — status, history, issued documents. */
 export default function TorView() {
   const { id } = useParams();
   const { t, lang } = useT();
+  const nav = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const [d, setD] = useState<{ r: TorRegistration | null; items: TorItem[]; reqs: TorDocRequest[]; types: TorDocType[]; files: TorFile[]; events: TorEvent[] } | null>(null);
   useEffect(() => {
     Promise.all([
@@ -29,13 +33,21 @@ export default function TorView() {
   if (!r) return <Alert>{t("ไม่พบรายการนี้", "Registration not found")}</Alert>;
   const steps = [t("ส่งลงทะเบียน", "Submitted"), t("กำลังดำเนินการ", "In Progress"), r.status === "rejected" ? t("ไม่อนุมัติ", "Rejected") : t("อนุมัติ", "Approved")];
   const current = r.status === "draft" ? 0 : r.status === "in_progress" ? 1 : 2;
+  async function remove() {
+    if (!r || !confirm(t("ลบคำขอนี้? เมื่อลบแล้วกู้คืนไม่ได้", "Delete this request? This cannot be undone."))) return;
+    setBusy(true); setErr(null);
+    try { await withdrawTor(r.id); nav("/app/tor"); } catch (x) { setErr(errText(x)); setBusy(false); }
+  }
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <PageTitle
         title={r.project_name || "TOR Project Registration"}
         subtitle={<span className="font-mono">{r.reg_no ?? t("ฉบับร่าง", "Draft")}</span>}
-        actions={<><LangToggle />{r.status === "draft" && <ButtonLink to={`/app/tor/${r.id}/edit`}>{t("แก้ไขต่อ", "Continue editing")}</ButtonLink>}<ButtonLink to="/app/tor" variant="secondary">{t("รายการของฉัน", "My registrations")}</ButtonLink></>}
+        actions={<><LangToggle />{r.status === "draft" && <ButtonLink to={`/app/tor/${r.id}/edit`}>{t("แก้ไขต่อ", "Continue editing")}</ButtonLink>}<ButtonLink to="/app/tor" variant="secondary">{t("รายการของฉัน", "My registrations")}</ButtonLink>
+          {canWithdraw(r) && <Button variant="ghost" className="text-red-600" onClick={remove} loading={busy}><TrashIcon className="h-4 w-4" />{t("ลบคำขอ", "Delete request")}</Button>}</>}
       />
+      {err && <Alert>{err}</Alert>}
+      {r.status === "in_progress" && !canWithdraw(r) && <p className="text-xs text-slate-500">{t("เจ้าหน้าที่รับเรื่องแล้ว หากต้องการยกเลิกคำขอ กรุณาติดต่อเซลล์ที่ดูแล", "Our team has started on this request. To cancel it, contact your sales.")}</p>}
       <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <StatusBadge status={r.status} />

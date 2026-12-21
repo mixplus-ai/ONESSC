@@ -236,5 +236,36 @@ begin
   assert (j ->> 'updated')::int = 1 and (select count(*) from public.tor_registrations where legacy_reg_id = 'PPM-0001') = 1, 'upsert';
 end $$;
 
+
+-- customer deletes own request: draft, or submitted but still in the queue; not after an Admin took it
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+insert into public.tor_registrations (id, project_name, project_no, agency, province)
+values ('4e300000-0000-0000-0000-000000000009', 'โครงการลบได้', 'DEL-1', 'อบต.ทดสอบ', 'ชลบุรี');
+insert into public.tor_registration_items (registration_id, product_name, qty, watt_per_unit) values ('4e300000-0000-0000-0000-000000000009', 'Panel', 1, 500);
+insert into public.tor_doc_requests (registration_id, doc_type_id) select '4e300000-0000-0000-0000-000000000009', id from public.tor_doc_types where code = 'MAF';
+do $$ begin
+  perform public.tor_submit('4e300000-0000-0000-0000-000000000009');
+  assert public.tor_can_withdraw('4e300000-0000-0000-0000-000000000009'), 'queued = can delete';
+  begin
+    perform public.tor_withdraw('4e300000-0000-0000-0000-000000000001');
+    raise exception 'deleted a request already decided';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a06', true);
+do $$ begin
+  begin
+    perform public.tor_withdraw('4e300000-0000-0000-0000-000000000009');
+    raise exception 'deleted someone else''s request';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ begin
+  perform public.tor_withdraw('4e300000-0000-0000-0000-000000000009');
+  assert not exists (select 1 from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000009'), 'deleted';
+end $$;
+reset role;
+
 rollback;
 select 'ALL TOR REGISTRATION TESTS PASSED';

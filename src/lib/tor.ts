@@ -316,6 +316,18 @@ export async function removeTorFile(f: TorFile) {
   await supabase.storage.from("tor-files").remove([f.path]);
 }
 
+/** The customer may delete a draft, or a submitted request that no Admin has taken from the queue yet. */
+export const canWithdraw = (r: Pick<TorRegistration, "status" | "stage">) => r.status === "draft" || (r.status === "in_progress" && r.stage === "queue");
+
+/** Delete my request: remove its files from storage first, then the row (the server checks the rules again). */
+export async function withdrawTor(id: string) {
+  const { data } = await supabase.from("tor_files").select("path").eq("registration_id", id);
+  const paths = ((data ?? []) as { path: string }[]).map((f) => f.path);
+  if (paths.length) await supabase.storage.from("tor-files").remove(paths);
+  const { error } = await supabase.rpc("tor_withdraw", { p_id: id });
+  if (error) throw error;
+}
+
 export const fmtSize = (n: number | null) => (n == null ? "" : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 /** Postgres errors from the tor_* functions are already in Thai: show them as they are. */

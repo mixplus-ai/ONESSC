@@ -8,7 +8,7 @@ import { useAuth } from "../../../lib/auth";
 import { supabase } from "../../../lib/supabase";
 import { PROVINCES } from "../../../lib/provinces";
 import {
-  MAX_FILE_MB, errText, fmtKwp, guessWatt, loadPickVariants, removeTorFile, uploadTorFile, useT, variantLabel,
+  MAX_FILE_MB, errText, withdrawTor, fmtKwp, guessWatt, loadPickVariants, removeTorFile, uploadTorFile, useT, variantLabel,
   type PickVariant, type TorDocType, type TorFile, type TorItem, type TorRegistration, type TorSettings,
 } from "../../../lib/tor";
 
@@ -215,9 +215,8 @@ export default function TorForm() {
 
   async function deleteDraft() {
     if (!reg || !confirm(t("ลบฉบับร่างนี้?", "Delete this draft?"))) return;
-    for (const f of files) await removeTorFile(f).catch(() => null);
-    await supabase.from("tor_registrations").delete().eq("id", reg.id);
-    nav("/app/tor");
+    setBusy(true);
+    try { await withdrawTor(reg.id); nav("/app/tor"); } catch (x) { setErr(errText(x)); setBusy(false); }
   }
 
   if (loading) return <Loading />;

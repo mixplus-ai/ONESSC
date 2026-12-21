@@ -1,21 +1,32 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Alert, ButtonLink, Card, Empty, Loading, PageTitle } from "../../../components/ui";
+import { Alert, Button, ButtonLink, Card, Empty, Loading, PageTitle } from "../../../components/ui";
 import { LangToggle, StatusBadge } from "../../../components/tor/TorPieces";
 import { useAuth } from "../../../lib/auth";
 import { useRows } from "../../../lib/content";
 import { supabase } from "../../../lib/supabase";
-import { fmtBkk, fmtKwp, useT, type TorRegistration } from "../../../lib/tor";
-import { PlusIcon } from "../../../components/icons";
+import { canWithdraw, errText, fmtBkk, fmtKwp, useT, withdrawTor, type TorRegistration } from "../../../lib/tor";
+import { PlusIcon, TrashIcon } from "../../../components/icons";
 
 /** Customer portal: my TOR project registrations, newest first. */
 export default function MyTor() {
   const { t, lang } = useT();
   const { profile } = useAuth();
   const linked = profile?.company_status === "approved" && !!profile.company_id;
-  const { rows, loading } = useRows<TorRegistration>(
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  async function remove(r: TorRegistration) {
+    if (!confirm(r.status === "draft" ? t("ลบฉบับร่างนี้?", "Delete this draft?") : t(`ลบคำขอ ${r.reg_no}? เมื่อลบแล้วกู้คืนไม่ได้`, `Delete ${r.reg_no}? This cannot be undone.`))) return;
+    setBusy(r.id); setErr(null);
+    try { await withdrawTor(r.id); setHidden((h) => [...h, r.id]); } catch (x) { setErr(errText(x)); }
+    setBusy(null);
+  }
+  const { rows: allRows, loading } = useRows<TorRegistration>(
     () => supabase.from("tor_registrations").select("*").eq("user_id", profile?.id ?? "").order("created_at", { ascending: false }),
     [profile?.id],
   );
+  const rows = allRows.filter((r) => !hidden.includes(r.id));
   return (
     <div className="space-y-6">
       <PageTitle
@@ -31,6 +42,7 @@ export default function MyTor() {
           <Link to="/app/profile" className="font-semibold underline">{t("ไปที่ข้อมูลส่วนตัว", "Go to profile")}</Link>
         </Alert>
       )}
+      {err && <Alert>{err}</Alert>}
       {loading ? <Loading /> : !rows.length ? (
         <Empty>{t("ยังไม่มีการลงทะเบียนโครงการ", "No registrations yet")}</Empty>
       ) : (
@@ -49,6 +61,14 @@ export default function MyTor() {
                     <p className="mt-1 text-xs text-slate-500">{r.submitted_at ? `${t("ส่งเมื่อ", "Submitted")} ${fmtBkk(r.submitted_at, lang)}` : `${t("แก้ไขล่าสุด", "Updated")} ${fmtBkk(r.updated_at, lang)}`}</p>
                   </div>
                 </div>
+                {canWithdraw(r) && (
+                  <div className="mt-2 flex justify-end">
+                    <Button variant="ghost" className="!py-1 text-xs text-red-600" loading={busy === r.id}
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); remove(r); }}>
+                      <TrashIcon className="h-3.5 w-3.5" />{r.status === "draft" ? t("ลบฉบับร่าง", "Delete draft") : t("ลบคำขอ", "Delete request")}
+                    </Button>
+                  </div>
+                )}
                 {r.status === "rejected" && r.decision_reason && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{t("เหตุผล", "Reason")}: {r.decision_reason}</p>}
               </Card>
             </Link>
