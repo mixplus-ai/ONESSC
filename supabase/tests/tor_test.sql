@@ -324,6 +324,14 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05
 do $$ begin
   assert public.tor_file_readable('4e300000-0000-0000-0000-000000000001/maf.pdf'), 'customer reads MAF after SPPM approved';
 end $$;
+do $$ begin
+  assert public.tor_file_readable('letter/sign-1.png'), 'customer with an SPPM-approved request reads letter images';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a06', true);
+do $$ begin
+  assert not public.tor_file_readable('letter/sign-1.png'), 'other customer cannot read letter images';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a02', true);
 do $$ begin perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'pending', null); end $$;
 -- the customer cannot change documents after submitting
