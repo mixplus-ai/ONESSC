@@ -250,7 +250,7 @@ export function TorCase({ id, view, onClose, onChanged }: { id: string; view?: s
           {err && <div className="mt-3"><Alert>{err}</Alert></div>}
         </Modal>
       )}
-      {issue && <IssueDoc req={issue} data={d} fieldsOnly={!admin} onClose={() => setIssue(null)} onDone={() => { setIssue(null); reload(); onChanged(); }} />}
+      {issue && <IssueDoc req={issue} data={d} fieldsOnly={!admin} seeSign={approver} onClose={() => setIssue(null)} onDone={() => { setIssue(null); reload(); onChanged(); }} />}
     </Modal>
   );
 }
@@ -276,6 +276,9 @@ export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], 
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => (k === "items_table" ? itemsTable : esc(vals[k] ?? "")));
 }
 
+/** Wording saved before the stamp token existed: put the stamp next to the signature. */
+const withStampToken = (html: string) => /\[\[\s*ตราประทับ/.test(html) ? html : html.replace(/\[\[\s*ลายเซ็น\s*\]\]/, "[[ตราประทับ]][[ลายเซ็น]]");
+
 /** Titles printed on the SOLAR PPM originals. */
 const LETTER_TITLE: Record<string, string> = { MAF: "หนังสือแต่งตั้งตัวแทนจำหน่าย", WARRANTY: "หนังสือรับประกันผลิตภัณฑ์และรับรองคุณสมบัติ" };
 
@@ -295,7 +298,7 @@ async function printLetter(w: Window | null, o: { title: string; no: string; dat
     signedTorUrl(L.header_path), signedTorUrl(L.footer_path), signedTorUrl(L.watermark_path), signedTorUrl(L.logo_path),
     o.signed ? signedTorUrl(L.signature_path) : null, o.signed ? signedTorUrl(L.stamp_path) : null,
   ]);
-  const body = o.body
+  const body = withStampToken(o.body)
     .replace(/\[\[\s*ตราประทับ\s*\]\]/g, stamp ? `<img class="stamp" src="${stamp}" alt="">` : "")
     .replace(/\[\[\s*ลายเซ็น\s*\]\]/g, `<div class="sigline">${signature ? `<img src="${signature}" alt="">` : ""}</div>`)
     .replace(/\[\[\s*โลโก้\s*\]\]/g, logo ? `<img class="brand" src="${logo}" alt="SOLAR PPM">` : "SOLAR PPM");
@@ -333,7 +336,7 @@ ${LETTER_CSS}
 }
 
 /** Admin writes / uploads and issues the document. fieldsOnly = Approver: only the letter no. + date (MAF / warranty). */
-function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocRequest; data: Data; onClose: () => void; onDone: () => void; fieldsOnly?: boolean }) {
+function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: TorDocRequest; data: Data; onClose: () => void; onDone: () => void; fieldsOnly?: boolean; seeSign?: boolean }) {
   const { t, lang } = useT();
   const type = data.types.find((x) => x.id === req.doc_type_id);
   const edit = isEditDoc(type);   // MAF / warranty: we write it; everything else is uploaded
@@ -373,7 +376,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocReque
   };
   useEffect(() => {
     if (!fieldsOnly || !edit || !box.current) return;
-    box.current.innerHTML = withDate(req.content_html ?? fromTemplate())
+    box.current.innerHTML = withStampToken(withDate(req.content_html ?? fromTemplate()))
       .replace(/\[\[\s*ตราประทับ\s*\]\]/g, sig?.stamp ? `<img class="stamp" src="${sig.stamp}" alt="">` : "")
       .replace(/\[\[\s*ลายเซ็น\s*\]\]/g, `<div class="sigline">${sig?.signature ? `<img src="${sig.signature}" alt="">` : ""}</div>`)
       .replace(/\[\[\s*โลโก้\s*\]\]/g, "SOLAR PPM");
@@ -416,7 +419,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocReque
     if (edit) {
       const w = preparePrintWindow();
       await saveText();
-      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: fieldsOnly ? withDate(req.content_html ?? fromTemplate()) : box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: fieldsOnly || data.r.sppm_status === "approved", approverView: fieldsOnly, fileName: `${f.no || type.code}-${data.r.reg_no}` });
+      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: fieldsOnly ? withDate(req.content_html ?? fromTemplate()) : box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: !!seeSign || data.r.sppm_status === "approved", approverView: !!seeSign && data.r.sppm_status !== "approved", fileName: `${f.no || type.code}-${data.r.reg_no}` });
       return;
     }
     const w = preparePrintWindow();
