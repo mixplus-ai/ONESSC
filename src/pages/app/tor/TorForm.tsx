@@ -38,6 +38,7 @@ export default function TorForm() {
   const [items, setItems] = useState<TorItem[]>([]);
   const [types, setTypes] = useState<TorDocType[]>([]);
   const [docs, setDocs] = useState<Record<string, DocPick>>({});
+  const [customs, setCustoms] = useState<string[]>([]);   // documents the customer types in ("+ เพิ่มรายการ"); staff upload them
   const [docNote, setDocNote] = useState("");
   const [files, setFiles] = useState<TorFile[]>([]);
   const [variants, setVariants] = useState<PickVariant[] | null>(null);
@@ -79,7 +80,9 @@ export default function TorForm() {
           if (rr.sales_member_id) setSalesId(rr.sales_member_id);
         }
         setItems((it ?? []) as TorItem[]);
-        setDocs(Object.fromEntries(((dr ?? []) as { doc_type_id: string; other_text: string | null }[]).map((d) => [d.doc_type_id, { on: true, other_text: d.other_text ?? "" }])));
+        const drs = (dr ?? []) as { doc_type_id: string; other_text: string | null }[];
+        setDocs(Object.fromEntries(drs.filter((d) => d.other_text == null).map((d) => [d.doc_type_id, { on: true, other_text: "" }])));
+        setCustoms(drs.filter((d) => d.other_text != null).map((d) => d.other_text ?? ""));
         setFiles((fl ?? []) as TorFile[]);
       }
       setLoading(false);
@@ -99,7 +102,9 @@ export default function TorForm() {
   const salesName = salesList.find((m) => m.id === salesId)?.full_name ?? reg?.sales_name ?? null;
   const STEPS = [t("ข้อมูลผู้สมัคร", "Applicant"), t("ข้อมูลโครงการ", "Project"), t("สินค้า", "Products"), t("เอกสาร", "Documents"), t("ตรวจสอบและส่ง", "Review & Submit")];
   const totalKwp = items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.watt_per_unit) || 0) / 1000, 0);
-  const pickedDocs = types.filter((d) => docs[d.id]?.on);
+  const otherType = types.find((d) => d.is_other);
+  const pickedDocs = types.filter((d) => !d.is_other && docs[d.id]?.on);
+  const customDocs = otherType ? customs.map((c) => c.trim()).filter(Boolean) : [];
 
   // ---- validation (the server checks the same again on submit) ----
   const stepErrors = (s: number): string[] => {
@@ -121,8 +126,8 @@ export default function TorForm() {
       if (items.some((i) => !(Number(i.qty) > 0))) e.push(t("จำนวนต้องมากกว่า 0", "Quantity must be more than 0"));
     }
     if (s === 3) {
-      if (!pickedDocs.length) e.push(t("กรุณาเลือกเอกสารที่ต้องการอย่างน้อย 1 รายการ", "Choose at least one document"));
-      if (pickedDocs.some((d) => d.is_other && !docs[d.id]?.other_text.trim())) e.push(t("กรุณาระบุรายละเอียดเอกสาร \"อื่น ๆ\"", "Describe the \"Other\" document"));
+      if (!pickedDocs.length && !customDocs.length) e.push(t("กรุณาเลือกเอกสารที่ต้องการอย่างน้อย 1 รายการ", "Choose at least one document"));
+      if (new Set(customDocs).size !== customDocs.length) e.push(t("มีรายการเอกสารที่พิมพ์ซ้ำกัน", "A typed document is listed twice"));
       if (settings?.require_files && !files.some((f) => f.kind === "attachment")) e.push(t("กรุณาแนบเอกสารอย่างน้อย 1 ไฟล์", "Attach at least one file"));
     }
     return e;
@@ -172,8 +177,12 @@ export default function TorForm() {
       if (e1) throw e1;
       const del = await supabase.from("tor_doc_requests").delete().eq("registration_id", rid);
       if (del.error) throw del.error;
-      if (pickedDocs.length) {
-        const { error } = await supabase.from("tor_doc_requests").insert(pickedDocs.map((d) => ({ registration_id: rid, doc_type_id: d.id, other_text: d.is_other ? docs[d.id].other_text.trim() : null })));
+      const rows = [
+        ...pickedDocs.map((d) => ({ registration_id: rid, doc_type_id: d.id, other_text: null as string | null })),
+        ...customDocs.map((c) => ({ registration_id: rid, doc_type_id: otherType!.id, other_text: c.slice(0, 500) })),
+      ];
+      if (rows.length) {
+        const { error } = await supabase.from("tor_doc_requests").insert(rows);
         if (error) throw error;
       }
     }
@@ -315,7 +324,7 @@ export default function TorForm() {
           <div className="space-y-5">
             <h2 className="font-semibold text-navy-900">4. {t("ขอเอกสาร (Document Request)", "Document Request")}</h2>
             <div className="grid gap-2">
-              {types.map((d) => {
+              {types.filter((d) => !d.is_other).map((d) => {
                 const v = docs[d.id] ?? { on: false, other_text: "" };
                 return (
                   <div key={d.id} className={cx("rounded-xl p-3 ring-1", v.on ? "bg-navy-50/50 ring-navy-200" : "ring-slate-200")}>
@@ -324,13 +333,26 @@ export default function TorForm() {
                       <span className="font-medium">{lang === "en" && d.name_en ? d.name_en : d.name_th}</span>
                       {lang === "th" && d.name_en && <span className="text-xs text-slate-400">{d.name_en}</span>}
                     </label>
-                    {d.is_other && v.on && (
-                      <Input className="mt-2" value={v.other_text} maxLength={500} placeholder={t("ระบุเอกสารที่ต้องการ", "Describe the document you need")} onChange={(e) => setDocs({ ...docs, [d.id]: { ...v, other_text: e.target.value } })} />
-                    )}
                   </div>
                 );
               })}
             </div>
+            {otherType && (
+              <div>
+                <p className="mb-1.5 text-sm font-medium text-slate-700">{t("เอกสารอื่นที่ต้องการ (พิมพ์ชื่อเอกสารเอง เจ้าหน้าที่จะอัปโหลดให้)", "Other documents you need (type the name; our staff upload them)")}</p>
+                <div className="grid gap-2">
+                  {customs.map((c, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <Input value={c} maxLength={500} autoFocus={!c} placeholder={t("เช่น หนังสือรับรองผลงานติดตั้ง", "e.g. installation reference letter")}
+                        onChange={(e) => setCustoms(customs.map((x, j) => (j === i ? e.target.value : x)))} />
+                      <button type="button" className="rounded-lg p-2 text-red-600 hover:bg-red-50" aria-label={t("ลบรายการ", "Remove")} title={t("ลบรายการ", "Remove")}
+                        onClick={() => setCustoms(customs.filter((_, j) => j !== i))}><TrashIcon className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                </div>
+                <Button variant="secondary" className="mt-2 !py-1.5 text-sm" onClick={() => setCustoms([...customs, ""])}><PlusIcon className="h-4 w-4" />{t("เพิ่มรายการ", "Add item")}</Button>
+              </div>
+            )}
             <Field label={t("รายละเอียดเพิ่มเติมเกี่ยวกับเอกสาร", "More about the documents")}><Textarea rows={3} value={docNote} maxLength={2000} onChange={(e) => setDocNote(e.target.value)} placeholder={t("เช่น ต้องการภายในวันที่ / ส่งถึงหน่วยงาน…", "e.g. needed by / addressed to …")} /></Field>
             <div>
               <p className="mb-1.5 text-sm font-medium text-slate-700">{t("แนบเอกสาร (TOR, ประกาศ, แบบ ฯลฯ)", "Attachments (TOR, announcement, drawings …)")}{settings?.require_files && <span className="text-red-500"> *</span>}</p>
@@ -360,7 +382,7 @@ export default function TorForm() {
             </ReviewBlock>
             <ReviewBlock title={t("สินค้า", "Products")} onEdit={() => setStep(2)}><ItemsTable items={items} /></ReviewBlock>
             <ReviewBlock title={t("เอกสาร", "Documents")} onEdit={() => setStep(3)}>
-              <ul className="list-disc pl-5 text-sm">{pickedDocs.map((d) => <li key={d.id}>{lang === "en" && d.name_en ? d.name_en : d.name_th}{d.is_other ? `: ${docs[d.id].other_text}` : ""}</li>)}</ul>
+              <ul className="list-disc pl-5 text-sm">{pickedDocs.map((d) => <li key={d.id}>{lang === "en" && d.name_en ? d.name_en : d.name_th}</li>)}{customDocs.map((c) => <li key={`c-${c}`}>{c}</li>)}</ul>
               {docNote && <p className="mt-2 text-sm text-slate-600">{docNote}</p>}
               <p className="mt-2 text-sm text-slate-500">{t("ไฟล์แนบ", "Attachments")}: {files.length}</p>
             </ReviewBlock>

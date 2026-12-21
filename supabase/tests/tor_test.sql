@@ -91,6 +91,15 @@ begin
   exception when invalid_parameter_value then null;
   end;
   update public.tor_doc_requests set other_text = 'หนังสือรับรองผลงาน' where other_text is null;
+  -- several typed documents ("+ เพิ่มรายการ") on one request; the same text twice is refused
+  insert into public.tor_doc_requests (registration_id, doc_type_id, other_text)
+  select '4e300000-0000-0000-0000-000000000001', id, 'หนังสือรับรองโรงงาน' from public.tor_doc_types where code = 'OTHER';
+  begin
+    insert into public.tor_doc_requests (registration_id, doc_type_id, other_text)
+    select '4e300000-0000-0000-0000-000000000001', id, 'หนังสือรับรองโรงงาน' from public.tor_doc_types where code = 'OTHER';
+    raise exception 'same typed document twice';
+  exception when unique_violation then null;
+  end;
   j := public.tor_submit('4e300000-0000-0000-0000-000000000001');
   assert j ->> 'reg_no' ~ ('^TOR-' || extract(year from now() at time zone 'Asia/Bangkok')::int || '-[0-9]{6}$'), 'TOR-YYYY-XXXXXX';
   assert (public.tor_submit('4e300000-0000-0000-0000-000000000001') ->> 'already')::boolean, 'second submit is a no-op';

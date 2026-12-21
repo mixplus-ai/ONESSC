@@ -480,7 +480,7 @@ function SalesChange({ r, onSaved, onError }: { r: TorRegistration; onSaved: () 
 function AddDoc({ data, onAdded, onError }: { data: Data; onAdded: () => void; onError: (m: string) => void }) {
   const { t, lang } = useT();
   const have = new Set(data.reqs.map((q) => q.doc_type_id));
-  const options = data.types.filter((x) => x.is_active && !have.has(x.id));
+  const options = data.types.filter((x) => x.is_active && (x.is_other || !have.has(x.id)));
   const [pick, setPick] = useState("");
   const [other, setOther] = useState("");
   const [busy, setBusy] = useState(false);
