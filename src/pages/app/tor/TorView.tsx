@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert, Button, ButtonLink, Loading, PageTitle } from "../../../components/ui";
-import { TrashIcon } from "../../../components/icons";
+import { DownloadIcon, TrashIcon } from "../../../components/icons";
 import { Stepper } from "../../../components/Stepper";
-import { DocList, FileList, InfoGrid, ItemsTable, LangToggle, Section, StatusBadge, Timeline } from "../../../components/tor/TorPieces";
+import { InfoGrid, ItemsTable, LangToggle, Section, StatusBadge, Timeline } from "../../../components/tor/TorPieces";
 import { supabase } from "../../../lib/supabase";
-import { canWithdraw, errText, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
+import { canWithdraw, errText, openTorFile, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
 
 /** Customer portal: one registration — status, history, issued documents. */
 export default function TorView() {
@@ -65,10 +65,45 @@ export default function TorView() {
         ]} />
       </Section>
       <Section title={`${t("สินค้า", "Products")} · ${fmtKwp(r.total_kwp)}`}><ItemsTable items={d.items} /></Section>
-      <div className="grid gap-5 md:grid-cols-2">
-        <Section title={t("เอกสารที่ขอ", "Requested documents")}><DocList reqs={d.reqs} types={d.types} /></Section>
-        <Section title={t("ไฟล์", "Files")}><FileList files={d.files} /></Section>
-      </div>
+      {r.status === "approved" ? (
+        <Section title={t("เอกสารสำหรับดาวน์โหลด", "Documents to download")}>
+          <ul className="divide-y divide-slate-100 text-sm">
+            {d.reqs.filter((q) => q.status !== "cancelled").map((q) => {
+              const ty = d.types.find((x) => x.id === q.doc_type_id);
+              const name = ty ? (lang === "en" && ty.name_en ? ty.name_en : ty.name_th) : "-";
+              const ready = q.status === "issued" && !!q.file_path;
+              return (
+                <li key={q.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="font-medium text-navy-900">{name}</span>
+                    {q.other_text && <span className="block text-xs text-slate-500">{q.other_text}</span>}
+                    {q.doc_no && <span className="block font-mono text-xs text-slate-500">{q.doc_no}</span>}
+                  </span>
+                  {ready
+                    ? <Button variant="sun" className="!py-1.5 text-sm" onClick={() => openTorFile(q.file_path!)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
+                    : <span className="text-xs text-slate-500">{t("กำลังจัดเตรียมเอกสาร", "Being prepared")}</span>}
+                </li>
+              );
+            })}
+            {d.files.filter((f) => f.kind === "issued").map((f) => (
+              <li key={f.id} className="flex flex-wrap items-center gap-3 py-3">
+                <span className="min-w-0 flex-1 font-medium text-navy-900">{f.file_name}</span>
+                <Button variant="sun" className="!py-1.5 text-sm" onClick={() => openTorFile(f.path)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : r.status === "in_progress" && (
+        <Section title={t("เอกสารที่ขอ", "Requested documents")}>
+          <div className="flex items-center gap-3 rounded-xl bg-amber-50 px-4 py-3 text-amber-900">
+            <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-sun-500" />
+            <span>
+              <span className="block font-semibold">{r.stage === "queue" ? t("รอการตรวจสอบการลงทะเบียน", "Waiting for registration review") : t("กำลังตรวจสอบโครงการ", "Reviewing the project")}</span>
+              <span className="block text-sm text-amber-800">{t("เอกสารจะขึ้นให้ดาวน์โหลดที่นี่เมื่อโครงการได้รับการอนุมัติ", "Documents appear here to download once the project is approved.")}</span>
+            </span>
+          </div>
+        </Section>
+      )}
       <Section title={t("ประวัติ", "History")}><Timeline events={d.events} /></Section>
     </div>
   );
