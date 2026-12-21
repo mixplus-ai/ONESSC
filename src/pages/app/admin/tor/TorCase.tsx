@@ -58,7 +58,7 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
 
   const admin = can("tor.admin");
   // Admin can change which documents a submitted request asks for (until the decision; issued ones too, with a warning)
-  const canDocs = admin && !!d && d.r.stage !== "draft" && d.r.status !== "rejected";
+  const canDocs = admin && !!d && d.r.stage !== "draft" && d.r.stage !== "queue" && d.r.status !== "rejected";
   async function removeDoc(q: TorDocRequest) {
     const ty = d?.types.find((x) => x.id === q.doc_type_id);
     const msg = q.status === "issued"
@@ -201,13 +201,14 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
         </Section>
 
         <Section title={`${t("สินค้า", "Products")} · ${fmtKwp(r.total_kwp)}`}><ItemsTable items={d.items} /></Section>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Section title={t("เอกสารที่ขอ", "Requested documents")}>
+        <div className={r.stage === "queue" ? "grid gap-4" : "grid gap-4 md:grid-cols-2"}>
+          {/* requested documents are handled from "กำลังตรวจสอบ" onwards, not while the request is new */}
+          {r.stage !== "queue" && <Section title={t("เอกสารที่ขอ", "Requested documents")}>
             <DocList reqs={d.reqs} types={d.types} admin={admin} onIssue={setIssue}
               onRemove={canDocs ? removeDoc : undefined} onEditText={canDocs ? editDocText : undefined} />
             {canDocs && <AddDoc data={d} onAdded={async () => { await reload(); onChanged(); }} onError={setErr} />}
             {r.doc_note && <p className="mt-2 text-xs text-slate-600">{r.doc_note}</p>}
-          </Section>
+          </Section>}
           <Section title={t("ไฟล์แนบ", "Files")} actions={admin ? (
             <label className="cursor-pointer text-xs font-semibold text-navy-700 hover:underline">+ {t("ไฟล์ภายใน", "Internal file")}
               <input type="file" multiple className="sr-only" onChange={async (e) => { const l = e.target.files; e.target.value = ""; if (!l) return; try { for (const f of Array.from(l)) await uploadTorFile(r.id, f, "internal"); reload(); } catch (x) { setErr(errText(x)); } }} />
