@@ -5,7 +5,7 @@ import { DownloadIcon, TrashIcon } from "../../../components/icons";
 import { Stepper } from "../../../components/Stepper";
 import { InfoGrid, ItemsTable, LangToggle, Section, StatusBadge, Timeline } from "../../../components/tor/TorPieces";
 import { supabase } from "../../../lib/supabase";
-import { canWithdraw, docNoOf, errText, openTorFile, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
+import { canWithdraw, docNoOf, isEditDoc, errText, openTorFile, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
 
 /** Customer portal: one registration — status, history, issued documents. */
 export default function TorView() {
@@ -55,7 +55,7 @@ export default function TorView() {
         </div>
         <Stepper steps={steps} current={current} />
         {r.status === "rejected" && r.decision_reason && <div className="mt-4"><Alert>{t("เหตุผลที่ไม่อนุมัติ", "Reason")}: {r.decision_reason}</Alert></div>}
-        {r.status === "approved" && <div className="mt-4"><Alert tone="green">{t("โครงการได้รับการอนุมัติแล้ว ดาวน์โหลดเอกสารที่ออกให้ได้ด้านล่างเมื่อพร้อม", "Approved. Issued documents appear below when ready.")}</Alert></div>}
+        {r.status === "approved" && <div className="mt-4"><Alert tone="green">{t("โครงการได้รับการอนุมัติแล้ว ดาวน์โหลดเอกสารที่ออกให้ได้ด้านล่างเมื่อพร้อม (หนังสือแต่งตั้งตัวแทนจำหน่ายและหนังสือรับประกันขึ้นเมื่อ SPPM อนุมัติ)", "Approved. Issued documents appear below when ready (dealer appointment and warranty letters after SPPM approval).")}</Alert></div>}
       </div>
       <Section title={t("ข้อมูลโครงการ", "Project")}>
         <InfoGrid rows={[
@@ -65,43 +65,45 @@ export default function TorView() {
         ]} />
       </Section>
       <Section title={`${t("สินค้า", "Products")} · ${fmtKwp(r.total_kwp)}`}><ItemsTable items={d.items} /></Section>
-      {r.status === "approved" ? (
+      {(r.status === "approved" || r.status === "in_progress") && (
         <Section title={t("เอกสารสำหรับดาวน์โหลด", "Documents to download")}>
+          {r.status === "in_progress" && (
+            <div className="mb-2 flex items-center gap-3 rounded-xl bg-amber-50 px-4 py-3 text-amber-900">
+              <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-sun-500" />
+              <span>
+                <span className="block font-semibold">{r.stage === "queue" ? t("รอการตรวจสอบการลงทะเบียน", "Waiting for registration review") : t("กำลังตรวจสอบโครงการ", "Reviewing the project")}</span>
+                <span className="block text-sm text-amber-800">{t("เอกสารที่เจ้าหน้าที่อัปโหลดแล้วดาวน์โหลดได้ทันที ส่วนหนังสือแต่งตั้งตัวแทนจำหน่ายและหนังสือรับประกันจะขึ้นเมื่อ SPPM อนุมัติ", "Uploaded documents can be downloaded right away; the dealer appointment and warranty letters appear once SPPM approves.")}</span>
+              </span>
+            </div>
+          )}
           <ul className="divide-y divide-slate-100 text-sm">
             {d.reqs.filter((q) => q.status !== "cancelled").map((q) => {
               const ty = d.types.find((x) => x.id === q.doc_type_id);
               const name = ty ? (lang === "en" && ty.name_en ? ty.name_en : ty.name_th) : "-";
-              const ready = q.status === "issued" && !!q.file_path;
+              // MAF / warranty letters only after SPPM approved; every other document as soon as staff uploaded it
+              const letter = isEditDoc(ty);
+              const waitSppm = letter && r.sppm_status !== "approved";
+              const ready = q.status === "issued" && !!q.file_path && !waitSppm;
               return (
                 <li key={q.id} className="flex flex-wrap items-center gap-3 py-3">
                   <span className="min-w-0 flex-1">
                     <span className="font-medium text-navy-900">{name}</span>
                     {q.other_text && <span className="block text-xs text-slate-500">{q.other_text}</span>}
-                    {docNoOf(q) && <span className="block font-mono text-xs text-slate-500">{docNoOf(q)}</span>}
+                    {ready && docNoOf(q) && <span className="block font-mono text-xs text-slate-500">{docNoOf(q)}</span>}
                   </span>
                   {ready
                     ? <Button variant="sun" className="!py-1.5 text-sm" onClick={() => openTorFile(q.file_path!)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
-                    : <span className="text-xs text-slate-500">{t("กำลังจัดเตรียมเอกสาร", "Being prepared")}</span>}
+                    : <span className="text-xs text-slate-500">{waitSppm ? t("รอ SPPM อนุมัติ", "Waiting for SPPM approval") : t("กำลังจัดเตรียมเอกสาร", "Being prepared")}</span>}
                 </li>
               );
             })}
-            {d.files.filter((f) => f.kind === "issued").map((f) => (
+            {d.files.filter((f) => f.kind === "issued" && !d.reqs.some((q) => q.file_path === f.path)).map((f) => (
               <li key={f.id} className="flex flex-wrap items-center gap-3 py-3">
                 <span className="min-w-0 flex-1 font-medium text-navy-900">{f.file_name}</span>
                 <Button variant="sun" className="!py-1.5 text-sm" onClick={() => openTorFile(f.path)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
               </li>
             ))}
           </ul>
-        </Section>
-      ) : r.status === "in_progress" && (
-        <Section title={t("เอกสารที่ขอ", "Requested documents")}>
-          <div className="flex items-center gap-3 rounded-xl bg-amber-50 px-4 py-3 text-amber-900">
-            <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-sun-500" />
-            <span>
-              <span className="block font-semibold">{r.stage === "queue" ? t("รอการตรวจสอบการลงทะเบียน", "Waiting for registration review") : t("กำลังตรวจสอบโครงการ", "Reviewing the project")}</span>
-              <span className="block text-sm text-amber-800">{t("เอกสารจะขึ้นให้ดาวน์โหลดที่นี่เมื่อโครงการได้รับการอนุมัติ", "Documents appear here to download once the project is approved.")}</span>
-            </span>
-          </div>
         </Section>
       )}
       <Section title={t("ประวัติ", "History")}><Timeline events={d.events} /></Section>

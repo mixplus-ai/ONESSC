@@ -306,6 +306,26 @@ do $$ declare v uuid; x record; begin
   assert x.doc_no = 'SPPM-CD-6512-0001' and x.doc_date = '2026-12-25' and x.project_name is not null, 'verify shows letter no/date/project';
   assert x.valid is false, 'not valid until issued + SSC + SPPM approved';
 end $$;
+-- MAF / warranty file: customer reads it only after SPPM approved; staff always
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a02', true);
+do $$ begin
+  update public.tor_doc_requests d set file_path = '4e300000-0000-0000-0000-000000000001/maf.pdf' from public.tor_doc_types t
+   where t.id = d.doc_type_id and d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
+  assert found, 'admin attached MAF file';
+  assert public.tor_file_readable('4e300000-0000-0000-0000-000000000001/maf.pdf'), 'admin reads MAF before SPPM';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ begin
+  assert not public.tor_file_readable('4e300000-0000-0000-0000-000000000001/maf.pdf'), 'customer cannot read MAF before SPPM approved';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a02', true);
+do $$ begin perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'approved', null); end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
+do $$ begin
+  assert public.tor_file_readable('4e300000-0000-0000-0000-000000000001/maf.pdf'), 'customer reads MAF after SPPM approved';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a02', true);
+do $$ begin perform public.tor_sppm_set('4e300000-0000-0000-0000-000000000001', 'pending', null); end $$;
 -- the customer cannot change documents after submitting
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
 do $$ begin
