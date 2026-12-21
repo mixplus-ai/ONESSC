@@ -10,7 +10,6 @@ export interface TableProps {
   stages?: TorStage[];          // fixed stage filter (tabs)
   fifo?: boolean;               // queue: oldest first, no other sort
   mineToggle?: boolean;         // review: "only mine"
-  mineOnly?: boolean;           // fixed: only the ones I took
   allowDrafts?: boolean;
   onOpen: (id: string) => void;
   toolbar?: ReactNode;
@@ -28,7 +27,7 @@ const SORTS: { key: string; th: string; en: string }[] = [
 ];
 
 /** Search, filter, sort and paginate registrations on the server (count = exact). */
-export function TorTable({ stages, fifo, mineToggle, mineOnly, allowDrafts, onOpen, toolbar, reloadKey }: TableProps) {
+export function TorTable({ stages, fifo, mineToggle, allowDrafts, onOpen, toolbar, reloadKey }: TableProps) {
   const { t, lang } = useT();
   const { profile } = useAuth();
   const [q, setQ] = useState("");
@@ -65,7 +64,7 @@ export function TorTable({ stages, fifo, mineToggle, mineOnly, allowDrafts, onOp
     if (province) req = req.eq("province", province);
     if (sales) req = req.eq("sales_member_id", sales);
     if (dupOnly) req = req.eq("dup_flag", true);
-    if ((mine || mineOnly) && profile) req = req.eq("reviewer_id", profile.id);
+    if (mine && profile) req = req.eq("reviewer_id", profile.id);
     if (from) req = req.gte("submitted_at", bkkStartIso(from));
     if (to) req = req.lte("submitted_at", bkkEndIso(to));
     const s = qq.trim().replace(/[,()*%\\]/g, " ").trim();
@@ -79,7 +78,7 @@ export function TorTable({ stages, fifo, mineToggle, mineOnly, allowDrafts, onOp
       setNames(await loadNames(list.map((r) => r.reviewer_id)));
     });
     return () => { alive = false; };
-  }, [qq, province, sales, stage, dupOnly, mine, from, to, sort, asc, page, reloadKey, stages?.join(), fifo, allowDrafts, mineOnly, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [qq, province, sales, stage, dupOnly, mine, from, to, sort, asc, page, reloadKey, stages?.join(), fifo, allowDrafts, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pages = Math.max(1, Math.ceil(count / PAGE));
   return (

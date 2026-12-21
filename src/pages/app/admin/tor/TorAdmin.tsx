@@ -21,7 +21,7 @@ const MENUS: { key: string; th: string; en: string; subTh: string; subEn: string
 ];
 
 /** Status cards inside "งานที่ต้องทำ": one page for every stage, the card picks the list. */
-type StatusKey = "queue" | "review" | "mine" | "dups" | "pending" | "approved" | "rejected" | "all";
+type StatusKey = "queue" | "review" | "dups" | "pending" | "approved" | "rejected" | "all";
 const STATUS: { key: StatusKey; th: string; en: string; subTh: string; subEn: string; admin?: boolean; stages?: TorStage[] }[] = [
   { key: "queue", th: "คำขอใหม่", en: "New", subTh: "รอรับเรื่อง (FIFO)", subEn: "In the queue (FIFO)", stages: ["queue"] },
   { key: "review", th: "กำลังตรวจสอบ", en: "Reviewing", subTh: "Admin ตรวจสอบ", subEn: "Admin review", stages: ["admin_review"] },
@@ -29,7 +29,6 @@ const STATUS: { key: StatusKey; th: string; en: string; subTh: string; subEn: st
   { key: "pending", th: "รออนุมัติ", en: "Pending approval", subTh: "ส่งต่อผู้อนุมัติแล้ว", subEn: "With the approver", stages: ["pending_approval"] },
   { key: "approved", th: "อนุมัติแล้ว", en: "Approved", subTh: "ออกเอกสารได้", subEn: "Documents can be issued", stages: ["approved"] },
   { key: "rejected", th: "ไม่อนุมัติ", en: "Rejected", subTh: "แจ้งเหตุผลลูกค้าแล้ว", subEn: "Reason sent", stages: ["rejected"] },
-  { key: "mine", th: "งานของฉัน", en: "Mine", subTh: "ที่ฉันรับตรวจ", subEn: "I am reviewing", admin: true, stages: ["admin_review"] },
   { key: "all", th: "ทั้งหมด", en: "All", subTh: "ทุกสถานะ", subEn: "Every status" },
 ];
 // old links (/app/admin/tor/queue …) still work
@@ -113,7 +112,6 @@ function Work({ status, setStatus, admin, tick, onOpen, onChanged, takeNext, bus
   onOpen: (id: string) => void; onChanged: () => void; takeNext: () => void; busy: boolean;
 }) {
   const { t, lang } = useT();
-  const { profile } = useAuth();
   const cards = STATUS.filter((x) => !x.admin || admin);
   const cur = cards.find((x) => x.key === status) ?? cards[0];
   const [n, setN] = useState<Partial<Record<StatusKey, number>>>({});
@@ -123,13 +121,13 @@ function Work({ status, setStatus, admin, tick, onOpen, onChanged, takeNext, bus
     Promise.all([
       c(base().eq("stage", "queue")), c(base().eq("stage", "admin_review")), c(base().eq("dup_flag", true)),
       c(base().eq("stage", "pending_approval")), c(base().eq("stage", "approved")), c(base().eq("stage", "rejected")),
-      c(base().eq("stage", "admin_review").eq("reviewer_id", profile?.id ?? "")), c(base()),
-    ]).then(([queue, review, dups, pending, approved, rejected, mine, all]) => setN({ queue, review, dups, pending, approved, rejected, mine, all }));
-  }, [tick, profile?.id]);
+      c(base()),
+    ]).then(([queue, review, dups, pending, approved, rejected, all]) => setN({ queue, review, dups, pending, approved, rejected, all }));
+  }, [tick]);
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
         {cards.map((c) => (
           <button key={c.key} type="button" onClick={() => setStatus(c.key)}
             className={cx("rounded-2xl px-3 py-3 text-left ring-1 transition", c.key === cur.key ? "bg-navy-800 text-white ring-navy-800" : "bg-white text-navy-900 ring-slate-200 hover:ring-navy-300")}>
@@ -142,7 +140,7 @@ function Work({ status, setStatus, admin, tick, onOpen, onChanged, takeNext, bus
       {cur.key === "dups"
         ? <DuplicatesTab onOpen={onOpen} tick={tick} onChanged={onChanged} />
         : <TorTable key={cur.key} onOpen={onOpen} reloadKey={tick} stages={cur.stages} fifo={cur.key === "queue" || cur.key === "pending"}
-            mineToggle={cur.key === "review"} mineOnly={cur.key === "mine"}
+            mineToggle={cur.key === "review"}
             toolbar={cur.key === "queue" && admin ? <Button variant="sun" onClick={takeNext} loading={busy}>{t("รับงานถัดไป (FIFO)", "Take next (FIFO)")}</Button> : undefined} />}
     </div>
   );
