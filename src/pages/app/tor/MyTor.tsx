@@ -67,6 +67,7 @@ export default function MyTor() {
                     <p className="font-mono text-xs text-slate-500">{r.reg_no ?? t("ฉบับร่าง (ยังไม่ส่ง)", "Draft (not submitted)")}</p>
                     <p className="mt-0.5 font-semibold text-navy-900">{r.project_name || t("(ยังไม่ระบุชื่อโครงการ)", "(no project name yet)")}</p>
                     <p className="mt-0.5 text-sm text-slate-500">{[r.agency, r.province].filter(Boolean).join(" · ") || "-"} · {fmtKwp(r.total_kwp)}</p>
+                    {r.sales_name && <p className="mt-0.5 text-sm text-slate-600">{t("เซลล์ที่ดูแล", "Sales")}: <span className="font-medium text-navy-900">{r.sales_name}</span></p>}
                   </div>
                   <TorProgress r={r} last={last[r.id]} />
                   <div className="md:text-right">
