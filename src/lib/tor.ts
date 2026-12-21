@@ -193,11 +193,12 @@ export const STAGE_TONE: Record<TorStage, "slate" | "amber" | "green" | "red" | 
 /** MAF and the warranty letter are written by us (edit the template, then print / sign);
  *  every other requested document is simply uploaded (datasheet, certificates, letters…). */
 /** Letter look (TOR Settings): image paths in tor-files/letter/… */
-export interface TorLetter { header_path?: string; footer_path?: string; watermark_path?: string; signature_path?: string; stamp_path?: string }
+export interface TorLetter { logo_path?: string; header_path?: string; footer_path?: string; watermark_path?: string; signature_path?: string; stamp_path?: string }
 export const LETTER_SLOTS: { key: keyof TorLetter; th: string; en: string; hintTh: string }[] = [
   { key: "header_path", th: "หัวกระดาษ", en: "Letterhead", hintTh: "แถบบนสุด: โลโก้ + ชื่อบริษัท ที่อยู่ เบอร์โทร (ภาพกว้างเต็มหน้า)" },
   { key: "watermark_path", th: "ลายน้ำ", en: "Watermark", hintTh: "ภาพจาง ๆ กลางหน้า" },
   { key: "footer_path", th: "แถบท้ายกระดาษ", en: "Footer", hintTh: "แถบล่างซ้าย" },
+  { key: "logo_path", th: "โลโก้เล็ก", en: "Small logo", hintTh: "แทนคำ [[โลโก้]] ในประโยค \"ภายใต้เครื่องหมายการค้า\"" },
   { key: "signature_path", th: "ลายเซ็นผู้มีอำนาจ", en: "Signature", hintTh: "PNG พื้นใส · พิมพ์เฉพาะเมื่อ SPPM อนุมัติแล้ว" },
   { key: "stamp_path", th: "ตราประทับบริษัท", en: "Company stamp", hintTh: "PNG พื้นใส · มุมล่างซ้าย · พิมพ์เฉพาะเมื่อ SPPM อนุมัติแล้ว" },
 ];

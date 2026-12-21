@@ -257,43 +257,53 @@ export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], 
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => (k === "items_table" ? itemsTable : esc(vals[k] ?? "")));
 }
 
-/** Print a letter in the A4 layout of the SOLAR PPM samples: letterhead on top, double frame, watermark,
- *  title, number + date on the right, bold body, signature over the names, stamp bottom-left, footer bar. */
+/** Titles printed on the SOLAR PPM originals. */
+const LETTER_TITLE: Record<string, string> = { MAF: "หนังสือแต่งตั้งตัวแทนจำหน่าย", WARRANTY: "หนังสือรับประกันผลิตภัณฑ์และรับรองคุณสมบัติ" };
+
+/** Classes the MAF / warranty templates use; shared by the print page and the editor box. */
+const LETTER_CSS = `.c{text-align:center}.ind{text-indent:13mm}.gap{margin-top:5mm}.gap2{margin-top:9mm}
+.sign{position:relative;text-align:center;margin-top:14mm}.sign-r{margin-left:40%;margin-top:4mm}.sign p{margin:0 0 3.4mm}
+.sigline{height:17mm;display:flex;align-items:flex-end;justify-content:center;margin-bottom:1mm}.sigline img{max-height:19mm;max-width:105mm;object-fit:contain}
+.stamp{position:absolute;width:44mm;left:-8mm;top:4mm}.sign-r .stamp{left:-45mm;top:12mm}.brand{height:6mm;vertical-align:middle;margin-left:24mm}`;
+
+/** Print a letter in the A4 layout of the SOLAR PPM originals: letterhead, double frame, watermark band,
+ *  title, number + date on the right, body, signature over the names, stamp at the left, footer bar. */
 async function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; signed: boolean; fileName: string }) {
   if (!w || w.closed) return;
   const { data: st } = await supabase.from("tor_settings").select("letter").eq("id", 1).maybeSingle();
   const L = ((st as { letter?: TorLetter } | null)?.letter ?? {}) as TorLetter;
-  const [header, footer, watermark, signature, stamp] = await Promise.all([
-    signedTorUrl(L.header_path), signedTorUrl(L.footer_path), signedTorUrl(L.watermark_path),
+  const [header, footer, watermark, logo, signature, stamp] = await Promise.all([
+    signedTorUrl(L.header_path), signedTorUrl(L.footer_path), signedTorUrl(L.watermark_path), signedTorUrl(L.logo_path),
     o.signed ? signedTorUrl(L.signature_path) : null, o.signed ? signedTorUrl(L.stamp_path) : null,
   ]);
-  // stamp sits at the left margin on the signature line, as on the SOLAR PPM letters
-  const sig = (stamp ? `<img class="stamp" src="${stamp}" alt="">` : "") + (signature ? `<img class="sig" src="${signature}" alt="">` : `<span class="sig-space"></span>`);
-  const body = o.body.replace(/\[\[\s*ลายเซ็น\s*\]\]/g, sig);
+  const body = o.body
+    .replace(/\[\[\s*ตราประทับ\s*\]\]/g, stamp ? `<img class="stamp" src="${stamp}" alt="">` : "")
+    .replace(/\[\[\s*ลายเซ็น\s*\]\]/g, `<div class="sigline">${signature ? `<img src="${signature}" alt="">` : ""}</div>`)
+    .replace(/\[\[\s*โลโก้\s*\]\]/g, logo ? `<img class="brand" src="${logo}" alt="SOLAR PPM">` : "SOLAR PPM");
   w.document.open();
   w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${esc(o.fileName)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600&display=swap" rel="stylesheet">
 <style>@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#e5e7eb}
 body{font-family:Sarabun,"TH Sarabun New",sans-serif;color:#1f2937;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .sheet{width:210mm;height:297mm;margin:0 auto;background:#fff;position:relative;overflow:hidden}
-.head{height:31mm;padding:4mm 6mm 0}.head img{width:100%;height:auto;display:block}
-.frame{position:absolute;left:6.5mm;right:6.5mm;top:32mm;bottom:10mm;border:3px double #1e2a5a}
-.wm{position:absolute;left:0;right:0;top:41%;transform:translateY(-50%);text-align:center;opacity:.09}.wm img{width:100%}
-.foot{position:absolute;left:0;bottom:0;width:62%}.foot img{width:100%;display:block}
-.stamp{position:absolute;left:0;width:46mm;margin-top:6mm}
-.content{position:absolute;left:14mm;right:14mm;top:38mm;bottom:16mm;font-weight:700;font-size:15.2px;line-height:1.78}
-h1{text-align:center;font-size:29px;font-weight:700;margin:2mm 0 6mm;color:#111827}
-.meta{text-align:right;font-size:14.5px;margin-bottom:5mm}.meta div{margin:0 0 3.5mm}
-.body p{margin:0 0 3.2mm}.body table{border-collapse:collapse;width:100%;font-size:12.5px;font-weight:400}.body td,.body th{border:1px solid #999;padding:2px 5px}
-.sig{display:inline-block;height:22mm;max-width:120mm;object-fit:contain;margin:2mm 0 -1mm}.sig-space{display:inline-block;height:20mm}
-.draft{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:150px;font-weight:700;color:rgba(220,38,38,.10);transform:rotate(-28deg);pointer-events:none}
+.head{position:absolute;left:9mm;width:189mm;top:2.5mm}.head img{width:100%;display:block}
+.frame{position:absolute;left:7mm;right:7mm;top:21.8mm;bottom:11mm;border:3.5px double #1b2a6b}
+.wm{position:absolute;left:0;right:0;top:98mm;opacity:.07}.wm img{width:100%;display:block}
+.gold{position:absolute;left:21mm;right:13mm;top:117mm;height:1px;background:linear-gradient(90deg,#c9c9c9,#d4a017 15%,#d4a017 70%,#c9c9c9)}
+.foot{position:absolute;left:0;right:0;bottom:0}.foot img{width:100%;display:block}
+.content{position:absolute;left:25mm;right:25mm;top:29.5mm;bottom:16mm;font-size:13.6px;line-height:1.84}
+h1{text-align:center;font-size:23px;font-weight:600;margin:0 0 2mm;color:#111827;line-height:1.4}
+.meta{text-align:right;margin-bottom:0}.meta div{margin:0 0 3.6mm}
+.body p{margin:0 0 3.5mm}.body table{border-collapse:collapse;width:100%;font-size:13px}.body td,.body th{border:1px solid #999;padding:2px 5px}
+${LETTER_CSS}
+.draft{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:150px;font-weight:600;color:rgba(220,38,38,.10);transform:rotate(-28deg);pointer-events:none}
 .bar{position:sticky;top:0;z-index:5;background:#0f2a5c;color:#fff;padding:8px 12px;font:13px sans-serif}.bar button{margin-left:8px}
 @media print{html,body{background:#fff}.bar{display:none}.sheet{margin:0}}</style></head><body>
-<div class="bar">${o.draft ? "ฉบับร่าง · " : ""}${o.signed ? "" : "ยังไม่ใส่ลายเซ็น/ตราประทับ (รอ SPPM อนุมัติ) · "}กด Ctrl+P แล้วเลือก "บันทึกเป็น PDF" ขนาด A4 ไม่มีขอบ <button onclick="print()">พิมพ์ / บันทึก PDF</button></div>
+<div class="bar">${o.draft ? "ฉบับร่าง · " : ""}${o.signed ? "" : "ยังไม่ใส่ลายเซ็น/ตราประทับ (รอ SPPM อนุมัติ) · "}กด Ctrl+P → ขนาด A4, ระยะขอบ "ไม่มี", เปิด "กราฟิกพื้นหลัง" แล้วบันทึกเป็น PDF <button onclick="print()">พิมพ์ / บันทึก PDF</button></div>
 <div class="sheet">
+  ${watermark ? `<div class="wm"><img src="${watermark}" alt=""></div><div class="gold"></div>` : ""}
   <div class="head">${header ? `<img src="${header}" alt="">` : ""}</div>
   <div class="frame"></div>
-  ${watermark ? `<div class="wm"><img src="${watermark}" alt=""></div>` : ""}
   <div class="content"><h1>${esc(o.title)}</h1>
     <div class="meta">${o.no ? `<div>${esc(o.no)}</div>` : ""}${o.date ? `<div>วันที่ ${esc(thaiDate(o.date))}</div>` : ""}</div>
     <div class="body">${body}</div></div>
@@ -314,7 +324,7 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
   const box = useRef<HTMLDivElement>(null);
   const title = type ? (lang === "en" && type.name_en ? type.name_en : type.name_th) : "";
   const [f, setF] = useState<Required<TorDocFields>>({
-    title: req.doc_fields?.title ?? (type?.name_th ?? "").replace(/\s*\([^)]*\)\s*$/, ""),
+    title: req.doc_fields?.title ?? LETTER_TITLE[type?.code ?? ""] ?? (type?.name_th ?? "").replace(/\s*\([^)]*\)\s*$/, ""),
     no: req.doc_fields?.no ?? req.doc_no ?? "",
     date: req.doc_fields?.date ?? bkkDate(),
   });
@@ -412,8 +422,10 @@ function IssueDoc({ req, data, onClose, onDone }: { req: TorDocRequest; data: Da
                   <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={saveText}>{t("บันทึก", "Save")}</Button>
                 </span>
               </div>
+              <style>{LETTER_CSS.replace(/(^|\})\s*\./g, "$1 .tor-letter .")}</style>
               <div ref={box} contentEditable suppressContentEditableWarning onInput={() => setSaved(null)}
-                className="max-h-[50vh] min-h-[12rem] overflow-y-auto rounded-xl bg-white p-4 leading-relaxed ring-1 ring-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-500 [&_table]:w-full [&_td]:border [&_td]:border-slate-200 [&_td]:px-2 [&_th]:border [&_th]:border-slate-200 [&_th]:px-2" />
+                className="tor-letter max-h-[55vh] min-h-[12rem] overflow-y-auto rounded-xl bg-white px-10 py-5 text-[15px] leading-relaxed ring-1 ring-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-500 [&_p]:mb-2 [&_table]:w-full [&_td]:border [&_td]:border-slate-200 [&_td]:px-2 [&_th]:border [&_th]:border-slate-200 [&_th]:px-2" />
+              <p className="mt-1 text-xs text-slate-500">{t("[[ลายเซ็น]] [[ตราประทับ]] [[โลโก้]] = ตำแหน่งรูปจากหน้าตั้งค่า (ลายเซ็น/ตราประทับขึ้นเมื่อ SPPM อนุมัติแล้ว)", "[[ลายเซ็น]] [[ตราประทับ]] [[โลโก้]] mark where the Settings images go")}</p>
               {saved && <p className="mt-1 text-xs text-emerald-700">{saved}</p>}
             </div>
             <Button variant="secondary" onClick={print}>{t("ดูตัวอย่าง / พิมพ์เป็น PDF", "Preview / print PDF")}</Button>
