@@ -8,8 +8,9 @@ import { esc, openPrintDoc, preparePrintWindow, table } from "../../../../lib/pr
 import {
   DUP_KIND_LABEL, SPPM_LABEL, bkkDate, errText, isEditDoc, signedTorUrl, type TorDocFields, type TorLetter, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
   type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorFile, type TorItem, type TorRegistration,
-  SPPM_NO_PLACEHOLDER,
+  SPPM_NO_PLACEHOLDER, torVerifyUrl,
 } from "../../../../lib/tor";
+import { qrDataUrl } from "../../../../lib/training";
 
 interface Data {
   r: TorRegistration; items: TorItem[]; reqs: TorDocRequest[]; types: TorDocType[]; files: TorFile[]; events: TorEvent[];
@@ -290,8 +291,9 @@ const LETTER_CSS = `.c{text-align:center}.ind{text-indent:13mm}.gap{margin-top:5
 
 /** Print a letter in the A4 layout of the SOLAR PPM originals: letterhead, double frame, watermark band,
  *  title, number + date on the right, body, signature over the names, stamp at the left, footer bar. */
-async function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; signed: boolean; fileName: string; approverView?: boolean }) {
+async function printLetter(w: Window | null, o: { title: string; no: string; date: string; body: string; draft: boolean; signed: boolean; fileName: string; approverView?: boolean; verifyUrl?: string }) {
   if (!w || w.closed) return;
+  const qr = o.verifyUrl ? await qrDataUrl(o.verifyUrl, 300, "#1b2a6b") : null;
   const { data: st } = await supabase.from("tor_settings").select("letter").eq("id", 1).maybeSingle();
   const L = ((st as { letter?: TorLetter } | null)?.letter ?? {}) as TorLetter;
   const [header, footer, watermark, logo, signature, stamp] = await Promise.all([
@@ -318,6 +320,7 @@ h1{text-align:center;font-size:23px;font-weight:600;margin:0 0 2mm;color:#111827
 .meta{text-align:right;margin-bottom:0}.meta div{margin:0 0 3.6mm}
 .body p{margin:0 0 3.5mm}.body table{border-collapse:collapse;width:100%;font-size:13px}.body td,.body th{border:1px solid #999;padding:2px 5px}
 ${LETTER_CSS}
+.qr{position:absolute;right:12mm;bottom:15mm;width:24mm;text-align:center;font-size:7.5px;line-height:1.25;color:#1b2a6b}.qr img{width:22mm;height:22mm;display:block;margin:0 auto 0.6mm}
 .draft{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:150px;font-weight:600;color:rgba(220,38,38,.10);transform:rotate(-28deg);pointer-events:none}
 .bar{position:sticky;top:0;z-index:5;background:#0f2a5c;color:#fff;padding:8px 12px;font:13px sans-serif}.bar button{margin-left:8px}
 @media print{html,body{background:#fff}.bar{display:none}.sheet{margin:0}}</style></head><body>
@@ -330,6 +333,7 @@ ${LETTER_CSS}
     <div class="meta">${o.no ? `<div>${esc(o.no)}</div>` : ""}${o.date ? `<div>วันที่ ${esc(thaiDate(o.date))}</div>` : ""}</div>
     <div class="body">${body}</div></div>
   ${footer ? `<div class="foot"><img src="${footer}" alt=""></div>` : ""}
+  ${qr ? `<div class="qr"><img src="${qr}" alt="QR"><div>สแกนตรวจสอบเอกสาร</div></div>` : ""}
   ${o.draft ? '<div class="draft">ร่าง</div>' : ""}
 </div></body></html>`);
   w.document.close();
@@ -419,7 +423,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
     if (edit) {
       const w = preparePrintWindow();
       await saveText();
-      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: fieldsOnly ? withDate(req.content_html ?? fromTemplate()) : box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: !!seeSign || data.r.sppm_status === "approved", approverView: !!seeSign && data.r.sppm_status !== "approved", fileName: `${f.no || type.code}-${data.r.reg_no}` });
+      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: fieldsOnly ? withDate(req.content_html ?? fromTemplate()) : box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: !!seeSign || data.r.sppm_status === "approved", approverView: !!seeSign && data.r.sppm_status !== "approved", verifyUrl: req.verify_token ? torVerifyUrl(req.verify_token) : undefined, fileName: `${f.no || type.code}-${data.r.reg_no}` });
       return;
     }
     const w = preparePrintWindow();

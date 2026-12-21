@@ -289,6 +289,23 @@ do $$ declare v uuid; begin
   exception when insufficient_privilege then null;
   end;
 end $$;
+-- public QR check: anyone (anon) can read the letter facts by token; random tokens find nothing
+select set_config('request.jwt.claim.sub', '', true);
+set local role anon;
+do $$ declare v uuid; n int; begin
+  select count(*) into n from public.tor_verify_doc(gen_random_uuid());
+  assert n = 0, 'unknown token finds nothing';
+end $$;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a02', true);
+do $$ declare v uuid; x record; begin
+  select d.verify_token into v from public.tor_doc_requests d join public.tor_doc_types t on t.id = d.doc_type_id
+   where d.registration_id = '4e300000-0000-0000-0000-000000000001' and t.code = 'MAF';
+  assert v is not null, 'every request has a verify token';
+  select * into x from public.tor_verify_doc(v);
+  assert x.doc_no = 'SPPM-CD-6512-0001' and x.doc_date = '2026-12-25' and x.project_name is not null, 'verify shows letter no/date/project';
+  assert x.valid is false, 'not valid until issued + SSC + SPPM approved';
+end $$;
 -- the customer cannot change documents after submitting
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
 do $$ begin

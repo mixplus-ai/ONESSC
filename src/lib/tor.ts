@@ -95,8 +95,11 @@ export interface TorDocRequest {
   file_path: string | null;
   content_html: string | null;
   doc_fields: TorDocFields | null;
+  verify_token?: string;
   created_at: string;
 }
+/** Public page the QR on MAF / warranty letters opens. */
+export const torVerifyUrl = (token: string) => `${window.location.origin}/verify/doc/${token}`;
 
 export interface TorFile {
   id: string;
