@@ -3,7 +3,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
 import { ROLE_LABEL } from "../lib/types";
-import { AcademicIcon, BarcodeIcon, BoxIcon, BuildingIcon, CartIcon, ChartIcon, EditIcon, FileIcon, GiftIcon, HomeIcon, ImageIcon, InboxIcon, KeyIcon, LogIcon, LogoutIcon, MailIcon, MegaphoneIcon, MenuIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, UserIcon, UsersIcon, WarehouseIcon, WrenchIcon, XIcon, TruckIcon, LayoutIcon, SearchIcon } from "./icons";
+import { AcademicIcon, BarcodeIcon, BoxIcon, BuildingIcon, CartIcon, ChartIcon, EditIcon, FileIcon, GiftIcon, HomeIcon, ImageIcon, InboxIcon, KeyIcon, LogIcon, LogoutIcon, MailIcon, MegaphoneIcon, MenuIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, UserIcon, UsersIcon, WarehouseIcon, WrenchIcon, XIcon, TruckIcon, LayoutIcon, SearchIcon, ClipboardIcon } from "./icons";
 import { useCart } from "../lib/cart";
 import { Logo } from "./PublicLayout";
 import { Alert, Loading, cx } from "./ui";
@@ -85,7 +85,12 @@ export default function AppLayout() {
         { to: "/app/claims", label: "งานเคลมของฉัน", icon: WrenchIcon, show: true },
         { to: "/app/warranty", label: "ตรวจสอบประกัน", icon: ShieldIcon, show: true },
         { to: "/app/points", label: "แต้มและของรางวัล", icon: GiftIcon, show: true },
+        { to: "/app/tor", label: "TOR Project Registration", icon: ClipboardIcon, show: true },
   ];
+  // TOR back office: Sales sees Project Lookup only; Admin / Approver see the work menus
+  const torAdmin = can("tor.admin");
+  const torApprove = can("tor.approve");
+  const torAny = torAdmin || torApprove;
   // Staff/Admin: their own customer pages fold into a collapsible "ของฉัน" group so work menus come first
   const groups: { title?: string; items: Item[]; fold?: boolean }[] = ([
     {
@@ -132,6 +137,13 @@ export default function AppLayout() {
         { to: "/app/admin/training", label: "อบรมและกิจกรรม", icon: AcademicIcon, show: can("training.view") || can("courses") },
         { to: "/app/admin/company-points", label: "แต้มบริษัท", icon: StarIcon, show: can("company_points") },
         { to: "/app/admin/points", label: "แต้มส่วนตัวและของรางวัล", icon: GiftIcon, show: can("rewards") },
+      ],
+    },
+    {
+      // One menu only: the tabs inside the page switch between the 13 TOR views
+      title: "TOR Project Registration",
+      items: [
+        { to: "/app/admin/tor", label: "TOR Project Registration", icon: ClipboardIcon, show: torAny || can("tor.lookup") || can("tor.settings") },
       ],
     },
     {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AcademicIcon, ArrowRightIcon, BoxIcon, BuildingIcon, CartIcon, FileIcon, GiftIcon, InboxIcon, LogoutIcon, UserIcon, UsersIcon, WrenchIcon } from "../../components/icons";
+import { AcademicIcon, ArrowRightIcon, BoxIcon, BuildingIcon, CartIcon, ClipboardIcon, FileIcon, GiftIcon, InboxIcon, LogoutIcon, UserIcon, UsersIcon, WrenchIcon } from "../../components/icons";
 import { useCart } from "../../lib/cart";
 import { RankBadge } from "../../components/catalog";
 import { useMyRank } from "../../lib/catalog";
@@ -85,6 +85,7 @@ function AccountHub() {
     { to: "/app/training", label: "การอบรมของฉัน", icon: AcademicIcon },
     { to: "/app/claims", label: "งานเคลมของฉัน", icon: WrenchIcon },
     { to: "/app/points", label: "แต้มและของรางวัล", icon: GiftIcon },
+    { to: "/app/tor", label: "TOR Project Registration", icon: ClipboardIcon },
     { to: "/app/profile", label: "ข้อมูลส่วนตัวและบริษัท", icon: UserIcon },
   ];
   return (
