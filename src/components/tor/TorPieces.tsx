@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Badge, cx } from "../ui";
+import { Badge, Select, cx } from "../ui";
+import { DISTRICTS } from "../../lib/districts";
 import {
   ACTION_LABEL, FIELD_LABEL, STAGE_LABEL, STAGE_TONE, STATUS_LABEL, STATUS_TONE, fmtBkk, fmtKwp, fmtSize, openTorFile, setLang, useT,
   type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorStage, type TorStatus,
@@ -147,5 +148,19 @@ export function Section({ title, children, actions }: { title: string; children:
       </div>
       {children}
     </section>
+  );
+}
+
+/** District (อำเภอ / เขต) picker; the list follows the chosen province. An old typed value stays selectable. */
+export function DistrictSelect({ province, value, onChange }: { province?: string | null; value?: string | null; onChange: (v: string) => void }) {
+  const { t } = useT();
+  const list = (province && DISTRICTS[province]) || [];
+  const v = value ?? "";
+  return (
+    <Select value={v} disabled={!province} onChange={(e) => onChange(e.target.value)} aria-label={t("อำเภอ / เขต", "District")}>
+      <option value="">{province ? t("— เลือกอำเภอ / เขต —", "— Choose district —") : t("เลือกจังหวัดก่อน", "Choose the province first")}</option>
+      {v && !list.includes(v) && <option value={v}>{v}</option>}
+      {list.map((d) => <option key={d} value={d}>{d}</option>)}
+    </Select>
   );
 }

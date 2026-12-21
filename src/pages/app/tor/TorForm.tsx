@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, ButtonLink, Card, Field, Input, Loading, PageTitle, Select, Textarea, cx } from "../../../components/ui";
 import { Stepper } from "../../../components/Stepper";
-import { FileList, InfoGrid, ItemsTable, LangToggle } from "../../../components/tor/TorPieces";
+import { DistrictSelect, FileList, InfoGrid, ItemsTable, LangToggle } from "../../../components/tor/TorPieces";
 import { CheckCircleIcon, PlusIcon, TrashIcon } from "../../../components/icons";
 import { useAuth } from "../../../lib/auth";
 import { supabase } from "../../../lib/supabase";
@@ -292,13 +292,16 @@ export default function TorForm() {
             <Field label={t("ชื่อหน่วยงาน", "Agency")} required><Input value={p.agency ?? ""} maxLength={300} onChange={(e) => setP({ ...p, agency: e.target.value })} placeholder={t("เช่น องค์การบริหารส่วนตำบล…", "e.g. Subdistrict Administrative Organization …")} /></Field>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label={t("จังหวัด", "Province")} required>
-                <Select value={p.province ?? ""} onChange={(e) => setP({ ...p, province: e.target.value })}>
+                <Select value={p.province ?? ""} onChange={(e) => setP({ ...p, province: e.target.value, district: "", subdistrict: "" })}>
                   <option value="">{t("เลือกจังหวัด", "Choose")}</option>
                   {PROVINCES.map((v) => <option key={v}>{v}</option>)}
                 </Select>
               </Field>
-              <Field label={t("อำเภอ / เขต", "District")}><Input value={p.district ?? ""} onChange={(e) => setP({ ...p, district: e.target.value })} /></Field>
-              <Field label={t("ตำบล / แขวง", "Sub-district")}><Input value={p.subdistrict ?? ""} onChange={(e) => setP({ ...p, subdistrict: e.target.value })} /></Field>
+              <div className="sm:col-span-2">
+                <Field label={t("อำเภอ / เขต", "District")} hint={p.province ? undefined : t("เลือกจังหวัดก่อน รายการอำเภอจะขึ้นตามจังหวัด", "Choose the province first")}>
+                  <DistrictSelect province={p.province} value={p.district} onChange={(v) => setP({ ...p, district: v })} />
+                </Field>
+              </div>
             </div>
             <Field label={t("ขนาดโครงการ (kWp)", "Project size (kWp)")} hint={t("ตาม TOR (ถ้ามี) · กำลังติดตั้งรวมจากรายการสินค้าคำนวณให้ในขั้นถัดไป", "As stated in the TOR · the installed total is calculated from the products in the next step")}>
               <Input type="number" min={0} step="0.001" value={p.project_size_kwp ?? ""} onChange={(e) => setP({ ...p, project_size_kwp: e.target.value === "" ? null : Number(e.target.value) })} />
@@ -352,7 +355,7 @@ export default function TorForm() {
               <InfoGrid rows={[
                 [t("ชื่อโครงการ", "Project name"), p.project_name], [t("หน่วยงาน", "Agency"), p.agency],
                 [t("เลขโครงการ", "Project no."), p.project_no], [t("เลข e-GP", "e-GP no."), p.egp_no], [t("เลข TOR", "TOR no."), p.tor_no],
-                [t("ที่ตั้ง", "Location"), [p.subdistrict, p.district, p.province].filter(Boolean).join(" · ")],
+                [t("ที่ตั้ง", "Location"), [p.district, p.province].filter(Boolean).join(" · ")],
                 [t("ขนาดโครงการ", "Project size"), p.project_size_kwp != null ? fmtKwp(p.project_size_kwp) : null], [t("รายละเอียด", "Details"), p.details],
               ]} />
             </ReviewBlock>

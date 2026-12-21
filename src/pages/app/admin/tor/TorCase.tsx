@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Badge, Button, Field, Input, Loading, Modal, Select, Textarea } from "../../../../components/ui";
-import { DocList, FileList, InfoGrid, ItemsTable, Section, StageBadge, StatusBadge, Timeline } from "../../../../components/tor/TorPieces";
+import { DistrictSelect, DocList, FileList, InfoGrid, ItemsTable, Section, StageBadge, StatusBadge, Timeline } from "../../../../components/tor/TorPieces";
 import { useAuth } from "../../../../lib/auth";
 import { PROVINCES } from "../../../../lib/provinces";
 import { supabase } from "../../../../lib/supabase";
@@ -142,10 +142,11 @@ export function TorCase({ id, onClose, onChanged }: { id: string; onClose: () =>
         <Section title={t("โครงการ", "Project")} actions={canEdit && !edit ? <Button variant="secondary" className="!py-1.5 text-xs" onClick={() => setEdit({ project_name: r.project_name, project_no: r.project_no, egp_no: r.egp_no, tor_no: r.tor_no, agency: r.agency, province: r.province, district: r.district, subdistrict: r.subdistrict, project_size_kwp: r.project_size_kwp, details: r.details, review_note: r.review_note })}>{t("แก้ไข", "Edit")}</Button> : undefined}>
           {edit ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              {(["project_name", "project_no", "egp_no", "tor_no", "agency", "district", "subdistrict"] as const).map((k) => (
+              {(["project_name", "project_no", "egp_no", "tor_no", "agency"] as const).map((k) => (
                 <Field key={k} label={k}><Input value={(edit[k] as string) ?? ""} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></Field>
               ))}
-              <Field label="province"><Select value={edit.province ?? ""} onChange={(e) => setEdit({ ...edit, province: e.target.value })}>{PROVINCES.map((p) => <option key={p}>{p}</option>)}</Select></Field>
+              <Field label="province"><Select value={edit.province ?? ""} onChange={(e) => setEdit({ ...edit, province: e.target.value, district: "", subdistrict: "" })}>{PROVINCES.map((p) => <option key={p}>{p}</option>)}</Select></Field>
+              <Field label="district"><DistrictSelect province={edit.province} value={edit.district} onChange={(v) => setEdit({ ...edit, district: v })} /></Field>
               <Field label="project_size_kwp"><Input type="number" value={edit.project_size_kwp ?? ""} onChange={(e) => setEdit({ ...edit, project_size_kwp: e.target.value === "" ? null : Number(e.target.value) })} /></Field>
               <div className="sm:col-span-2"><Field label="details"><Textarea rows={2} value={edit.details ?? ""} onChange={(e) => setEdit({ ...edit, details: e.target.value })} /></Field></div>
               <div className="sm:col-span-2"><Field label={t("บันทึกการตรวจ (ภายใน)", "Review note (internal)")}><Textarea rows={2} value={edit.review_note ?? ""} onChange={(e) => setEdit({ ...edit, review_note: e.target.value })} /></Field></div>
