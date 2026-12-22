@@ -4,7 +4,23 @@ import { supabase, supabaseConfigured } from "./supabase";
 // "โซลาร์ภาคประชาชน รัฐสนับสนุนสูงสุด 75,000 บาท" landing page (/peoples-solar),
 // kept in site_settings.key = 'peoples_solar' (edited in เนื้อหาเว็บ → โซลาร์ภาคประชาชน; no extra table needed).
 
-export interface PsBrand { name: string; color: string; image_url: string; link: string }
+export interface PsBrand {
+  name: string;
+  color: string;
+  image_url: string;
+  /** Main ("สอบถาม") button: link (blank = page contact link) and text (blank = "สอบถาม {name}"). */
+  link: string;
+  btn_label?: string;
+  /** Second button next to it; shown only when it has both text and link. */
+  btn2_label?: string;
+  btn2_link?: string;
+  /** Line under the brand name; blank = default text. */
+  desc?: string;
+}
+
+export const PS_BRAND_DESC = "สอบถามรุ่นสินค้า ราคา และเงื่อนไขแพ็กเกจ";
+/** "{n}" in a text = number of brand cards. */
+export const withCount = (text: string, n: number) => text.replace(/\{n\}/g, String(n));
 export interface PsFaq { q: string; a: string }
 export interface PsFact { value: string; label: string }
 export interface PsItem { title: string; text: string }
@@ -83,14 +99,14 @@ export const DEFAULT_PEOPLES_SOLAR: PeoplesSolar = {
   hero_unit: "บาท",
   hero_text: "โอกาสของบ้านที่อยากประหยัดค่าไฟ ติดตั้งโซลาร์ขนาด 3–10 kWp รับการสนับสนุนค่าซื้ออุปกรณ์และติดตั้งตามที่จ่ายจริง ภายใต้เงื่อนไขโครงการ",
   hero_btn_register: "ลงทะเบียนกับการไฟฟ้า",
-  hero_btn_promo: "ดูโปรโมชั่น 4 แบรนด์",
+  hero_btn_promo: "ดูโปรโมชั่น {n} แบรนด์",
   hero_note: "การลงทะเบียนไม่รับประกันการได้รับสิทธิหรือการจ่ายเงินสนับสนุน",
   facts: [
     { value: "3–10 kWp", label: "ขนาดแผงที่ติดตั้งใหม่" },
     { value: "31 มี.ค. 2570", label: "กำหนดปิดรับลงทะเบียน" },
     { value: "1 ล้านราย", label: "หรือจนกว่าวงเงินโครงการจะเต็ม" },
   ],
-  promo_title: "โปรโมชั่น 4 แบรนด์จาก SSC",
+  promo_title: "โปรโมชั่น {n} แบรนด์จาก SSC",
   promo_text: "เลือกโซลูชันให้เหมาะกับบ้านและงบประมาณของคุณ สอบถามรายละเอียดสินค้าและแพ็กเกจที่พร้อมจำหน่าย",
   brands: [
     { name: "TCL", color: "#b3202c", image_url: "", link: "" },
@@ -183,7 +199,11 @@ export const DEFAULT_PEOPLES_SOLAR: PeoplesSolar = {
 };
 
 export function mergePeoplesSolar(saved: Partial<PeoplesSolar> | null | undefined): PeoplesSolar {
-  return { ...DEFAULT_PEOPLES_SOLAR, ...(saved ?? {}) };
+  const g = { ...DEFAULT_PEOPLES_SOLAR, ...(saved ?? {}) };
+  // texts saved before "{n}" existed: count follows the number of brand cards
+  if (g.promo_title === "โปรโมชั่น 4 แบรนด์จาก SSC") g.promo_title = DEFAULT_PEOPLES_SOLAR.promo_title;
+  if (g.hero_btn_promo === "ดูโปรโมชั่น 4 แบรนด์") g.hero_btn_promo = DEFAULT_PEOPLES_SOLAR.hero_btn_promo;
+  return g;
 }
 
 let cache: PeoplesSolar | null = null;
