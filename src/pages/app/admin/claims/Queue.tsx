@@ -62,6 +62,8 @@ function Details({ c }: { c: Claim }) {
       <div><dt className="inline text-slate-500">ผู้ติดต่อ: </dt><dd className="inline">{c.contact_name} · {c.contact_phone}{c.contact_email ? ` · ${c.contact_email}` : ""}</dd></div>
       <div><dt className="inline text-slate-500">บริษัท: </dt><dd className="inline">{c.company_name ?? "-"}{c.company_id ? "" : " (ยังไม่ผูกบริษัท)"}</dd></div>
       {c.installer_name && <div><dt className="inline text-slate-500">ผู้ติดตั้ง (EPC): </dt><dd className="inline">{c.installer_name}</dd></div>}
+      {c.main_company_name && <div><dt className="inline text-slate-500">บริษัทหลักที่ซื้อ: </dt><dd className="inline">{c.main_company_name}</dd></div>}
+      {c.subcon_name && <div><dt className="inline text-slate-500">ผู้รับเหมาช่วง: </dt><dd className="inline">{c.subcon_name}</dd></div>}
       {c.site_name && <div><dt className="inline text-slate-500">ชื่อโครงการ: </dt><dd className="inline">{c.site_name}</dd></div>}
       {d.manager_sn && <div><dt className="inline text-slate-500">S/N Manager: </dt><dd className="inline font-mono">{d.manager_sn}</dd></div>}
       {d.case_no && <div><dt className="inline text-slate-500">Case (Engineer): </dt><dd className="inline">{d.case_no}</dd></div>}
@@ -276,7 +278,7 @@ export default function Queue({ onOpenBoard }: { onOpenBoard: (id: string) => vo
   const needle = q.trim().toLowerCase();
   const rows = customer.filter((c) => t.match(c, me))
     .filter((c) => !age || (openDays(c) ?? -1) > Number(age))
-    .filter((c) => !needle || [c.claim_no, c.company_name, c.contact_name, c.contact_phone, c.model, c.site_name, ...c.reported_sns].some((v) => v?.toLowerCase().includes(needle)));
+    .filter((c) => !needle || [c.claim_no, c.company_name, c.main_company_name, c.subcon_name, c.contact_name, c.contact_phone, c.model, c.site_name, ...c.reported_sns].some((v) => v?.toLowerCase().includes(needle)));
   if (oldFirst) rows.reverse();
   const late = customer.filter((c) => (openDays(c) ?? -1) > 7).length;
   return (

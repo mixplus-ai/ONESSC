@@ -1,3 +1,4 @@
+import { CompanySearch } from "../../../components/CompanySearch";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ScanButton } from "../../../components/SnScanner";
@@ -246,6 +247,7 @@ export default function NewClaim() {
   const [brandId, setBrandId] = useState("");
   const [f, setF] = useState({
     contact_name: "", contact_phone: "", company_name: "", po_no: "", installer_name: "", site_name: "", site_id: "",
+    main_company_id: "", main_company_name: "", subcon_company_id: "", subcon_name: "",
     model: "", manager_sn: "", case_no: "", issue: "", description: "", ref_inv_sn: "", symptom: "",
     delivery_type: "pickup" as "pickup" | "shipping", delivery_address: "",
   });
@@ -284,7 +286,7 @@ export default function NewClaim() {
     try { localStorage.removeItem(draftKey(me)); } catch { /* ignore */ }
     setRestored(null);
     setType(""); setBrandId(""); setUnits([emptyUnit()]); setGroups([emptyGroup(true)]);
-    setF((x) => ({ ...x, po_no: "", installer_name: "", site_name: "", site_id: "", model: "", manager_sn: "", case_no: "", issue: "", description: "", ref_inv_sn: "", symptom: "", delivery_type: "pickup", delivery_address: "" }));
+    setF((x) => ({ ...x, po_no: "", installer_name: "", site_name: "", site_id: "", main_company_id: "", main_company_name: "", subcon_company_id: "", subcon_name: "", model: "", manager_sn: "", case_no: "", issue: "", description: "", ref_inv_sn: "", symptom: "", delivery_type: "pickup", delivery_address: "" }));
   }
 
   useEffect(() => {
@@ -417,6 +419,13 @@ export default function NewClaim() {
     }
     const row = (data as { id: string; claim_no: string }[])[0];
     const failed: string[] = [];
+    let partyErr = "";
+    if (f.main_company_id || f.subcon_company_id || f.subcon_name.trim()) {
+      const { error: pe } = await supabase.rpc("set_claim_parties", {
+        p_claim: row.id, p_main: f.main_company_id || null, p_subcon_id: f.subcon_company_id || null, p_subcon_name: f.subcon_name.trim() || null,
+      });
+      if (pe) partyErr = errorMessage(pe);
+    }
     for (const file of files) {
       try {
         await uploadClaimFile(row.id, "customer", file);
@@ -426,7 +435,7 @@ export default function NewClaim() {
     }
     setBusy(false);
     try { localStorage.removeItem(draftKey(me)); } catch { /* ignore */ }
-    nav("/app/claims", { state: { created: row.claim_no, failed } });
+    nav("/app/claims", { state: { created: row.claim_no, failed, partyErr } });
   }
 
   const step = !type ? 1 : !brandId ? 2 : 3;
@@ -459,6 +468,14 @@ export default function NewClaim() {
             <Field label="ชื่อ EPC / ผู้ติดตั้ง" required={req.has("installer_name")}><Input value={f.installer_name} onChange={(e) => set("installer_name", e.target.value)} required={req.has("installer_name")} /></Field>
             <Field label="ชื่อโครงการ (Project Name)" required={req.has("site_name")}><Input value={f.site_name} onChange={(e) => set("site_name", e.target.value)} required={req.has("site_name")} /></Field>
             <Field label="เลขที่ Site ID" required><Input value={f.site_id} onChange={(e) => set("site_id", e.target.value)} required placeholder="Site ID ในระบบมอนิเตอร์" /></Field>
+            <Field label="บริษัทหลักที่ซื้อ" hint="ค้นหาชื่อบริษัทในระบบ (พิมพ์อย่างน้อย 3 ตัวอักษร) แล้วเลือกจากรายการ">
+              <CompanySearch placeholder="ค้นหาชื่อบริษัท…" value={{ id: f.main_company_id || null, name: f.main_company_name }}
+                onChange={(v) => setF((x) => ({ ...x, main_company_id: v.id ?? "", main_company_name: v.name }))} />
+            </Field>
+            <Field label="ผู้รับเหมาช่วง" hint="เลือกจากบริษัทในระบบ หรือพิมพ์ชื่อเองได้">
+              <CompanySearch allowFree placeholder="ค้นหาหรือพิมพ์ชื่อผู้รับเหมาช่วง…" value={{ id: f.subcon_company_id || null, name: f.subcon_name }}
+                onChange={(v) => setF((x) => ({ ...x, subcon_company_id: v.id ?? "", subcon_name: v.name }))} />
+            </Field>
           </div>
         </Card>
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScanButton } from "../../../../components/SnScanner";
+import { CompanySearch } from "../../../../components/CompanySearch";
 import { Alert, Badge, Button, Card, Field, Input, Modal, Select, Spinner, Textarea, cx } from "../../../../components/ui";
 import {
   BOARD_STATUS, CLAIM_STATUS, STEPS, STEP_DOC, STEP_STATE_LABEL, claimFileUrl, fmtDmy, isImage, openClaimFile, productTypeLabel,
@@ -253,6 +254,8 @@ export function HeaderEditor({ claim, open, onClose }: { claim: Claim; open: boo
       voucher_date: c.voucher_date || null, case_id: c.case_id || null, site_id: c.site_id || null, pickup_on: c.pickup_on || null,
       sales_code: c.sales_code || null, qty: c.qty, brand_id: c.brand_id || null, product_type: c.product_type || null, model: c.model || null,
       internal_note: c.internal_note || null,
+      main_company_id: c.main_company_id || null, main_company_name: c.main_company_id ? c.main_company_name : null,
+      subcon_company_id: c.subcon_company_id || null, subcon_name: c.subcon_name?.trim() || null,
     }).eq("id", c.id);
     setBusy(false);
     if (error) return setErr(errorMessage(error));
@@ -287,6 +290,14 @@ export function HeaderEditor({ claim, open, onClose }: { claim: Claim; open: boo
           </Select>
         </Field>
         <Field label="รุ่น (สรุป)"><Input value={c.model ?? ""} onChange={(e) => set("model", e.target.value)} /></Field>
+        <Field label="บริษัทหลักที่ซื้อ" hint="เลือกจากบริษัทในระบบ">
+          <CompanySearch minChars={1} placeholder="ค้นหาชื่อบริษัท…" value={{ id: c.main_company_id, name: c.main_company_name ?? "" }}
+            onChange={(v) => setC((x) => ({ ...x, main_company_id: v.id, main_company_name: v.name || null }))} />
+        </Field>
+        <Field label="ผู้รับเหมาช่วง" hint="เลือกจากระบบ หรือพิมพ์ชื่อเอง">
+          <CompanySearch allowFree minChars={1} placeholder="ค้นหาหรือพิมพ์ชื่อ…" value={{ id: c.subcon_company_id, name: c.subcon_name ?? "" }}
+            onChange={(v) => setC((x) => ({ ...x, subcon_company_id: v.id, subcon_name: v.name || null }))} />
+        </Field>
         <Field label="เลขอ้างอิงเดิม (CLM-…)"><Input value={c.legacy_ref ?? ""} onChange={(e) => set("legacy_ref", e.target.value)} /></Field>
         <div className="sm:col-span-3"><Field label="หมายเหตุภายใน (ลูกค้าไม่เห็น)"><Textarea rows={2} value={c.internal_note ?? ""} onChange={(e) => set("internal_note", e.target.value)} /></Field></div>
       </div>
@@ -404,6 +415,8 @@ export default function ClaimDetail({ claim }: { claim: Claim }) {
     ["เลขใบสำคัญ", claim.voucher_no ?? "-"],
     ["วันที่ใบสำคัญ", fmtDmy(claim.voucher_date) || "-"],
     ["Case ID", claim.case_id ?? "-"],
+    ["บริษัทหลักที่ซื้อ", claim.main_company_name ?? "-"],
+    ["ผู้รับเหมาช่วง", claim.subcon_name ?? "-"],
     ["ชื่อโครงการ", claim.site_name ?? "-"],
     ["SiteID", claim.site_id ?? "-"],
     ["วันนัดรับ", claim.pickup_on ?? "-"],

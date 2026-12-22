@@ -8,7 +8,7 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "
 function summaryHtml(c: Claim, units: ClaimUnit[], brands: BrandOpt[]): string {
   const p = stepProgress(c, units);
   const head: [string, string][] = [
-    ["เลขเคลม", c.claim_no], ["บริษัท", c.company_name ?? "-"], ["แบรนด์ / ประเภท", [brands.find((b) => b.id === c.brand_id)?.name, c.product_type && productTypeLabel(c.product_type)].filter(Boolean).join(" · ") || "-"],
+    ["เลขเคลม", c.claim_no], ["บริษัท", c.company_name ?? "-"], ["บริษัทหลักที่ซื้อ", c.main_company_name ?? "-"], ["ผู้รับเหมาช่วง", c.subcon_name ?? "-"], ["แบรนด์ / ประเภท", [brands.find((b) => b.id === c.brand_id)?.name, c.product_type && productTypeLabel(c.product_type)].filter(Boolean).join(" · ") || "-"],
     ["เลขใบสำคัญ", c.voucher_no ?? "-"], ["วันที่ใบสำคัญ", fmtDmy(c.voucher_date) || "-"], ["Case ID", c.case_id ?? "-"], ["SiteID", c.site_id ?? "-"],
     ["วันนัดรับ", c.pickup_on ?? "-"], ["รหัสเซลล์", c.sales_code ?? "-"], ["จำนวน", String(c.qty)],
   ];
@@ -54,7 +54,7 @@ export function printClaim(c: Claim, units: ClaimUnit[], brands: BrandOpt[]) {
     extra: [["Case ID", c.case_id]],
     landscape: true,
     panels: [
-      { heading: "ลูกค้า", rows: [["บริษัท", c.company_name ?? "-"], ["ชื่อโครงการ", c.site_name], ["SiteID", c.site_id], ["รหัสเซลล์", c.sales_code]] },
+      { heading: "ลูกค้า", rows: [["บริษัท", c.company_name ?? "-"], ["บริษัทหลักที่ซื้อ", c.main_company_name], ["ผู้รับเหมาช่วง", c.subcon_name], ["ชื่อโครงการ", c.site_name], ["SiteID", c.site_id], ["รหัสเซลล์", c.sales_code]] },
       { heading: "สินค้า", rows: [["แบรนด์ / ประเภท", [brands.find((b) => b.id === c.brand_id)?.name, c.product_type && productTypeLabel(c.product_type)].filter(Boolean).join(" · ") || "-"], ["จำนวน", `${c.qty} ชิ้น`]] },
       { heading: "เอกสาร", rows: [["เลขใบสำคัญ", c.voucher_no], ["วันที่ใบสำคัญ", fmtDmy(c.voucher_date)], ["วันนัดรับ", c.pickup_on]] },
     ],
@@ -82,11 +82,12 @@ export async function exportClaimImage(c: Claim, units: ClaimUnit[], brands: Bra
 
 export async function exportClaimXlsx(c: Claim, units: ClaimUnit[]) {
   const { default: writeXlsxFile } = await import("write-excel-file/browser");
-  const header = ["#", ...STEPS.flatMap((s) => s.fields.map((f) => `${f.col} ${f.label}`))];
+  const header = ["#", ...STEPS.flatMap((s) => s.fields.map((f) => `${f.col} ${f.label}`)), "บริษัทหลักที่ซื้อ", "ผู้รับเหมาช่วง"];
   const rows = units.map((u) => [
     u.seq, u.pcode ?? "", c.voucher_no ?? "", fmtDmy(c.voucher_date), c.case_id ?? "", c.site_id ?? "", c.claim_no, c.company_name ?? "",
     c.pickup_on ?? "", c.sales_code ?? "", c.qty,
     ...STEPS.slice(1).flatMap((s) => s.fields.map((f) => { const v = u[f.key as UnitField] as string | null; return f.type === "date" ? fmtDmy(v) : v ?? ""; })),
+    c.main_company_name ?? "", c.subcon_name ?? "",
   ]);
   const data = [
     [{ value: `ใบสรุปรายละเอียดงานเคลม ${c.claim_no}`, fontWeight: "bold" as const }],

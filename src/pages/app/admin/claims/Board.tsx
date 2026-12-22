@@ -182,7 +182,7 @@ export default function Board({ selected, onSelect }: { selected: string | null;
                         <span className="font-mono font-semibold text-navy-900">{c.claim_no}</span>
                         <Badge tone={st.tone}>{st.label}</Badge>
                       </div>
-                      <p className="truncate text-xs text-slate-600">{c.company_name ?? "-"}</p>
+                      <p className="truncate text-xs text-slate-600">{c.company_name ?? "-"}{c.main_company_name && <span className="text-slate-500"> · หลัก {c.main_company_name}</span>}{c.subcon_name && <span className="text-slate-500"> · ช่วง {c.subcon_name}</span>}</p>
                       {c.source === "customer" && <p className="text-[11px] text-sky-700">ลูกค้าแจ้งออนไลน์ · {CLAIM_STATUS[c.status].label}</p>}
                       <div className="mt-1 flex items-center justify-between gap-2">
                         <span className="truncate text-xs text-slate-500">{hit || units[0]?.pcode || c.model || ""}</span>

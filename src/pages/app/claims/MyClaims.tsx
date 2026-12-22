@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ClaimPieces } from "./ClaimPieces";
 import { Link, useLocation } from "react-router-dom";
 import { NextSteps } from "../../../components/CareTeam";
+import { CompanySearch, type CompanyPick } from "../../../components/CompanySearch";
 import { ScanButton } from "../../../components/SnScanner";
 import { Alert, Badge, Button, ButtonLink, Card, Empty, Field, Input, Loading, PageTitle, Select, Spinner, Textarea, cx } from "../../../components/ui";
 import {
@@ -368,6 +369,49 @@ function ShipPay({ c, bank, onDone }: { c: MyClaim; bank: string | null; onDone:
   );
 }
 
+/** บริษัทหลักที่ซื้อ + ผู้รับเหมาช่วง: shown in the claim details, editable by the customer who submitted it until it is closed. */
+function PartiesRow({ c, onDone }: { c: MyClaim; onDone: () => void }) {
+  const [edit, setEdit] = useState(false);
+  const [main, setMain] = useState<CompanyPick>({ id: null, name: "" });
+  const [sub, setSub] = useState<CompanyPick>({ id: null, name: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const canEdit = c.mine && c.status !== "closed" && c.status !== "rejected";
+  function start() {
+    setMain({ id: c.main_company_id, name: c.main_company_name ?? "" });
+    setSub({ id: c.subcon_company_id, name: c.subcon_name ?? "" });
+    setErr("");
+    setEdit(true);
+  }
+  async function save() {
+    setBusy(true);
+    const { error } = await supabase.rpc("set_claim_parties", { p_claim: c.id, p_main: main.id, p_subcon_id: sub.id, p_subcon_name: sub.name.trim() || null });
+    setBusy(false);
+    if (error) return setErr(errorMessage(error));
+    setEdit(false);
+    onDone();
+  }
+  if (edit) {
+    return (
+      <div className="my-2 space-y-3 rounded-xl border border-slate-200 p-3">
+        <Field label="บริษัทหลักที่ซื้อ" hint="ค้นหาบริษัทในระบบแล้วเลือก"><CompanySearch value={main} onChange={setMain} placeholder="ค้นหาชื่อบริษัท…" /></Field>
+        <Field label="ผู้รับเหมาช่วง" hint="เลือกจากระบบ หรือพิมพ์ชื่อเอง"><CompanySearch allowFree value={sub} onChange={setSub} placeholder="ค้นหาหรือพิมพ์ชื่อ…" /></Field>
+        {err && <Alert>{err}</Alert>}
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setEdit(false)}>ยกเลิก</Button><Button onClick={save} loading={busy}>บันทึก</Button></div>
+      </div>
+    );
+  }
+  return (
+    <>
+      <div><dt className="inline text-slate-500">บริษัทหลักที่ซื้อ: </dt><dd className="inline">{c.main_company_name ?? "-"}</dd></div>
+      <div>
+        <dt className="inline text-slate-500">ผู้รับเหมาช่วง: </dt><dd className="inline">{c.subcon_name ?? "-"}</dd>
+        {canEdit && <button type="button" onClick={start} className="ml-2 text-xs font-semibold text-navy-700 hover:underline">แก้ไขบริษัทหลัก / ผู้รับเหมาช่วง</button>}
+      </div>
+    </>
+  );
+}
+
 function ClaimCard({ c, changes, onChanged, bank }: { c: MyClaim; changes: SnChange[]; onChanged: () => void; bank: string | null }) {
   const [open, setOpen] = useState(false);
   const st = CLAIM_STATUS[c.status];
@@ -385,6 +429,7 @@ function ClaimCard({ c, changes, onChanged, bank }: { c: MyClaim; changes: SnCha
             <p className="mt-0.5 truncate text-sm text-slate-700">
               {[c.brand, productTypeLabel(c.product_type), c.model].filter(Boolean).join(" · ")} · {c.qty} ชิ้น
               {c.site_name && <span className="text-slate-500"> · โครงการ {c.site_name}</span>}
+              {c.main_company_name && <span className="text-slate-500"> · บริษัทหลัก {c.main_company_name}</span>}
             </p>
           </div>
           <div className="flex flex-col items-end gap-1">
@@ -431,6 +476,7 @@ function ClaimCard({ c, changes, onChanged, bank }: { c: MyClaim; changes: SnCha
                 <div><dt className="inline text-slate-500">ผู้ติดต่อ: </dt><dd className="inline">{c.contact_name} · {c.contact_phone}</dd></div>
                 {c.company_name && <div><dt className="inline text-slate-500">บริษัท: </dt><dd className="inline">{c.company_name}</dd></div>}
                 {c.installer_name && <div><dt className="inline text-slate-500">ผู้ติดตั้ง: </dt><dd className="inline">{c.installer_name}</dd></div>}
+                <PartiesRow c={c} onDone={onChanged} />
                 {c.case_id && <div><dt className="inline text-slate-500">Case: </dt><dd className="inline">{c.case_id}</dd></div>}
                 {c.details.case_no && <div><dt className="inline text-slate-500">Case (Engineer): </dt><dd className="inline">{c.details.case_no}</dd></div>}
                 {c.details.issue && <div><dt className="inline text-slate-500">Issue: </dt><dd className="inline">{c.details.issue}</dd></div>}
@@ -484,7 +530,7 @@ function ClaimCard({ c, changes, onChanged, bank }: { c: MyClaim; changes: SnCha
 
 export default function MyClaims() {
   const loc = useLocation();
-  const st = loc.state as { created?: string; failed?: string[] } | null;
+  const st = loc.state as { created?: string; failed?: string[]; partyErr?: string } | null;
   const list = useRows<MyClaim>(async () => {
     const { data, error } = await supabase.rpc("my_claims");
     return { data: (data ?? []) as MyClaim[], error };
@@ -512,6 +558,7 @@ export default function MyClaims() {
         <div className="mb-4">
           <NextSteps kind="claim" code={st.created} />
           {st.failed && st.failed.length > 0 && <div className="mt-2"><Alert tone="amber">อัปโหลดไฟล์ไม่สำเร็จ: {st.failed.join(", ")} กรุณากด "แนบไฟล์เพิ่ม" อีกครั้ง</Alert></div>}
+          {st.partyErr && <div className="mt-2"><Alert tone="amber">บันทึกบริษัทหลัก / ผู้รับเหมาช่วงไม่สำเร็จ: {st.partyErr} แก้ได้ที่ปุ่ม "แก้ไขบริษัทหลัก / ผู้รับเหมาช่วง" ในเคลมนี้</Alert></div>}
         </div>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
