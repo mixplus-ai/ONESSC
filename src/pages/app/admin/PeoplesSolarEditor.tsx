@@ -54,7 +54,7 @@ function useLinkGroups(): LinkGroup[] {
   return useMemo(() => [
     { label: "หน้าเว็บ", opts: BUILTIN_PAGES.filter((p) => p.to !== "/peoples-solar").map((p) => ({ value: p.to, label: p.label })) },
     { label: "หน้าที่สร้างเอง", opts: (s.custom_pages?.list ?? []).map((p) => ({ value: `/${p.slug}`, label: p.title || p.slug })) },
-    { label: "สินค้าตามแบรนด์", opts: brands.map((b) => ({ value: `/products?brand=${b.slug}`, label: `สินค้า ${b.name}` })) },
+    { label: "สินค้าตามแบรนด์", opts: brands.map((b) => ({ value: `/products?brand=${encodeURIComponent(b.slug)}`, label: `สินค้า ${b.name}` })) },
     { label: "แพ็กเกจ", opts: packages.map((p) => ({ value: `/packages/${p.slug}`, label: p.name })) },
     { label: "สินค้า", opts: products.map((p) => ({ value: `/products/${p.slug}`, label: p.name })) },
     { label: "ส่วนในหน้านี้", opts: ANCHORS },
