@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FitBadge, PriceLocked, PriceTag, QtyInput, RankBadge, StockAsOfNote, discountPct } from "../../components/catalog";
+import { ContactSalesNote, FitBadge, PriceLocked, PriceTag, QtyInput, RankBadge, StockAsOfNote, discountPct } from "../../components/catalog";
 import { BoxIcon, CartIcon, TrashIcon } from "../../components/icons";
 import { Alert, Button, Card, Empty, Field, Input, PageTitle, Textarea } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
@@ -167,6 +167,7 @@ export default function Cart() {
 
           <Card className="h-fit space-y-4">
             {rank && <p className="flex items-center gap-2 text-sm text-slate-600">ราคาตาม Rank บริษัท <RankBadge rank={rank} /></p>}
+            <ContactSalesNote />
             <div className="flex items-baseline justify-between">
               <span className="text-sm text-slate-500">ยอดประมาณการ (สินค้ารายตัว)</span>
               {gate === "ok" ? <span className="text-xl font-bold text-navy-900">{formatBaht(total)}</span> : <PriceLocked gate={gate} />}

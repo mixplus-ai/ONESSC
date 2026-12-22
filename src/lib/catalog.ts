@@ -366,6 +366,39 @@ export function useMyRank(): RankInfo | null {
   return rank;
 }
 
+/** none = no approved company · closed = sales has not opened rank prices for this user yet · open */
+export type PriceAccess = "none" | "closed" | "open";
+let accessCache: { uid: string; access: Promise<PriceAccess | null> } | null = null;
+export async function loadMyPriceAccess(): Promise<PriceAccess | null> {
+  if (!supabaseConfigured) return null;
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user.id;
+  if (!uid) return null;
+  if (accessCache?.uid !== uid)
+    accessCache = {
+      uid,
+      access: Promise.resolve(supabase.rpc("my_price_access")).then(({ data: a, error }) => (error ? null : ((a as PriceAccess) ?? null))).catch(() => null),
+    };
+  return accessCache.access;
+}
+
+export function useMyPriceAccess(): PriceAccess | null {
+  const [access, setAccess] = useState<PriceAccess | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((e) => {
+      if (e === "SIGNED_IN" || e === "SIGNED_OUT") { accessCache = null; setTick((t) => t + 1); }
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    loadMyPriceAccess().then((a) => alive && setAccess(a));
+    return () => { alive = false; };
+  }, [tick]);
+  return access;
+}
+
 /** Running special price of a SKU, or null. */
 export const specialPrice = (v: Pick<Variant, "special_price" | "special_ends_at">, now = new Date()) =>
   v.special_price != null && (!v.special_ends_at || new Date(v.special_ends_at) > now) ? Number(v.special_price) : null;
@@ -431,7 +464,7 @@ export async function loadPriceBook(variantIds: string[]): Promise<PriceBook> {
       else book.promoFull?.delete(r.variant_id);
     }
   }
-  // my_prices only returns the viewer's approved company's own / rank prices
+  // my_prices only returns the viewer's company own / rank prices, once sales has opened them for this user
   for (const r of (mine.data ?? []) as { variant_id: string; price: number; kind: "company" | "rank" }[]) {
     book.company.set(r.variant_id, Number(r.price));
     if (r.kind === "company") book.own?.add(r.variant_id);

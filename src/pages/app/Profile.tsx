@@ -5,7 +5,7 @@ import { useAuth } from "../../lib/auth";
 import { errorMessage, supabase } from "../../lib/supabase";
 import { BILLING_TYPE, type Billing } from "../../lib/training";
 import { MyCareTeam } from "../../components/CareTeam";
-import { RankBadge } from "../../components/catalog";
+import { ContactSalesNote, RankBadge, RankCard } from "../../components/catalog";
 import { useMyRank } from "../../lib/catalog";
 import { PrivacyCenter } from "../../components/privacy/PrivacyCenter";
 import { COMPANY_STATUS_LABEL, DEPARTMENT_LABEL, ROLE_LABEL } from "../../lib/types";
@@ -217,6 +217,8 @@ function AvatarCard() {
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2 font-semibold text-navy-900">{profile.full_name || profile.email}<RankBadge rank={rank} /></p>
           <p className="text-sm text-slate-500">{profile.company_name || "ยังไม่ได้ระบุบริษัท"}</p>
+          <RankCard rank={rank} className="mt-2 max-w-sm" />
+          <ContactSalesNote className="mt-2 max-w-md" />
           <div className="mt-2 flex flex-wrap gap-2">
             <Button variant="secondary" type="button" onClick={() => ref.current?.click()} disabled={busy}>{profile.avatar_url ? "เปลี่ยนรูป" : "อัปโหลดรูปโปรไฟล์"}</Button>
             {profile.avatar_url && <Button variant="ghost" type="button" onClick={removePhoto} disabled={busy}>ลบรูป</Button>}

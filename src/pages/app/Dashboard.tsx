@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AcademicIcon, ArrowRightIcon, BoxIcon, BuildingIcon, CartIcon, ClipboardIcon, FileIcon, GiftIcon, InboxIcon, LogoutIcon, UserIcon, UsersIcon, WrenchIcon } from "../../components/icons";
 import { useCart } from "../../lib/cart";
-import { RankBadge } from "../../components/catalog";
+import { ContactSalesNote, RankBadge, RankCard } from "../../components/catalog";
 import { useMyRank } from "../../lib/catalog";
 import { Alert, Badge, Card, PageTitle } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
@@ -147,6 +147,8 @@ function UserDashboard() {
           <p className="mt-1 flex flex-wrap items-center gap-2 text-lg font-semibold text-navy-900">{profile.full_name || "-"}<RankBadge rank={rank} /></p>
           <p className="text-sm text-slate-600">{profile.email}</p>
           {profile.phone && <p className="text-sm text-slate-600">{profile.phone}</p>}
+          <RankCard rank={rank} className="mt-3" />
+          <ContactSalesNote className="mt-3" />
           <Link to="/app/profile" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-navy-700 hover:underline">แก้ไขโปรไฟล์ <ArrowRightIcon className="h-4 w-4" /></Link>
         </Card>
         <Card>
