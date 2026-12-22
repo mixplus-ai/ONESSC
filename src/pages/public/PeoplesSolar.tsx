@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSiteSettings } from "../../lib/content";
 import { linkHref } from "../../lib/nav";
-import { PS_DEFAULT_CONTACT, usePeoplesSolar, type PsBrand } from "../../lib/peoplesSolar";
+import { PS_BRAND_DESC, PS_DEFAULT_CONTACT, usePeoplesSolar, withCount, type PsBrand } from "../../lib/peoplesSolar";
 
 // โซลาร์ภาคประชาชน รัฐสนับสนุนสูงสุด 75,000 บาท: information + SSC promotion page (/peoples-solar).
 // Every text, image and list is edited in เนื้อหาเว็บ → โซลาร์ภาคประชาชน (site_settings.peoples_solar).
@@ -24,8 +24,13 @@ function Check({ className = "" }: { className?: string }) {
   return <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.4" className={className} aria-hidden><path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
+/** Internal paths and #anchors open in the same tab, other links in a new one. */
+const target = (href: string) => (href.startsWith("/") || href.startsWith("#") ? {} : ext);
+
 function BrandCard({ b, contact }: { b: PsBrand; contact: string }) {
   const href = linkHref(b.link) || contact;
+  const href2 = linkHref(b.btn2_link ?? "");
+  const label2 = (b.btn2_label ?? "").trim();
   return (
     <article className="overflow-hidden rounded-xl border bg-white shadow-sm" style={{ borderColor: C.line }}>
       <div className="relative aspect-[16/9] overflow-hidden text-white" style={{ background: `linear-gradient(135deg, ${b.color} 0%, ${b.color}cc 60%, ${b.color}99 100%)` }}>
@@ -44,12 +49,17 @@ function BrandCard({ b, contact }: { b: PsBrand; contact: string }) {
           </>
         )}
       </div>
-      <div className="flex items-center justify-between gap-3 p-4 sm:p-5">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+        <div className="min-w-[12rem] flex-1">
           <h3 className="text-lg font-bold" style={{ color: C.ink }}>{b.name}</h3>
-          <p className="text-sm" style={{ color: C.muted }}>สอบถามรุ่นสินค้า ราคา และเงื่อนไขแพ็กเกจ</p>
+          <p className="text-sm" style={{ color: C.muted }}>{b.desc?.trim() || PS_BRAND_DESC}</p>
         </div>
-        <a href={href} {...(href.startsWith("/") ? {} : ext)} className={`${btn} min-h-10 shrink-0 bg-white px-4 py-2 text-sm hover:bg-[#f1f7f3]`} style={{ borderColor: C.green, color: C.green }}>สอบถาม {b.name}</a>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {label2 && href2 && (
+            <a href={href2} {...target(href2)} className={`${btn} min-h-10 border-transparent px-4 py-2 text-sm text-white hover:bg-[#064631]`} style={{ background: C.green }}>{label2}</a>
+          )}
+          <a href={href} {...target(href)} className={`${btn} min-h-10 bg-white px-4 py-2 text-sm hover:bg-[#f1f7f3]`} style={{ borderColor: C.green, color: C.green }}>{b.btn_label?.trim() || `สอบถาม ${b.name}`}</a>
+        </div>
       </div>
     </article>
   );
@@ -96,7 +106,7 @@ export default function PeoplesSolar() {
             <p className="mt-5 max-w-xl whitespace-pre-line text-white/90">{ps.hero_text}</p>
             <div className="mt-7 flex flex-wrap gap-3">
               <a href="#register" className={`${btn} border-transparent hover:brightness-95`} style={{ background: C.gold, color: C.deep }}>{ps.hero_btn_register}</a>
-              <a href="#promotions" className={`${btn} border-[#c4e1d5] bg-transparent text-white hover:bg-white/10`}>{ps.hero_btn_promo}</a>
+              <a href="#promotions" className={`${btn} border-[#c4e1d5] bg-transparent text-white hover:bg-white/10`}>{withCount(ps.hero_btn_promo, ps.brands.length)}</a>
             </div>
             {ps.hero_note && <p className="mt-4 text-xs text-white/75">{ps.hero_note}</p>}
           </div>
@@ -118,7 +128,7 @@ export default function PeoplesSolar() {
       {/* promotions */}
       <section id="promotions" className="scroll-mt-32 py-16 sm:py-20">
         <div className={wrap}>
-          <h2 className="text-3xl font-black sm:text-4xl">{ps.promo_title}</h2>
+          <h2 className="text-3xl font-black sm:text-4xl">{withCount(ps.promo_title, ps.brands.length)}</h2>
           <p className="mt-2 max-w-xl" style={{ color: C.muted }}>{ps.promo_text}</p>
           <div className="mt-8 grid gap-6 md:grid-cols-2">
             {ps.brands.map((b, i) => <BrandCard key={i} b={b} contact={contact} />)}

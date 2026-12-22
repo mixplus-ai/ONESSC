@@ -1,11 +1,13 @@
 // Admin editor for the public "โซลาร์ภาคประชาชน" page (/peoples-solar), stored in site_settings.peoples_solar.
 // Every text, list and image on the page is edited here, one card per page section.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ImageUpload } from "../../../components/ImageUpload";
-import { Alert, Button, Card, Field, Input, Textarea } from "../../../components/ui";
+import { Alert, Button, Card, Field, Input, Select, Textarea } from "../../../components/ui";
 import { useAuth } from "../../../lib/auth";
-import { DEFAULT_PEOPLES_SOLAR, loadPeoplesSolar, savePeoplesSolar, type PeoplesSolar, type PsBrand } from "../../../lib/peoplesSolar";
-import { errorMessage } from "../../../lib/supabase";
+import { useSiteSettings } from "../../../lib/content";
+import { BUILTIN_PAGES } from "../../../lib/nav";
+import { errorMessage, supabase, supabaseConfigured } from "../../../lib/supabase";
+import { DEFAULT_PEOPLES_SOLAR, PS_BRAND_DESC, loadPeoplesSolar, savePeoplesSolar, type PeoplesSolar, type PsBrand } from "../../../lib/peoplesSolar";
 
 type StrKey = { [K in keyof PeoplesSolar]: PeoplesSolar[K] extends string ? K : never }[keyof PeoplesSolar];
 type ListKey = { [K in keyof PeoplesSolar]: PeoplesSolar[K] extends string[] ? K : never }[keyof PeoplesSolar];
@@ -26,6 +28,66 @@ function Section({ title, children, hint }: { title: string; hint?: string; chil
   );
 }
 
+type LinkOpt = { value: string; label: string };
+type LinkGroup = { label: string; opts: LinkOpt[] };
+const ANCHORS: LinkOpt[] = [
+  { value: "#register", label: "ส่วนลงทะเบียนกับการไฟฟ้า" },
+  { value: "#ssc-credit", label: "ส่วนเครดิตลูกค้า SSC" },
+  { value: "#eligibility", label: "ส่วนตรวจสอบสิทธิ" },
+  { value: "#steps", label: "ส่วนวิธีเข้าร่วม" },
+  { value: "#faq", label: "ส่วนคำถามที่พบบ่อย" },
+];
+const OTHER = "__other__";
+
+/** Pages a button can go to: site pages, pages added by Admin, products by brand, packages, products, sections of this page. */
+function useLinkGroups(): LinkGroup[] {
+  const s = useSiteSettings();
+  const [brands, setBrands] = useState<{ slug: string; name: string }[]>([]);
+  const [packages, setPackages] = useState<{ slug: string; name: string }[]>([]);
+  const [products, setProducts] = useState<{ slug: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!supabaseConfigured) return;
+    supabase.from("brands").select("slug, name").order("name").then(({ data }) => setBrands((data ?? []).filter((b) => b.slug)));
+    supabase.from("packages").select("slug, name").eq("is_published", true).order("name").then(({ data }) => setPackages((data ?? []).filter((p) => p.slug)));
+    supabase.from("products").select("slug, name").eq("is_published", true).order("name").limit(1000).then(({ data }) => setProducts((data ?? []).filter((p) => p.slug)));
+  }, []);
+  return useMemo(() => [
+    { label: "หน้าเว็บ", opts: BUILTIN_PAGES.filter((p) => p.to !== "/peoples-solar").map((p) => ({ value: p.to, label: p.label })) },
+    { label: "หน้าที่สร้างเอง", opts: (s.custom_pages?.list ?? []).map((p) => ({ value: `/${p.slug}`, label: p.title || p.slug })) },
+    { label: "สินค้าตามแบรนด์", opts: brands.map((b) => ({ value: `/products?brand=${encodeURIComponent(b.slug)}`, label: `สินค้า ${b.name}` })) },
+    { label: "แพ็กเกจ", opts: packages.map((p) => ({ value: `/packages/${p.slug}`, label: p.name })) },
+    { label: "สินค้า", opts: products.map((p) => ({ value: `/products/${p.slug}`, label: p.name })) },
+    { label: "ส่วนในหน้านี้", opts: ANCHORS },
+  ].filter((g) => g.opts.length), [s.custom_pages, brands, packages, products]);
+}
+
+/** Choose a page from the list, or pick "ลิงก์อื่น" and type any link. */
+function LinkPicker({ value, onChange, groups, blankLabel }: { value: string; onChange: (v: string) => void; groups: LinkGroup[]; blankLabel: string }) {
+  const known = groups.some((g) => g.opts.some((o) => o.value === value));
+  const [other, setOther] = useState(!!value && !known);
+  useEffect(() => { if (value && !known) setOther(true); }, [value, known]);
+  const sel = other ? OTHER : value;
+  return (
+    <div className="grid gap-2">
+      <Select value={sel} onChange={(e) => {
+        const v = e.target.value;
+        if (v === OTHER) { setOther(true); return; }
+        setOther(false);
+        onChange(v);
+      }}>
+        <option value="">{blankLabel}</option>
+        {groups.map((g) => (
+          <optgroup key={g.label} label={g.label}>
+            {g.opts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </optgroup>
+        ))}
+        <option value={OTHER}>ลิงก์อื่น (พิมพ์เอง)…</option>
+      </Select>
+      {other && <Input value={value} placeholder="เช่น https://line.me/... หรือ /promotions" onChange={(e) => onChange(e.target.value)} />}
+    </div>
+  );
+}
+
 export function PeoplesSolarEditor() {
   const { session } = useAuth();
   const [g, setG] = useState<PeoplesSolar>(DEFAULT_PEOPLES_SOLAR);
@@ -36,6 +98,7 @@ export function PeoplesSolarEditor() {
   useEffect(() => { loadPeoplesSolar(true).then((x) => setG(structuredClone(x))); }, []);
 
   const up = (fn: (p: PeoplesSolar) => PeoplesSolar) => { setG(fn); setDirty(true); };
+  const groups = useLinkGroups();
   const setBrand = (i: number, patch: Partial<PsBrand>) => up((p) => ({ ...p, brands: p.brands.map((b, j) => (j === i ? { ...b, ...patch } : b)) }));
 
   /** One-line or multi-line text field bound to a string key. */
@@ -133,18 +196,18 @@ export function PeoplesSolarEditor() {
         {T("hero_text", "คำอธิบาย", { long: true })}
         <div className="grid gap-4 sm:grid-cols-2">
           {T("hero_btn_register", "ปุ่มที่ 1 (ไปส่วนลงทะเบียน)")}
-          {T("hero_btn_promo", "ปุ่มที่ 2 (ไปส่วนโปรโมชั่น)")}
+          {T("hero_btn_promo", "ปุ่มที่ 2 (ไปส่วนโปรโมชั่น)", { hint: "{n} = จำนวนแบรนด์" })}
         </div>
         {T("hero_note", "หมายเหตุใต้ปุ่ม")}
         {O("facts", "แถบตัวเลขสำคัญใต้ภาพ", [{ key: "value", label: "ตัวเลข / ข้อความใหญ่" }, { key: "label", label: "คำอธิบาย" }], "ช่อง")}
       </Section>
 
       <Section title="2. โปรโมชั่นแบรนด์">
-        {T("promo_title", "หัวข้อ")}
+        {T("promo_title", "หัวข้อ", { hint: "{n} = จำนวนแบรนด์ (นับให้อัตโนมัติ)" })}
         {T("promo_text", "คำอธิบาย", { long: true })}
         {T("contact_url", "ปุ่ม สอบถาม / ติดต่อฝ่ายขาย ไปที่", { hint: "เว้นว่าง = LINE OA ในข้อมูลบริษัท", placeholder: "https://line.me/R/ti/p/@siamsolar" })}
         <div className="flex items-center justify-between">
-          <span className="text-sm font-medium text-slate-700">การ์ดแบรนด์</span>
+          <span className="text-sm font-medium text-slate-700">การ์ดแบรนด์ ({g.brands.length} รายการ)</span>
           <Button variant="secondary" onClick={() => up((p) => ({ ...p, brands: [...p.brands, { name: "แบรนด์ใหม่", color: "#075b40", image_url: "", link: "" }] }))}>+ เพิ่มแบรนด์</Button>
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -155,6 +218,7 @@ export function PeoplesSolarEditor() {
                 <span className="flex gap-3 text-sm">
                   <button type="button" className="text-slate-500 disabled:opacity-30" disabled={i === 0} onClick={() => up((p) => ({ ...p, brands: move(p.brands, i, -1) }))}>↑</button>
                   <button type="button" className="text-slate-500 disabled:opacity-30" disabled={i === g.brands.length - 1} onClick={() => up((p) => ({ ...p, brands: move(p.brands, i, 1) }))}>↓</button>
+                  <button type="button" className="text-navy-700 hover:underline" onClick={() => up((p) => ({ ...p, brands: [...p.brands.slice(0, i + 1), { ...p.brands[i], name: `${p.brands[i].name} (สำเนา)` }, ...p.brands.slice(i + 1)] }))}>คัดลอก</button>
                   <button type="button" className="text-red-600 hover:underline" onClick={() => up((p) => ({ ...p, brands: p.brands.filter((_, j) => j !== i) }))}>ลบ</button>
                 </span>
               </div>
@@ -166,11 +230,26 @@ export function PeoplesSolarEditor() {
                 <Field label="รูปโปรโมชั่น" hint="ไม่ใส่ = การ์ดสีพร้อมชื่อแบรนด์">
                   <ImageUpload folder="peoples-solar" value={b.image_url} size={{ w: 1600, h: 900, note: "แนวนอน 16:9" }} onChange={(v) => setBrand(i, { image_url: v })} />
                 </Field>
-                <Field label="ปุ่ม สอบถาม ไปที่ (ไม่บังคับ)" hint="เช่น /promotions หรือลิงก์ LINE ของแบรนด์ เว้นว่าง = ลิงก์ติดต่อด้านบน"><Input value={b.link} onChange={(e) => setBrand(i, { link: e.target.value })} /></Field>
+                <Field label="ข้อความใต้ชื่อแบรนด์"><Input value={b.desc ?? ""} placeholder={PS_BRAND_DESC} onChange={(e) => setBrand(i, { desc: e.target.value })} /></Field>
+                <div className="rounded-lg bg-white p-3 ring-1 ring-slate-200">
+                  <p className="mb-2 text-xs font-semibold text-slate-600">ปุ่มหลัก (กรอบขาว)</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input value={b.btn_label ?? ""} placeholder={`สอบถาม ${b.name}`} onChange={(e) => setBrand(i, { btn_label: e.target.value })} />
+                    <LinkPicker value={b.link} groups={groups} blankLabel="ลิงก์ติดต่อด้านบน (ค่าเริ่มต้น)" onChange={(v) => setBrand(i, { link: v })} />
+                  </div>
+                </div>
+                <div className="rounded-lg bg-white p-3 ring-1 ring-slate-200">
+                  <p className="mb-2 text-xs font-semibold text-slate-600">ปุ่มที่ 2 (สีเขียว ข้างปุ่มหลัก) · ใส่ทั้งข้อความและหน้าปลายทางจึงแสดง</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input value={b.btn2_label ?? ""} placeholder="เช่น ดูแพ็กเกจ / ดูสินค้า" onChange={(e) => setBrand(i, { btn2_label: e.target.value })} />
+                    <LinkPicker value={b.btn2_link ?? ""} groups={groups} blankLabel="— เลือกหน้าปลายทาง —" onChange={(v) => setBrand(i, { btn2_link: v })} />
+                  </div>
+                </div>
               </div>
             </div>
           ))}
         </div>
+        <div><Button variant="secondary" onClick={() => up((p) => ({ ...p, brands: [...p.brands, { name: "แบรนด์ใหม่", color: "#075b40", image_url: "", link: "" }] }))}>+ เพิ่มแบรนด์</Button></div>
         {T("promo_note", "หมายเหตุใต้การ์ด (สีเหลือง)", { long: true })}
       </Section>
 
