@@ -44,6 +44,22 @@ update public.price_ranks set discount_pct = 10 where code = 'gold';
 insert into public.rank_prices (rank_code, variant_id, price) values ('gold', '31000000-0000-0000-0000-000000000001', 900);
 select public.set_company_rank('41000000-0000-0000-0000-0000000000a1', 'gold');
 
+-- migration 85: A is linked to a Gold company but not opened yet → normal price, no badge
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa04', true);
+do $$ begin
+  assert public.my_price_access() = 'closed', 'A not opened yet';
+  assert (select count(*) from public.my_price_rank()) = 0, 'no badge before opening';
+  assert (select count(*) from public.my_prices(array['31000000-0000-0000-0000-000000000001'::uuid])) = 0, 'no rank price before opening';
+  assert public.effective_price('31000000-0000-0000-0000-000000000001') = 1000, 'snapshot is base before opening';
+  begin
+    perform public.set_user_price_access('00000000-0000-0000-0000-00000000aa04', true);
+    assert false, 'customer cannot open own prices';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa01', true);
+select public.set_user_price_access('00000000-0000-0000-0000-00000000aa04', true);
+
 -- customer A sees Gold prices, no plus yet
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa04', true);
 do $$ begin
@@ -53,6 +69,7 @@ do $$ begin
   assert (select price from public.my_prices(array['31000000-0000-0000-0000-000000000002'::uuid])) = 1800, 'rank % off';
   assert (select kind from public.my_prices(array['31000000-0000-0000-0000-000000000002'::uuid])) = 'rank', 'kind rank';
   assert public.effective_price('31000000-0000-0000-0000-000000000001') = 900, 'snapshot uses rank price';
+  assert public.my_price_access() = 'open', 'A opened';
   assert (select count(*) from public.rank_prices) = 0, 'customer cannot read the rank price table';
 end $$;
 
@@ -80,6 +97,47 @@ do $$ begin
   assert (select price from public.my_prices(array['31000000-0000-0000-0000-000000000001'::uuid])) = 850, 'company price wins';
   assert (select kind from public.my_prices(array['31000000-0000-0000-0000-000000000001'::uuid])) = 'company', 'kind company';
 end $$;
+
+-- migration 85: another user who gets linked to company A sees normal prices until opened
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-00000000aa07', 'rkcustc@ssc.test', '{}');
+update public.profiles set company_id = '41000000-0000-0000-0000-0000000000a1', company_status = 'approved' where email = 'rkcustc@ssc.test';
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa07', true);
+do $$ begin
+  assert public.my_price_access() = 'closed', 'C closed';
+  assert (select count(*) from public.my_prices(array['31000000-0000-0000-0000-000000000001'::uuid])) = 0, 'C sees no company price';
+  assert public.effective_price('31000000-0000-0000-0000-000000000001') = 1000, 'C pays base';
+  assert (select count(*) from public.user_price_access) = 0, 'C reads no other access rows';
+  begin
+    insert into public.user_price_access (user_id, company_id) values ('00000000-0000-0000-0000-00000000aa07', '41000000-0000-0000-0000-0000000000a1');
+    assert false, 'customer cannot open self by insert';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+-- pricing staff opens and closes C; C cannot write the table directly
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa01', true);
+select public.set_user_price_access('00000000-0000-0000-0000-00000000aa07', true);
+select public.set_user_price_access('00000000-0000-0000-0000-00000000aa07', false);
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa04', true);
+do $$ begin
+  assert (select count(*) from public.user_price_access) = 1, 'A reads only own access row';
+end $$;
+-- A moves to company B → access closes automatically
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+update public.profiles set company_id = '41000000-0000-0000-0000-0000000000b1' where email = 'rkcusta@ssc.test';
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa04', true);
+do $$ begin
+  assert public.my_price_access() = 'closed', 'moved user is closed';
+  assert (select count(*) from public.my_prices(array['31000000-0000-0000-0000-000000000001'::uuid])) = 0, 'moved user sees no old company price';
+end $$;
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+update public.profiles set company_id = '41000000-0000-0000-0000-0000000000a1' where email = 'rkcusta@ssc.test';
+set local role authenticated;
 
 -- stock fit: status only
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa04', true);

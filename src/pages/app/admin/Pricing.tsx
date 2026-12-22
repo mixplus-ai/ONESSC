@@ -363,7 +363,7 @@ export default function Pricing() {
     <Gate allow={can("pricing")}>
       <PageTitle
         title="ราคาตาม Rank / บริษัท"
-        subtitle="ตั้งราคาเป็น Rank แล้วทุกบริษัทใน Rank เปลี่ยนตาม แก้ราคาเฉพาะบริษัทได้ (แสดงเป็น Rank+) โปรโมชั่นที่กำลังใช้งานจะแสดงแทนเสมอ"
+        subtitle="ตั้งราคาเป็น Rank แล้วทุกบริษัทใน Rank เปลี่ยนตาม แก้ราคาเฉพาะบริษัทได้ (แสดงเป็น Rank+) โปรโมชั่นที่กำลังใช้งานจะแสดงแทนเสมอ · ลูกค้าเห็นราคา Rank เมื่อเซลล์เปิดให้รายคนที่หน้าบริษัทลูกค้า"
       />
       {modeTabs}
 
@@ -384,7 +384,7 @@ export default function Pricing() {
           <Input type="search" placeholder="ค้นหารหัส / ชื่อสินค้า / แบรนด์" value={q} onChange={(e) => setQ(e.target.value)} />
           {company && (
             <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600 md:col-span-3">
-              ลูกค้าบริษัทนี้เห็นป้าย {companyRankInfo ? <RankBadge rank={companyRankInfo} /> : <Badge>ไม่มี Rank</Badge>}
+              ลูกค้าบริษัทนี้ที่เซลล์เปิดราคาให้แล้ว เห็นป้าย {companyRankInfo ? <RankBadge rank={companyRankInfo} /> : <Badge>ไม่มี Rank</Badge>}
               <span className="text-xs text-slate-500">ช่องที่ใส่ราคา = ราคาเฉพาะบริษัท (ทำให้เป็น +) · ว่าง = ใช้ราคา Rank</span>
             </p>
           )}

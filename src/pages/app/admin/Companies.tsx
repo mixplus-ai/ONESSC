@@ -23,12 +23,13 @@ function PendingList({ onChange }: { onChange: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
 
-  async function review(u: Profile, approve: boolean) {
+  async function review(u: Profile, approve: boolean, openPrices = false) {
     setBusy(u.id);
     setErr("");
     const { error } = await supabase.rpc("review_company_link", { p_user_id: u.id, p_approve: approve });
+    const e2 = !error && approve && openPrices ? (await supabase.rpc("set_user_price_access", { p_user_id: u.id, p_open: true })).error : null;
     setBusy(null);
-    if (error) return setErr(errorMessage(error));
+    if (error || e2) return setErr(errorMessage(error ?? e2));
     pending.reload();
     companies.reload();
     onChange();
@@ -58,7 +59,10 @@ function PendingList({ onChange }: { onChange: () => void }) {
                 )}
               </div>
               <div className="flex gap-2">
-                <Button onClick={() => review(u, true)} loading={busy === u.id}>อนุมัติ</Button>
+                <Button onClick={() => review(u, true)} loading={busy === u.id}>อนุมัติ (ราคาปกติ)</Button>
+                {existing && (
+                  <Button variant="secondary" onClick={() => review(u, true, true)} disabled={busy === u.id}>อนุมัติ + เปิดราคา Rank</Button>
+                )}
                 <Button variant="secondary" onClick={() => review(u, false)} disabled={busy === u.id}>ไม่อนุมัติ</Button>
               </div>
             </div>
@@ -169,7 +173,57 @@ function CareQuickEdit({ role, c, team, salesTeam, supportTeam, onPatch, onClose
   );
 }
 
-function CompanyRow({ c, members, team, salesTeam, supportTeam, ranks, plus, onSaved, onPatch, selected, onToggle }: { c: Company; members: Profile[]; team: Map<string, TeamMember>; salesTeam: TeamMember[]; supportTeam: TeamMember[]; ranks: PriceRank[]; plus: boolean; onSaved: () => void; onPatch: (c: Company) => void; selected: boolean; onToggle: () => void }) {
+/** Per member: may this person see the company's rank / company prices? (sales opens each one) */
+function MemberPriceAccess({ members, opened, rank, onChanged }: { members: Profile[]; opened: Set<string>; rank?: PriceRank; onChanged: () => void }) {
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const customers = members.filter((m) => m.role === "user");
+  async function set(ids: string[], open: boolean) {
+    setBusy(ids.length > 1 ? "all" : ids[0]);
+    setErr("");
+    for (const id of ids) {
+      const { error } = await supabase.rpc("set_user_price_access", { p_user_id: id, p_open: open });
+      if (error) { setErr(errorMessage(error)); break; }
+    }
+    setBusy("");
+    onChanged();
+  }
+  const closed = customers.filter((m) => !opened.has(m.id)).map((m) => m.id);
+  return (
+    <div className="border-t border-slate-200 pt-3 sm:col-span-4">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <p className="text-sm font-semibold text-navy-900">เปิดราคา Rank ให้รายคน</p>
+        <span className="text-xs text-slate-500">
+          คนที่ยังไม่เปิด เห็นราคาปกติ + ข้อความ "ติดต่อเซลล์เพื่อดูราคาพิเศษ" · คนที่เปิดแล้ว เห็นราคา{rank ? ` Rank ${rank.name}` : " Rank"} และราคาเฉพาะบริษัท (Rank+)
+        </span>
+        {closed.length > 1 && (
+          <Button variant="secondary" className="ml-auto !py-1" loading={busy === "all"} onClick={() => set(closed, true)}>เปิดให้ทุกคน ({closed.length})</Button>
+        )}
+      </div>
+      {customers.length === 0 ? (
+        <p className="text-sm text-slate-500">ยังไม่มีลูกค้าผูกกับบริษัทนี้</p>
+      ) : (
+        <ul className="divide-y divide-slate-200 rounded-lg bg-white ring-1 ring-slate-200">
+          {customers.map((m) => {
+            const on = opened.has(m.id);
+            return (
+              <li key={m.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                <span className="min-w-0 flex-1 truncate">{m.full_name || m.email}<span className="ml-2 text-xs text-slate-500">{m.email}</span></span>
+                <Badge tone={on ? "green" : "slate"}>{on ? "เห็นราคา Rank" : "ราคาปกติ"}</Badge>
+                <Button variant={on ? "ghost" : "secondary"} className="!py-1" loading={busy === m.id} disabled={!!busy && busy !== m.id} onClick={() => set([m.id], !on)}>
+                  {on ? "ปิด" : "เปิดราคา Rank"}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {err && <div className="mt-2"><Alert>{err}</Alert></div>}
+    </div>
+  );
+}
+
+function CompanyRow({ c, members, team, salesTeam, supportTeam, ranks, plus, opened, onAccessChanged, onSaved, onPatch, selected, onToggle }: { c: Company; members: Profile[]; team: Map<string, TeamMember>; salesTeam: TeamMember[]; supportTeam: TeamMember[]; ranks: PriceRank[]; plus: boolean; opened: Set<string>; onAccessChanged: () => void; onSaved: () => void; onPatch: (c: Company) => void; selected: boolean; onToggle: () => void }) {
   const [quick, setQuick] = useState<"sales" | "support" | null>(null);
   const closeQuick = useCallback(() => setQuick(null), []);
   const rank = ranks.find((r) => r.code === c.price_rank);
@@ -221,7 +275,7 @@ function CompanyRow({ c, members, team, salesTeam, supportTeam, ranks, plus, onS
         </div>
       </div>
       {members.length > 0 && (
-        <p className="mt-2 text-xs text-slate-500">สมาชิก: {members.map((m) => m.full_name || m.email).join(", ")}</p>
+        <p className="mt-2 text-xs text-slate-500">สมาชิก: {members.map((m) => `${m.full_name || m.email}${m.role === "user" && (rank || plus) ? (opened.has(m.id) ? " ✓ราคา Rank" : " (ราคาปกติ)") : ""}`).join(", ")}</p>
       )}
       {edit && (
         <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-4">
@@ -235,13 +289,14 @@ function CompanyRow({ c, members, team, salesTeam, supportTeam, ranks, plus, onS
           {err && <div className="sm:col-span-4"><Alert>{err}</Alert></div>}
           <div className="sm:col-span-4"><Button onClick={save} loading={busy}>บันทึก</Button></div>
           <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 sm:col-span-4">
-            <p className="text-sm font-semibold text-navy-900">Rank ราคา</p>
+            <p className="text-sm font-semibold text-navy-900">Rank ราคาของบริษัท</p>
             <Select value={c.price_rank ?? ""} onChange={(e) => setRank(e.target.value)} className="!w-56">
               <option value="">ไม่มี Rank (ราคาปกติ)</option>
               {ranks.filter((r) => r.is_active || r.code === c.price_rank).map((r) => <option key={r.code} value={r.code}>Rank {r.name}</option>)}
             </Select>
             <a href={`/app/admin/pricing?company=${c.id}`} className="text-sm font-semibold text-navy-700 hover:underline">ตั้งราคาเฉพาะบริษัท (Rank+)</a>
           </div>
+          <MemberPriceAccess members={members} opened={opened} rank={rank} onChanged={onAccessChanged} />
           <div className="border-t border-slate-200 pt-3 sm:col-span-4">
             <p className="mb-2 text-sm font-semibold text-navy-900">ทีมงานที่ดูแล</p>
             <CareTeamPicker company={c} onSaved={onSaved} />
@@ -356,6 +411,8 @@ export default function Companies() {
   const ranks = useRows<PriceRank>(() => supabase.from("price_ranks").select("*").order("sort"));
   const own = useRows<{ company_id: string }>(() => supabase.from("company_prices").select("company_id"));
   const plusSet = useMemo(() => new Set(own.rows.map((r) => r.company_id)), [own.rows]);
+  const access = useRows<{ user_id: string }>(() => selectAll((a, b) => supabase.from("user_price_access").select("user_id").order("user_id").range(a, b)));
+  const opened = useMemo(() => new Set(access.rows.map((r) => r.user_id)), [access.rows]);
   const [q, setQ] = useState("");
   const [fSales, setFSales] = useState("");
   const [fSupport, setFSupport] = useState("");
@@ -468,7 +525,7 @@ export default function Companies() {
           ) : shown.length ? (
             <div className="space-y-3">
               {shown.slice(0, limit).map((c) => (
-                <CompanyRow key={c.id} c={c} members={members.rows.filter((m) => m.company_id === c.id)} team={team} salesTeam={salesTeam} supportTeam={supportTeam} ranks={ranks.rows} plus={plusSet.has(c.id)} onSaved={companies.reload} onPatch={patchCompany} selected={sel.has(c.id)} onToggle={() => toggle(c.id)} />
+                <CompanyRow key={c.id} c={c} members={members.rows.filter((m) => m.company_id === c.id)} team={team} salesTeam={salesTeam} supportTeam={supportTeam} ranks={ranks.rows} plus={plusSet.has(c.id)} opened={opened} onAccessChanged={access.reload} onSaved={companies.reload} onPatch={patchCompany} selected={sel.has(c.id)} onToggle={() => toggle(c.id)} />
               ))}
               {shown.length > limit && (
                 <div className="flex items-center justify-center gap-3 pt-2 text-sm text-slate-500">

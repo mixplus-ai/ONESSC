@@ -102,6 +102,9 @@ end $$;
 
 -- ---- user1 (approved company A): sees own company price, number of stock, promo wins
 reset role;
+-- since migration 85 sales must open the company price for each user
+insert into public.user_price_access (user_id, company_id)
+select id, company_id from public.profiles where id = '00000000-0000-0000-0000-00000000000c';
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', true);
 do $$ begin

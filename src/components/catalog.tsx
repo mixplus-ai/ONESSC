@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { FIT_LABEL, PRICE_GATE_LABEL, formatBaht, formatDate, formatQty, productImage, rankLabel, STOCK_LABEL, tierRange, type PriceGate, type PriceInfo, type QtyTier, type Product, type RankInfo, type StockFit, type StockInfo } from "../lib/catalog";
+import { FIT_LABEL, PRICE_GATE_LABEL, useMyPriceAccess, formatBaht, formatDate, formatQty, productImage, rankLabel, STOCK_LABEL, tierRange, type PriceGate, type PriceInfo, type QtyTier, type Product, type RankInfo, type StockFit, type StockInfo } from "../lib/catalog";
 import { useCart, type CartLine } from "../lib/cart";
 import { BoxIcon, CartIcon } from "./icons";
 import { Badge, cx } from "./ui";
@@ -172,6 +172,40 @@ export function RankBadge({ rank, size = "sm", className }: { rank: RankInfo | n
       )}
       {rankLabel(rank)}
     </span>
+  );
+}
+
+/** "ติดต่อเซลล์เพื่อดูราคาพิเศษ": a customer with an approved company whose rank prices sales has not opened yet. */
+export function ContactSalesNote({ className }: { className?: string }) {
+  const gate = usePriceGate();
+  const { isStaff } = useAuth();
+  const access = useMyPriceAccess();
+  if (gate !== "ok" || isStaff || access !== "closed") return null;
+  return (
+    <p className={cx("rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200", className)}>
+      ราคาที่แสดงเป็นราคาปกติ{" "}
+      <Link to="/app/profile" className="font-semibold underline underline-offset-2">ติดต่อเซลล์ที่ดูแลเพื่อดูราคาพิเศษ</Link>
+      {" "}ตาม Rank ของบริษัทคุณ
+    </p>
+  );
+}
+
+/** The rank as a picture (its logo, large) with the name under it; falls back to the badge when there is no logo. */
+export function RankCard({ rank, className }: { rank: RankInfo | null | undefined; className?: string }) {
+  if (!rank) return null;
+  return (
+    <div className={cx("flex items-center gap-3 rounded-xl p-3 ring-1 ring-black/5", className)} style={{ background: `linear-gradient(135deg, ${rank.color}22, ${rank.color}08)` }}>
+      {rank.logo_url ? (
+        <img src={rank.logo_url} alt={`Rank ${rankLabel(rank)}`} className="h-16 w-16 shrink-0 object-contain drop-shadow" />
+      ) : (
+        <RankBadge rank={rank} size="md" />
+      )}
+      <div className="min-w-0">
+        <p className="text-xs text-slate-500">Rank ราคาของคุณ</p>
+        <p className="text-lg font-bold" style={{ color: rank.color }}>{rankLabel(rank)}</p>
+        {rank.plus && <p className="text-xs text-slate-500">มีราคาเฉพาะบริษัทเพิ่มเติม</p>}
+      </div>
+    </div>
   );
 }
 

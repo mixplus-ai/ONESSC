@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { AddToList, NoImage, PriceTag, QtyTierTable, StockBadge, discountPct } from "../../components/catalog";
+import { AddToList, ContactSalesNote, NoImage, PriceTag, QtyTierTable, StockBadge, discountPct } from "../../components/catalog";
 import { ExternalIcon, FileIcon, ShieldIcon, WrenchIcon } from "../../components/icons";
 import { Alert, Loading } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
@@ -147,6 +147,7 @@ export default function ProductDetail() {
               {single && <StockBadge info={stock.get(single.sku)} />}
             </div>
           )}
+          {lowest && <ContactSalesNote className="mt-3" />}
           {minTier != null && (
             <a href="#variants" className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-sm font-medium text-amber-800 ring-1 ring-amber-200">
               ซื้อตั้งแต่ {minTier} ชิ้น ราคาต่อหน่วยถูกลง · ดูตารางราคา
