@@ -2,6 +2,7 @@
 // and "กรอกเลขที่ใบเบิกทุกเคลม" (document numbers across claims).
 import { useMemo, useState } from "react";
 import { Alert, Button, Field, Input, Modal, Select, Textarea } from "../../../../components/ui";
+import { CompanySearch, type CompanyPick } from "../../../../components/CompanySearch";
 import { PRODUCT_TYPES, STEPS, STEP_DOC, parseClaimPaste, todayIso, type Claim, type ClaimUnit, type ImportClaim, type ParseResult } from "../../../../lib/claims";
 import { errorMessage, supabase } from "../../../../lib/supabase";
 import { useBoard } from "./shared";
@@ -10,6 +11,8 @@ export function NewClaimModal({ open, onClose, onCreated }: { open: boolean; onC
   const { reload, brands } = useBoard();
   const blank = { claim_no: "", pcode: "", voucher_no: "", voucher_date: "", case_id: "", site_id: "", company_name: "", pickup_on: "", sales_code: "", qty: 1, brand_id: "", product_type: "", contact_name: "", contact_phone: "" };
   const [f, setF] = useState(blank);
+  const [main, setMain] = useState<CompanyPick>({ id: null, name: "" });
+  const [sub, setSub] = useState<CompanyPick>({ id: null, name: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -24,8 +27,13 @@ export function NewClaimModal({ open, onClose, onCreated }: { open: boolean; onC
     if (error) return setErr(errorMessage(error));
     const res = data as { created: string[]; skipped: string[] };
     if (res.skipped.length) return setErr(`เลขเคลม ${res.skipped[0]} มีอยู่แล้ว`);
+    if (main.id || sub.id || sub.name.trim()) {
+      await supabase.from("claims").update({ main_company_id: main.id, subcon_company_id: sub.id, subcon_name: sub.id ? null : sub.name.trim() || null }).eq("claim_no", res.created[0]);
+    }
     await reload();
     setF(blank);
+    setMain({ id: null, name: "" });
+    setSub({ id: null, name: "" });
     onCreated(res.created[0]);
     onClose();
   }
@@ -41,6 +49,8 @@ export function NewClaimModal({ open, onClose, onCreated }: { open: boolean; onC
         <Field label="D Case ID"><Input value={f.case_id} onChange={(e) => set("case_id", e.target.value)} /></Field>
         <Field label="E SiteID"><Input value={f.site_id} onChange={(e) => set("site_id", e.target.value)} /></Field>
         <Field label="G ชื่อบริษัท"><Input value={f.company_name} onChange={(e) => set("company_name", e.target.value)} /></Field>
+        <Field label="บริษัทหลักที่ซื้อ"><CompanySearch minChars={1} value={main} onChange={setMain} placeholder="ค้นหาชื่อบริษัท…" /></Field>
+        <Field label="ผู้รับเหมาช่วง" hint="เลือกจากระบบ หรือพิมพ์เอง"><CompanySearch allowFree minChars={1} value={sub} onChange={setSub} placeholder="ค้นหาหรือพิมพ์ชื่อ…" /></Field>
         <Field label="H วันนัดรับ"><Input value={f.pickup_on} onChange={(e) => set("pickup_on", e.target.value)} /></Field>
         <Field label="I รหัสเซลล์"><Input value={f.sales_code} onChange={(e) => set("sales_code", e.target.value)} /></Field>
         <Field label="แบรนด์">

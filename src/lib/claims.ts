@@ -61,6 +61,12 @@ export interface Claim {
   contact_email: string | null;
   installer_name: string | null;
   site_name: string | null;
+  /** บริษัทหลักที่ซื้อ (company in the system) */
+  main_company_id: string | null;
+  main_company_name: string | null;
+  /** ผู้รับเหมาช่วง: company in the system or free text */
+  subcon_company_id: string | null;
+  subcon_name: string | null;
   details: ClaimDetails;
   symptom: string | null;
   reported_sns: string[];
@@ -164,6 +170,10 @@ export interface MyClaim {
   contact_phone: string | null;
   installer_name: string | null;
   site_name: string | null;
+  main_company_id: string | null;
+  main_company_name: string | null;
+  subcon_company_id: string | null;
+  subcon_name: string | null;
   symptom: string | null;
   details: ClaimDetails;
   reported_sns: string[];
