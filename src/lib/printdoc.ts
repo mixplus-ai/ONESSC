@@ -21,18 +21,25 @@ export interface PrintDoc {
   fileName?: string;             // window title = default PDF file name
 }
 
-/** Letterhead fields: legal name, address and tax ID for documents, falling back to the web contact info. */
+/** The company that issues every document (owner, Dec 22 2026). Used when the matching field in
+ *  เนื้อหาเว็บ → ข้อมูลบริษัท → หัวเอกสาร is left blank. */
+export const DOC_COMPANY = {
+  name: "บริษัท สยาม โซล่าร์ เซลล์ จำกัด",
+  address: "1999/24 หมู่บ้านดิสทริคศรีวรา ซอยลาดพร้าว 94 (ปัญจมิตร) แขวงพลับพลา เขตวังทองหลาง กรุงเทพมหานคร 10310",
+  taxId: "0105556196132",
+  logo: "/brand/ssc-thailand-logo.png",
+};
+
+/** Letterhead fields: legal name, address, tax ID and logo for documents (settings first, then DOC_COMPANY). */
 export function letterhead(c: CompanySettings) {
-  const lines = (c.doc_address || c.address || c.locations?.[0]?.address || "").split("\n").map((s) => s.trim()).filter(Boolean);
-  // the stored address often starts with the company's legal name: use it as the name line
-  const first = lines[0] ?? "";
-  const nameFromAddress = /^(บริษัท|ห้างหุ้นส่วน|หจก)/.test(first) ? first.replace(/\s*\(\s*/g, " (").replace(/\s*\)/g, ")") : "";
-  const name = c.legal_name_th || nameFromAddress || c.name_th;
-  const address = (nameFromAddress && !c.doc_address ? lines.slice(1) : lines).join(" ");
+  const abs = (u: string) => (u.startsWith("/") && typeof location !== "undefined" ? location.origin + u : u);
   return {
-    name, nameEn: c.legal_name_en || (c.name_en !== c.name_th ? c.name_en : ""), address,
+    name: c.legal_name_th?.trim() || DOC_COMPANY.name,
+    nameEn: c.legal_name_en?.trim() || "",
+    address: (c.doc_address?.trim() || DOC_COMPANY.address).split("\n").map((s) => s.trim()).filter(Boolean).join(" "),
     contact: [c.phone && `โทร ${c.phone}`, c.email && `อีเมล ${c.email}`, c.website_url].filter(Boolean).join(" · "),
-    taxId: c.tax_id || "", logo: c.logo_url || "",
+    taxId: c.tax_id?.trim() || DOC_COMPANY.taxId,
+    logo: abs(c.doc_logo_url?.trim() || DOC_COMPANY.logo),
   };
 }
 
@@ -48,7 +55,7 @@ body { font-family: "Sarabun", "Noto Sans Thai", Tahoma, sans-serif; color: #0f1
   -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .lh { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
 .co { display: flex; gap: 12px; align-items: flex-start; max-width: 58%; }
-.co img { max-height: 56px; max-width: 120px; object-fit: contain; }
+.co img { height: 60px; max-width: 110px; object-fit: contain; flex: none; }
 .co .n { font-size: 13pt; font-weight: 700; color: #0f2a4a; line-height: 1.25; }
 .co .ne { font-size: 8.5pt; font-weight: 600; letter-spacing: .06em; color: #475569; text-transform: uppercase; }
 .co .a { font-size: 8.5pt; color: #475569; margin-top: 2px; }

@@ -131,6 +131,8 @@ export interface CompanySettings {
   legal_name_en?: string;
   tax_id?: string;
   doc_address?: string;
+  /** Logo on printed documents (blank = SSC THAILAND logo bundled with the app). */
+  doc_logo_url?: string;
   /** Branches such as head office and warehouse; empty = one location from the fields above. */
   locations?: CompanyLocation[];
 }
