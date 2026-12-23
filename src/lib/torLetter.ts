@@ -1,4 +1,4 @@
-import { esc } from "./printdoc";
+import { esc, showHtmlIn } from "./printdoc";
 import { supabase } from "./supabase";
 import { signedTorUrl, type TorLetter } from "./tor";
 import { qrDataUrl } from "./training";
@@ -36,8 +36,7 @@ export async function printLetter(w: Window | null, o: { title: string; no: stri
     .replace(/\[\[\s*ตราประทับ\s*\]\]/g, stamp ? `<img class="stamp" src="${stamp}" alt="">` : "")
     .replace(/\[\[\s*ลายเซ็น\s*\]\]/g, `<div class="sigline">${signature ? `<img src="${signature}" alt="">` : ""}</div>`)
     .replace(/\[\[\s*โลโก้\s*\]\]/g, logo ? `<img class="brand" src="${logo}" alt="SOLAR PPM">` : "SOLAR PPM");
-  w.document.open();
-  w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${esc(o.fileName)}</title>
+  showHtmlIn(w, `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${esc(o.fileName)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600&display=swap" rel="stylesheet">
 <style>@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#e5e7eb}
 body{font-family:Sarabun,"TH Sarabun New",sans-serif;color:#1f2937;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -68,6 +67,5 @@ ${LETTER_CSS}
   ${qr ? `<div class="qr"><img src="${qr}" alt="QR"><div>สแกนตรวจสอบเอกสาร</div></div>` : ""}
   ${o.draft ? '<div class="draft">ร่าง</div>' : ""}
 </div></body></html>`);
-  w.document.close();
 }
 
