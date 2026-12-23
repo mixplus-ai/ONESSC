@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, Field, Input, Loading, Modal, PageTitle, Select, Textarea, cx } from "../../../../components/ui";
+import { Link } from "react-router-dom";
+import { Alert, Badge, Button, ButtonLink, Field, Input, Loading, Modal, PageTitle, Select, Textarea, cx } from "../../../../components/ui";
 import { DistrictSelect, LangToggle } from "../../../../components/tor/TorPieces";
 import { EditIcon, PlusIcon, TrashIcon } from "../../../../components/icons";
 import { useAuth } from "../../../../lib/auth";
 import { supabase } from "../../../../lib/supabase";
 import { PROVINCES } from "../../../../lib/provinces";
-import { errText, fmtBkk, torSimilarity, useT, type TorDocType, type TorProject } from "../../../../lib/tor";
+import { errText, fmtBkk, torSimilarity, useT, type TorDocType, type TorProject, type TorStatus } from "../../../../lib/tor";
+import { StatusBadge } from "../../../../components/tor/TorPieces";
 
 type Member = { id: string; full_name: string; department: string | null };
+type Row = TorProject & { company?: { name: string } | null };
+type Req = { id: string; reg_no: string | null; status: TorStatus; project_id: string };
 type Draft = Omit<TorProject, "id" | "created_by" | "created_name" | "created_at" | "updated_at">;
 const EMPTY: Draft = {
   project_name: "", province: "", district: "", details: "", note: "", coord_company: "", contact_name: "", contact_phone: "",
@@ -22,7 +26,7 @@ function sameWork(a: Pick<TorProject, "project_name" | "province">, b: Pick<TorP
 }
 
 /** Union-find over all projects → groups of possible duplicates (display only, nothing is merged). */
-function groupProjects(rows: TorProject[], th: number) {
+function groupProjects(rows: Row[], th: number) {
   const parent = rows.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   const best = new Map<number, number>();
@@ -35,7 +39,7 @@ function groupProjects(rows: TorProject[], th: number) {
       best.set(i, Math.max(best.get(i) ?? 0, s));
       best.set(j, Math.max(best.get(j) ?? 0, s));
     }
-  const out = new Map<number, { rows: TorProject[]; score: number }>();
+  const out = new Map<number, { rows: Row[]; score: number }>();
   rows.forEach((r, i) => {
     const k = find(i);
     const g = out.get(k) ?? { rows: [], score: 0 };
@@ -46,12 +50,19 @@ function groupProjects(rows: TorProject[], th: number) {
   return [...out.values()];
 }
 
-/** /app/admin/tor-projects — "ลงทะเบียนโครงการ" for Sales / TOR staff. */
-export default function TorProjects() {
+/**
+ * "ลงทะเบียนโครงการ": customers register and check their own company's projects (/app/tor-projects);
+ * staff view them at /app/admin/tor-projects — Sales see only their customers', TOR Admin / Approver see all (RLS enforces it).
+ */
+export default function TorProjects({ mode = "staff" }: { mode?: "customer" | "staff" }) {
   const { t, lang } = useT();
   const { can, profile } = useAuth();
-  const allowed = can("tor.lookup") || can("tor.admin") || can("tor.approve");
-  const [rows, setRows] = useState<TorProject[] | null>(null);
+  const customer = mode === "customer";
+  const linked = profile?.company_status === "approved" && !!profile?.company_id;
+  const allowed = customer ? linked : can("tor.lookup") || can("tor.admin") || can("tor.approve");
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [reqs, setReqs] = useState<Req[]>([]);
+  const [coSales, setCoSales] = useState<string | null>(null);
   const [types, setTypes] = useState<TorDocType[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [th, setTh] = useState(0.9);
@@ -66,54 +77,70 @@ export default function TorProjects() {
   useEffect(() => {
     if (!allowed) return;
     Promise.all([
-      supabase.from("tor_projects").select("*").order("created_at", { ascending: false }).limit(5000),
+      supabase.from("tor_projects").select("*, company:companies(name)").order("created_at", { ascending: false }).limit(5000),
       supabase.from("tor_doc_types").select("*").eq("is_active", true).order("sort"),
       supabase.from("team_members").select("id, full_name, department").order("sort").order("full_name"),
       supabase.from("tor_settings").select("sim_threshold").eq("id", 1).maybeSingle(),
-    ]).then(([p, d, m, s]) => {
+      customer ? supabase.from("tor_registrations").select("id, reg_no, status, project_id").not("project_id", "is", null) : Promise.resolve({ data: [] }),
+      customer && profile?.company_id ? supabase.from("companies").select("sales_member_id").eq("id", profile.company_id).maybeSingle() : Promise.resolve({ data: null }),
+    ]).then(([p, d, m, s, rq, co]) => {
       if (p.error) setErr(errText(p.error));
-      setRows((p.data ?? []) as TorProject[]);
+      setRows((p.data ?? []) as Row[]);
+      setReqs((rq.data ?? []) as Req[]);
+      setCoSales((co.data as { sales_member_id: string | null } | null)?.sales_member_id ?? null);
       setTypes(((d.data ?? []) as TorDocType[]).filter((x) => !x.is_other));
       setMembers((m.data ?? []) as Member[]);
       if (s.data?.sim_threshold) setTh(Number(s.data.sim_threshold));
     });
-  }, [allowed, tick]);
+  }, [allowed, tick, customer, profile?.company_id]);
 
   const memberName = useMemo(() => new Map(members.map((m) => [m.id, m.full_name])), [members]);
   const typeName = useMemo(() => new Map(types.map((x) => [x.id, lang === "en" ? x.name_en || x.name_th : x.name_th])), [types, lang]);
   const groups = useMemo(() => groupProjects(rows ?? [], th), [rows, th]);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const hit = (r: TorProject) =>
+    const hit = (r: Row) =>
       (!prov || r.province === prov) && (!sales || r.sales_member_id === sales) &&
-      (!s || [r.project_name, r.district, r.province, r.details, r.note, r.coord_company, r.contact_name, r.contact_phone]
+      (!s || [r.project_name, r.district, r.province, r.details, r.note, r.coord_company, r.contact_name, r.contact_phone, r.company?.name]
         .some((v) => (v ?? "").toLowerCase().includes(s)));
     return groups.filter((g) => (!dupOnly || g.rows.length > 1) && g.rows.some(hit));
   }, [groups, q, prov, sales, dupOnly]);
   const dupCount = groups.filter((g) => g.rows.length > 1).length;
 
   if (!profile) return <Loading />;
-  if (!allowed) return <Alert tone="amber">คุณไม่มีสิทธิ์เข้าถึงหน้านี้ หากต้องการใช้งานกรุณาติดต่อ Admin</Alert>;
-  const canEdit = (r: TorProject) => r.created_by === profile.id || can("tor.admin");
+  if (!allowed) return <Alert tone="amber">{customer
+    ? <>{t("ต้องผูกบัญชีกับบริษัทที่อนุมัติแล้วก่อนลงทะเบียนโครงการ", "Link your account to an approved company first")} · <Link className="underline" to="/app/profile">{t("ข้อมูลส่วนตัว", "Profile")}</Link></>
+    : "คุณไม่มีสิทธิ์เข้าถึงหน้านี้ หากต้องการใช้งานกรุณาติดต่อ Admin"}</Alert>;
+  const canEdit = (r: Row) => customer ? r.company_id === profile.company_id : can("tor.admin");
 
-  async function remove(r: TorProject) {
+  async function remove(r: Row) {
     if (!window.confirm(t(`ลบโครงการ "${r.project_name}" ?`, `Delete "${r.project_name}"?`))) return;
     const { error } = await supabase.from("tor_projects").delete().eq("id", r.id);
     if (error) setErr(errText(error)); else setTick((n) => n + 1);
   }
 
-  const row = (r: TorProject) => (
+  const row = (r: Row) => (
     <li key={r.id} className="flex flex-wrap items-start gap-x-4 gap-y-1 px-4 py-3">
       <div className="min-w-0 flex-1 basis-72">
         <p className="font-semibold text-navy-900">{r.project_name}</p>
         <p className="text-xs text-slate-500">{[r.district, r.province].filter(Boolean).join(" · ") || "-"}</p>
         {r.details && <p className="mt-1 line-clamp-2 text-sm text-slate-700">{r.details}</p>}
         {r.note && <p className="mt-1 text-xs text-amber-700">{t("หมายเหตุ", "Note")}: {r.note}</p>}
+        {!customer && r.company?.name && <p className="mt-1 text-xs font-medium text-navy-700">{t("ลูกค้า", "Customer")}: {r.company.name}</p>}
+        {customer && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            {reqs.filter((q) => q.project_id === r.id).map((q) => (
+              <Link key={q.id} to={q.reg_no ? `/app/tor/${q.id}` : `/app/tor/${q.id}/edit`} className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 ring-1 ring-slate-200 hover:ring-navy-300">
+                <span className="font-mono">{q.reg_no ?? t("ฉบับร่าง", "Draft")}</span><StatusBadge status={q.status} />
+              </Link>
+            ))}
+            <ButtonLink to={`/app/tor/new?project=${r.id}`} variant="secondary" className="!px-3 !py-1 text-xs">{t("ขอเอกสารรับรองโครงการ", "Request certificate documents")}</ButtonLink>
+          </div>
+        )}
       </div>
       <div className="min-w-0 basis-56 text-sm">
         <p className="text-xs text-slate-500">{t("บริษัท / ผู้ประสานงาน", "Coordinator")}</p>
         <p className="text-navy-900">{r.coord_company || "-"}</p>
-        {r.company_id && <Badge tone="green">{t("ลูกค้าเลือกขอเอกสารได้", "Customer can request docs")}</Badge>}
         {(r.contact_name || r.contact_phone) && <p className="text-xs text-slate-600">{[r.contact_name, r.contact_phone].filter(Boolean).join(" · ")}</p>}
       </div>
       <div className="min-w-0 basis-40 text-sm">
@@ -145,10 +172,12 @@ export default function TorProjects() {
   return (
     <div className="space-y-4">
       <PageTitle title={t("ลงทะเบียนโครงการ", "Project register")}
-        subtitle={t(`บันทึกโครงการที่เซลล์ดูแลและเอกสารที่ต้องใช้วาง TOR · ระบบจัดกลุ่มงานซ้ำเมื่อชื่อโครงการตรงกัน ≥ ${Math.round(th * 100)}%`,
-          `Projects handled by sales and documents needed for the TOR · grouped as duplicates when names match ≥ ${Math.round(th * 100)}%`)}
+        subtitle={customer
+          ? t("ลงทะเบียนโครงการของบริษัทคุณ ตรวจสอบโครงการที่ลงไว้ และกดขอเอกสารรับรองโครงการจากโครงการได้เลย", "Register your company's projects, check them, and request certificate documents from a project")
+          : t(`โครงการที่ลูกค้าลงทะเบียน${can("tor.admin") || can("tor.approve") ? " (ทุกบริษัท)" : " (เฉพาะลูกค้าที่คุณดูแล)"} · จัดกลุ่มงานซ้ำเมื่อชื่อโครงการตรงกัน ≥ ${Math.round(th * 100)}%`,
+              `Projects registered by customers · grouped as duplicates when names match ≥ ${Math.round(th * 100)}%`)}
         actions={<div className="flex items-center gap-2"><LangToggle />
-          <Button variant="sun" onClick={() => setEdit({ id: null, d: { ...EMPTY } })}><PlusIcon className="h-4 w-4" />{t("ลงทะเบียนโครงการ", "New project")}</Button></div>} />
+          {customer && <Button variant="sun" onClick={() => setEdit({ id: null, d: { ...EMPTY, sales_member_id: coSales } })}><PlusIcon className="h-4 w-4" />{t("ลงทะเบียนโครงการ", "New project")}</Button>}</div>} />
       {err && <Alert>{err}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
         <Input className="max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ค้นหา ชื่อโครงการ / บริษัท / ผู้ประสานงาน", "Search name / company / contact")} />
@@ -156,17 +185,17 @@ export default function TorProjects() {
           <option value="">{t("ทุกจังหวัด", "All provinces")}</option>
           {PROVINCES.map((v) => <option key={v}>{v}</option>)}
         </Select>
-        <Select className="max-w-[14rem]" value={sales} onChange={(e) => setSales(e.target.value)}>
+        {!customer && <Select className="max-w-[14rem]" value={sales} onChange={(e) => setSales(e.target.value)}>
           <option value="">{t("ทุกเซลล์", "All sales")}</option>
           {members.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
-        </Select>
+        </Select>}
         <label className="inline-flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={dupOnly} onChange={(e) => setDupOnly(e.target.checked)} />
           {t("เฉพาะกลุ่มงานซ้ำ", "Duplicate groups only")}{dupCount ? ` (${dupCount})` : ""}
         </label>
       </div>
       {!rows ? <Loading /> : !shown.length ? (
-        <p className="rounded-2xl bg-white p-8 text-center text-slate-500 ring-1 ring-slate-200">{rows.length ? t("ไม่พบโครงการตามที่ค้นหา", "No matching projects") : t("ยังไม่มีโครงการ กด \"ลงทะเบียนโครงการ\" เพื่อเริ่ม", "No projects yet")}</p>
+        <p className="rounded-2xl bg-white p-8 text-center text-slate-500 ring-1 ring-slate-200">{rows.length ? t("ไม่พบโครงการตามที่ค้นหา", "No matching projects") : (customer ? t("ยังไม่มีโครงการ กด \"ลงทะเบียนโครงการ\" เพื่อเริ่ม", "No projects yet") : t("ยังไม่มีโครงการที่ลูกค้าลงทะเบียน", "No projects yet"))}</p>
       ) : (
         <div className="space-y-3">
           {shown.map((g) => g.rows.length > 1 ? (
@@ -183,20 +212,20 @@ export default function TorProjects() {
           <p className="text-sm text-slate-500">{t(`ทั้งหมด ${rows.length} โครงการ`, `${rows.length} projects`)}</p>
         </div>
       )}
-      {edit && <ProjectForm init={edit} rows={rows ?? []} th={th} types={types} members={members}
+      {edit && <ProjectForm customer={customer} init={edit} rows={rows ?? []} th={th} types={types} members={members}
         onClose={() => setEdit(null)} onSaved={() => { setEdit(null); setTick((n) => n + 1); }} />}
     </div>
   );
 }
 
-const pick = (r: TorProject): Draft => ({
+const pick = (r: Row): Draft => ({
   project_name: r.project_name, province: r.province ?? "", district: r.district ?? "", details: r.details ?? "", note: r.note ?? "",
   coord_company: r.coord_company ?? "", contact_name: r.contact_name ?? "", contact_phone: r.contact_phone ?? "",
   sales_member_id: r.sales_member_id, company_id: r.company_id, doc_type_ids: r.doc_type_ids ?? [], other_docs: r.other_docs ?? [],
 });
 
-function ProjectForm({ init, rows, th, types, members, onClose, onSaved }: {
-  init: { id: string | null; d: Draft }; rows: TorProject[]; th: number; types: TorDocType[]; members: Member[];
+function ProjectForm({ customer, init, rows, th, types, members, onClose, onSaved }: {
+  customer: boolean; init: { id: string | null; d: Draft }; rows: Row[]; th: number; types: TorDocType[]; members: Member[];
   onClose: () => void; onSaved: () => void;
 }) {
   const { t } = useT();
@@ -221,7 +250,8 @@ function ProjectForm({ init, rows, th, types, members, onClose, onSaved }: {
     const body = {
       project_name: name, province: clean(d.province), district: clean(d.district), details: clean(d.details), note: clean(d.note),
       coord_company: clean(d.coord_company), contact_name: clean(d.contact_name), contact_phone: clean(d.contact_phone),
-      sales_member_id: d.sales_member_id, company_id: d.company_id, doc_type_ids: d.doc_type_ids, other_docs: other,
+      sales_member_id: d.sales_member_id, doc_type_ids: d.doc_type_ids, other_docs: other,
+      ...(customer || !init.id ? {} : { company_id: d.company_id }),
     };
     setBusy(true); setErr(null);
     const { error } = init.id
@@ -268,14 +298,11 @@ function ProjectForm({ init, rows, th, types, members, onClose, onSaved }: {
         <Field label={t("หมายเหตุ", "Note")}>
           <Textarea rows={2} maxLength={2000} value={d.note ?? ""} onChange={(e) => set({ note: e.target.value })} />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-3 sm:items-start">
-          <Field label={t("บริษัทผู้ประสานงาน (ลูกค้า)", "Coordinating company (customer)")}
-            hint={d.company_id ? t("ผูกกับบริษัทลูกค้าแล้ว ลูกค้าบริษัทนี้จะเลือกโครงการนี้ตอนขอเอกสารรับรองได้", "Linked: this customer can pick the project when requesting documents")
-              : t("ค้นหาจากบริษัทลูกค้าในระบบ เพื่อให้ลูกค้าเลือกโครงการนี้ตอนขอเอกสารรับรองได้ (พิมพ์ชื่ออื่นได้)", "Search customer companies so they can pick this project (free text allowed)")}>
-            <CompanyPick name={d.coord_company ?? ""} linked={!!d.company_id}
-              onChange={(name, id) => set({ coord_company: name, company_id: id })} />
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label={t("บริษัทผู้ประสานงาน", "Coordinating company")}>
+            <Input value={d.coord_company ?? ""} maxLength={300} onChange={(e) => set({ coord_company: e.target.value })} />
           </Field>
-          <Field label={t("บุคคลประสานงาน", "Contact person")}>
+          <Field label={t("บุคคลประสานงาน", "Contact person")} >
             <Input value={d.contact_name ?? ""} maxLength={200} onChange={(e) => set({ contact_name: e.target.value })} />
           </Field>
           <Field label={t("เบอร์โทร / ไลน์", "Phone / LINE")}>
@@ -313,38 +340,3 @@ function ProjectForm({ init, rows, th, types, members, onClose, onSaved }: {
   );
 }
 
-/** Type to search customer companies (name / tax ID); picking links company_id, typing frees it. */
-function CompanyPick({ name, linked, onChange }: { name: string; linked: boolean; onChange: (name: string, id: string | null) => void }) {
-  const { t } = useT();
-  const [hits, setHits] = useState<{ id: string; name: string; tax_id: string }[]>([]);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const q = name.trim();
-    if (linked || q.length < 2) { setHits([]); return; }
-    const h = setTimeout(async () => {
-      const like = `%${q.replace(/[%_,()]/g, " ")}%`;
-      const { data } = await supabase.from("companies").select("id, name, tax_id").or(`name.ilike.${like},tax_id.ilike.${like}`).order("name").limit(8);
-      setHits((data ?? []) as { id: string; name: string; tax_id: string }[]);
-    }, 250);
-    return () => clearTimeout(h);
-  }, [name, linked]);
-  return (
-    <div className="relative">
-      <Input value={name} maxLength={300} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => { onChange(e.target.value, null); setOpen(true); }}
-        className={linked ? "ring-2 ring-emerald-400" : undefined} placeholder={t("พิมพ์ชื่อบริษัท หรือเลขผู้เสียภาษี", "Company name or tax ID")} />
-      {open && hits.length > 0 && (
-        <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg bg-white py-1 shadow-lg ring-1 ring-slate-200">
-          {hits.map((c) => (
-            <li key={c.id}>
-              <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-navy-50"
-                onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(c.name, c.id); setOpen(false); }}>
-                <span className="block text-navy-900">{c.name}</span><span className="text-xs text-slate-500">{c.tax_id}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}

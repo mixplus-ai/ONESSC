@@ -126,6 +126,7 @@ export default function App() {
             <Route path="claims" element={<MyClaims />} />
             <Route path="warranty" element={<WarrantyCheck />} />
             <Route path="claims/new" element={<NewClaim />} />
+            <Route path="tor-projects" element={<TorProjects mode="customer" />} />
             <Route path="tor" element={<MyTor />} />
             <Route path="tor/new" element={<TorForm />} />
             <Route path="tor/:id/edit" element={<TorForm />} />

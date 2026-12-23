@@ -94,6 +94,13 @@ export default function TorForm() {
     })();
   }, [id, profile?.company_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "ขอเอกสารรับรองโครงการ" from the project register: /app/tor/new?project=<id>
+  const wantProject = sp.get("project");
+  useEffect(() => {
+    if (loading || !wantProject || projectId || !myProjects.some((x) => x.id === wantProject)) return;
+    pickProject(wantProject);
+    if (step === 0) setSp((q) => { const n = new URLSearchParams(q); n.delete("project"); return n; }, { replace: true });
+  }, [loading, wantProject, myProjects]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (step === 2 && !variants) loadPickVariants().then(setVariants); }, [step, variants]);
   useEffect(() => { window.scrollTo({ top: 0 }); setErr(null); }, [step]);
 
@@ -312,9 +319,12 @@ export default function TorForm() {
         {step === 1 && (
           <div className="space-y-4">
             <h2 className="font-semibold text-navy-900">2. {t("ข้อมูลโครงการ (Project Information)", "Project Information")}</h2>
+            {myProjects.length === 0 && !fromRegister && (
+              <Alert tone="navy">{t("ยังไม่มีโครงการในทะเบียน แนะนำให้ลงทะเบียนโครงการก่อน แล้วกด \"ขอเอกสารรับรองโครงการ\" จากหน้านั้น", "No registered project yet. Register the project first, then request documents from it.")} <Link className="font-semibold underline" to="/app/tor-projects">{t("ไปที่ลงทะเบียนโครงการ", "Go to project register")}</Link></Alert>
+            )}
             {(myProjects.length > 0 || fromRegister) && (
               <Field label={t("เลือกโครงการจากทะเบียนโครงการ", "Pick from the project register")} required
-                hint={t("โครงการที่เซลล์ลงทะเบียนไว้ให้บริษัทของคุณ ระบบจะเติมชื่อโครงการ จังหวัด อำเภอ และเอกสารที่ต้องการให้", "Projects your sales registered for your company; name, location and documents are filled in")}>
+                hint={<>{t("โครงการที่บริษัทของคุณลงทะเบียนไว้ ระบบจะเติมชื่อโครงการ จังหวัด อำเภอ และเอกสารที่ต้องการให้", "Your company's registered projects; name, location and documents are filled in")} · <Link className="underline" to="/app/tor-projects">{t("ลงทะเบียนโครงการใหม่", "Register a new project")}</Link></>}>
                 <Select value={projectId} onChange={(e) => pickProject(e.target.value)}>
                   <option value="" disabled>{t("— เลือกโครงการ —", "— Choose a project —")}</option>
                   {myProjects.map((x) => <option key={x.id} value={x.id}>{x.project_name}{x.province ? ` · ${x.province}` : ""}</option>)}

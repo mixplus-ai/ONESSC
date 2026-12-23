@@ -18,6 +18,8 @@ insert into public.staff_permissions (user_id, perm) values
 insert into public.team_members (id, full_name, department) values
   ('4e500000-0000-0000-0000-000000000001', 'Sale Somchai', 'sales'),
   ('4e500000-0000-0000-0000-000000000002', 'Sale Suda', 'sales');
+-- the Sales login (tor.lookup) is Sale Somchai, who looks after TOR Solar Co only
+update public.team_members set user_id = '00000000-0000-0000-0000-0000000e0a04' where id = '4e500000-0000-0000-0000-000000000001';
 insert into public.companies (id, tax_id, name, sales_member_id) values
   ('4e000000-0000-0000-0000-000000000001', '2222222222222', 'TOR Solar Co', '4e500000-0000-0000-0000-000000000001'),
   ('4e000000-0000-0000-0000-000000000002', '3333333333333', 'Other Co', null);
@@ -144,12 +146,12 @@ declare n int;
 begin
   assert (select count(*) from public.tor_registrations) = 0, 'sales has no table access';
   select count(*) into n from public.tor_lookup('P-69/001');
-  assert n = 2, 'lookup by project no';
-  assert (select company_name from public.tor_lookup('P-69/001') limit 1) is null, 'company hidden from sales';
+  assert n = 1, 'sales sees only own customers (Dec 23)';
+  assert (select company_name from public.tor_lookup('P-69/001') limit 1) = 'TOR Solar Co', 'own customer company shown';
   assert (select count(*) from public.tor_lookup((select reg_no from public.tor_lookup('P-69/001') limit 1))) >= 1, 'lookup by reg id';
-  assert (select count(*) from public.tor_lookup('ติดตั้งโซลาร์เซลล์ อบต.บ้านนา')) = 2, 'lookup by name';
+  assert (select count(*) from public.tor_lookup('ติดตั้งโซลาร์เซลล์ อบต.บ้านนา')) = 1, 'lookup by name (own customer only)';
   assert (select count(*) from public.tor_lookup('69/0')) >= 1, 'lookup by part of a project no.';
-  assert (select count(*) from public.tor_lookup('บ้านนา')) >= 2, 'lookup by part of a name';
+  assert (select count(*) from public.tor_lookup('บ้านนา')) >= 1, 'lookup by part of a name';
   assert (select count(*) from public.tor_lookup((select right(reg_no, 4) from public.tor_lookup('P-69/001') limit 1))) >= 1, 'lookup by part of reg id';
   begin
     perform public.tor_take_next();

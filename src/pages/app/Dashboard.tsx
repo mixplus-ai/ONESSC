@@ -86,6 +86,7 @@ function AccountHub() {
     { to: "/app/training", label: "การอบรมของฉัน", icon: AcademicIcon },
     { to: "/app/claims", label: "งานเคลมของฉัน", icon: WrenchIcon },
     { to: "/app/points", label: "แต้มและของรางวัล", icon: GiftIcon },
+    { to: "/app/tor-projects", label: "ลงทะเบียนโครงการ", icon: ClipboardIcon },
     { to: "/app/tor", label: "ลงทะเบียนขอเอกสารรับรองโครงการ", icon: ClipboardIcon },
     { to: "/app/profile", label: "ข้อมูลส่วนตัวและบริษัท", icon: UserIcon },
   ];

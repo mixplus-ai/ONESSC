@@ -86,6 +86,7 @@ export default function AppLayout() {
         { to: "/app/claims", label: "งานเคลมของฉัน", icon: WrenchIcon, show: true },
         { to: "/app/warranty", label: "ตรวจสอบประกัน", icon: ShieldIcon, show: true },
         { to: "/app/points", label: "แต้มและของรางวัล", icon: GiftIcon, show: true },
+        { to: "/app/tor-projects", label: "ลงทะเบียนโครงการ", icon: ClipboardIcon, show: true },
         { to: "/app/tor", label: "ลงทะเบียนขอเอกสารรับรองโครงการ", icon: ClipboardIcon, show: true },
   ];
   // TOR back office: Sales sees Project Lookup only; Admin / Approver see the work menus
@@ -141,7 +142,7 @@ export default function AppLayout() {
       ],
     },
     {
-      // TOR: 1) internal project register (Sales / TOR staff)  2) certificate-document requests (cards inside switch the views)
+      // TOR: 1) projects customers registered (Sales: own customers, Admin: all)  2) certificate-document requests (cards inside switch the views)
       title: "TOR",
       items: [
         { to: "/app/admin/tor-projects", label: "ลงทะเบียนโครงการ", icon: ClipboardIcon, show: torAny || can("tor.lookup") },
