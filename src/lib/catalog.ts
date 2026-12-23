@@ -144,7 +144,7 @@ export interface QuoteRequest {
   staff_note: string | null;
   created_at: string;
   updated_at: string;
-  quote_request_items?: { id: number; label: string; qty: number; unit_price: number | null; variant_id: string | null; package_id: string | null }[];
+  quote_request_items?: { id: number; label: string; qty: number; unit_price: number | null; variant_id: string | null; package_id: string | null; need_by?: string | null; need_label?: string | null }[];
   profiles?: { full_name: string | null; email: string; phone: string | null } | null;
   companies?: { name: string; tax_id: string } | null;
 }
@@ -162,7 +162,7 @@ export interface Reservation {
   staff_note: string | null;
   created_at: string;
   updated_at: string;
-  reservation_items?: { id: number; sku: string; label: string; qty: number; variant_id: string; unit_price?: number | null }[];
+  reservation_items?: { id: number; sku: string; label: string; qty: number; variant_id: string; unit_price?: number | null; need_by?: string | null; need_label?: string | null }[];
   profiles?: { full_name: string | null; email: string; phone: string | null } | null;
   companies?: { name: string; tax_id: string } | null;
 }

@@ -15,6 +15,8 @@ export interface ShopDocLine {
   unit?: string | null;
   /** stock status shown on a reservation / cart line (มีสินค้า …) */
   status?: string | null;
+  /** กำหนดการใช้งาน, e.g. "ภายใน 1 เดือน (ภายใน 23 ม.ค. 70)" */
+  need?: string | null;
 }
 
 export interface ShopDoc {
@@ -98,10 +100,11 @@ export async function printShopDoc(doc: ShopDoc, prepared?: Window | null) {
   const total = priced.reduce((s, l) => s + Number(l.unit_price) * Number(l.qty), 0);
   const anyAsk = priced.length < doc.lines.length;
   const showStatus = doc.lines.some((l) => l.status);
+  const showNeed = doc.lines.some((l) => l.need);
 
   // product photo before the code (owner, 23 Dec); the code comes from the product code when the line has none
   const variants = await loadVariants(doc.lines).catch(() => [] as VariantInfo[]);
-  const cols: [string, string?][] = [["#", "c"], ["รูปสินค้า", "c"], ["รหัสสินค้า", "m"], ["รายการ"], ...(showStatus ? [["สถานะสินค้า"] as [string]] : []), ["จำนวน", "r"], ["ราคา/หน่วย", "r"], ["จำนวนเงิน", "r"]];
+  const cols: [string, string?][] = [["#", "c"], ["รูปสินค้า", "c"], ["รหัสสินค้า", "m"], ["รายการ"], ...(showStatus ? [["สถานะสินค้า"] as [string]] : []), ...(showNeed ? [["กำหนดใช้งาน"] as [string]] : []), ["จำนวน", "r"], ["ราคา/หน่วย", "r"], ["จำนวนเงิน", "r"]];
   const rows = doc.lines.map((l, i) => {
     const v = l.variant_id ? variants.find((x) => x.id === l.variant_id) : undefined;
     const sku = l.sku || v?.sku || "";
@@ -111,7 +114,7 @@ export async function printShopDoc(doc: ShopDoc, prepared?: Window | null) {
     return [
       i + 1,
       img ? `<img src="${esc(img)}" alt="" style="width:15mm;height:15mm;object-fit:contain;display:block;margin:0 auto">` : "",
-      esc(sku), esc(label), ...(showStatus ? [esc(l.status ?? "")] : []),
+      esc(sku), esc(label), ...(showStatus ? [esc(l.status ?? "")] : []), ...(showNeed ? [esc(l.need ?? "")] : []),
       esc(`${Number(l.qty).toLocaleString("th-TH")}${l.unit ? ` ${l.unit}` : ""}`), esc(money(l.unit_price)), esc(l.unit_price == null ? "-" : money(Number(l.unit_price) * Number(l.qty))),
     ];
   });
@@ -145,7 +148,7 @@ export async function printShopDoc(doc: ShopDoc, prepared?: Window | null) {
     // compact customer / sales boxes (owner, 17 Nov): smaller text, narrow label column
     `<style>.panel table { font-size: 8.5pt; line-height: 1.35; } .panel td:first-child { width: 17%; white-space: nowrap; } .panel h4 { font-size: 8pt; }</style>`,
     heading("รายการสินค้า"),
-    table(cols, rows, { foot, raw: true, widths: ["5%", "11%", "14%", undefined, ...(showStatus ? ["13%"] : []), "9%", "12%", "13%"] }),
+    table(cols, rows, { foot, raw: true, widths: ["5%", "11%", "14%", undefined, ...(showStatus ? ["13%"] : []), ...(showNeed ? ["13%"] : []), "9%", "12%", "13%"] }),
     anyAsk ? `<div class="note muted">รายการที่ขึ้น “สอบถามราคา” พนักงานขายจะแจ้งราคาให้</div>` : "",
     doc.note ? `<div class="note"><b>หมายเหตุลูกค้า:</b> ${esc(doc.note)}</div>` : "",
     doc.staffNote ? `<div class="note"><b>ข้อความจากพนักงานขาย:</b> ${esc(doc.staffNote)}</div>` : "",

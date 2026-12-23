@@ -1,4 +1,32 @@
 import { useEffect, useMemo, useState } from "react";
+
+/** กำหนดการใช้งาน picker: preset chips (or a dropdown when compact) + a date for "กำหนดเอง". */
+function NeedPicker({ value, onChange, compact, missing }: { value?: NeedBy; onChange: (n: NeedBy | undefined) => void; compact?: boolean; missing?: boolean }) {
+  const pick = (k: NeedPreset | "") => onChange(k === "" ? undefined : k === "custom" ? { preset: "custom", date: value?.preset === "custom" ? value.date : undefined } : { preset: k });
+  const preview = needPreview(value);
+  return (
+    <div className={missing ? "rounded-lg bg-red-50 p-1.5 ring-1 ring-red-300" : ""}>
+      {compact ? (
+        <select value={value?.preset ?? ""} onChange={(e) => pick(e.target.value as NeedPreset | "")} className={`w-full rounded-lg border bg-white px-2 py-1.5 text-xs sm:w-auto ${missing ? "border-red-400 text-red-700" : "border-slate-300 text-slate-700"}`} aria-label="กำหนดการใช้งาน">
+          <option value="">— เลือกกำหนดการใช้งาน —</option>
+          {NEED_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+        </select>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {NEED_PRESETS.map((p) => (
+            <button key={p.key} type="button" onClick={() => pick(p.key)} className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ${value?.preset === p.key ? "bg-navy-700 text-white ring-navy-700" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50"}`}>{p.label}</button>
+          ))}
+        </div>
+      )}
+      {value?.preset === "custom" && (
+        <input type="date" min={todayIso()} value={value.date ?? ""} onChange={(e) => onChange({ preset: "custom", date: e.target.value || undefined })} className={`mt-1.5 rounded-lg border px-2 py-1 text-xs ${needDate(value) ? "border-slate-300" : "border-red-400"}`} aria-label="วันที่ต้องการใช้งาน" />
+      )}
+      {preview && <p className="mt-1 text-[11px] text-slate-500">ต้องการใช้งาน {preview}</p>}
+      {missing && <p className="mt-1 text-[11px] font-medium text-red-600">กรุณาเลือกกำหนดการใช้งาน</p>}
+    </div>
+  );
+}
+
 import { Link, useNavigate } from "react-router-dom";
 import { ContactSalesNote, FitBadge, PriceLocked, PriceTag, QtyInput, RankBadge, StockAsOfNote, discountPct } from "../../components/catalog";
 import { BoxIcon, CartIcon, TrashIcon } from "../../components/icons";
@@ -7,11 +35,12 @@ import { useAuth } from "../../lib/auth";
 import { FIT_LABEL, formatBaht, formatQty, loadStockFit, stockAsOf, usePricing, useMyRank, type StockFit } from "../../lib/catalog";
 import { mySalesContact, printShopDoc } from "../../lib/shopdocs";
 import { preparePrintWindow } from "../../lib/printdoc";
-import { useCart } from "../../lib/cart";
+import { useCart, type CartLine } from "../../lib/cart";
+import { NEED_PRESETS, needDate, needPayload, needPreview, todayIso, type NeedBy, type NeedPreset } from "../../lib/needBy";
 import { errorMessage, supabase } from "../../lib/supabase";
 
 export default function Cart() {
-  const { lines, setQty, remove, clear } = useCart();
+  const { lines, setQty, remove, setNeed, clear } = useCart();
   const { profile } = useAuth();
   const nav = useNavigate();
   const [note, setNote] = useState("");
@@ -19,6 +48,12 @@ export default function Cart() {
   const [contactPhone, setContactPhone] = useState("");
   const [busy, setBusy] = useState<"quote" | "reserve" | null>(null);
   const [err, setErr] = useState("");
+  // lines still without กำหนดการใช้งาน are outlined in red after a send attempt
+  const [tried, setTried] = useState(false);
+  const [allNeed, setAllNeed] = useState<NeedBy | undefined>(undefined);
+  const needOk = (l: CartLine) => !!needDate(l.need);
+  const missingCount = lines.filter((l) => !needOk(l)).length;
+  const sameForAll = lines.length > 0 && lines.every((l) => l.need && JSON.stringify(l.need) === JSON.stringify(lines[0].need));
 
   const variantLines = lines.filter((l) => l.kind === "variant");
   const idKey = variantLines.map((l) => l.id).join(",");
@@ -76,6 +111,7 @@ export default function Cart() {
           qty: l.qty,
           unit_price: l.kind === "variant" ? price(basePrices.get(l.id) ?? { id: l.id, base_price: null }, l.qty).price : null,
           status: l.kind === "variant" ? (fitOf(l) ? FIT_LABEL[fitOf(l) as StockFit].label : null) : "ขอใบเสนอราคา",
+          need: needPreview(l.need),
         })),
         customer: { name: contactName || profile?.full_name, email: profile?.email, phone: contactPhone || profile?.phone, company: profile?.company_name, taxId: profile?.tax_id },
         billing: profile?.billing ?? null,
@@ -89,9 +125,17 @@ export default function Cart() {
   }
 
   async function submit(kind: "quote" | "reserve") {
+    const send = kind === "reserve" ? reservable : lines;
+    const missing = send.filter((l) => !needOk(l));
+    if (missing.length) {
+      setTried(true);
+      setErr(`กรุณาเลือกกำหนดการใช้งานให้ครบก่อน${kind === "quote" ? "ขอใบเสนอราคา" : "จองสินค้า"} (ยังไม่เลือก ${missing.length} รายการ) เลือกทีละรายการ หรือใช้ “ทุกรายการ” ด้านขวา`);
+      document.getElementById(`line-${missing[0].kind}-${missing[0].id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     setBusy(kind);
     setErr("");
-    const items = (kind === "reserve" ? reservable : lines).map((l) => (l.kind === "variant" ? { variant_id: l.id, qty: l.qty } : { package_id: l.id, qty: l.qty }));
+    const items = send.map((l) => (l.kind === "variant" ? { variant_id: l.id, qty: l.qty, ...needPayload(l.need) } : { package_id: l.id, qty: l.qty, ...needPayload(l.need) }));
     const { data, error } =
       kind === "quote"
         ? await supabase.rpc("create_quote_request", { p_items: items, p_note: note, p_contact_name: contactName || null, p_contact_phone: contactPhone || null })
@@ -130,7 +174,7 @@ export default function Cart() {
               // next ราคาตามจำนวน step: "ซื้อเพิ่มอีก 12 ชิ้น ได้ราคา ฿x/ชิ้น"
               const nextTier = l.kind === "variant" && info?.price != null ? (book.tiers?.get(l.id) ?? []).find((t) => t.min_qty > l.qty && t.price < (info.price as number)) : undefined;
               return (
-                <div key={l.kind + l.id} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200 sm:gap-4 sm:p-4">
+                <div key={l.kind + l.id} id={`line-${l.kind}-${l.id}`} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200 sm:gap-4 sm:p-4">
                   <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100 sm:h-24 sm:w-24">
                     {l.image ? <img src={l.image} alt="" className="h-full w-full object-contain p-1.5" /> : <BoxIcon className="text-slate-300" />}
                   </div>
@@ -154,6 +198,10 @@ export default function Cart() {
                       <QtyInput value={l.qty} onChange={(n) => setQty(l.kind, l.id, n)} />
                       {info?.price != null && <span className="font-bold text-navy-900">{formatBaht(info.price * l.qty)}</span>}
                     </div>
+                    <div className="mt-2 flex flex-wrap items-start gap-x-2 gap-y-1">
+                      <span className="pt-1.5 text-xs font-medium text-slate-600">กำหนดการใช้งาน</span>
+                      <div className="min-w-0 flex-1"><NeedPicker compact value={l.need} onChange={(n) => setNeed(n, l.kind, l.id)} missing={tried && !needOk(l)} /></div>
+                    </div>
                     {nextTier && (
                       <button type="button" onClick={() => setQty(l.kind, l.id, nextTier.min_qty)} className="mt-2 w-full rounded-lg bg-amber-50 px-2.5 py-1.5 text-left text-xs text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100">
                         ซื้อเพิ่มอีก <b>{formatQty(nextTier.min_qty - l.qty)}</b> ชิ้น (รวม {formatQty(nextTier.min_qty)}) ได้ราคา <b>{formatBaht(nextTier.price)}</b>/ชิ้น · กดเพื่อปรับจำนวน
@@ -174,8 +222,16 @@ export default function Cart() {
             </div>
             <p className="text-xs text-slate-500">ราคายังไม่รวม VAT และค่าขนส่ง ราคาสุดท้ายยืนยันในใบเสนอราคา</p>
             {variantLines.length > 0 && <StockAsOfNote at={asOf} className="rounded-lg bg-slate-50 p-2 ring-1 ring-slate-200" />}
+            <div className="rounded-xl bg-sky-50 p-3 ring-1 ring-sky-200">
+              <p className="text-sm font-semibold text-navy-900">กำหนดการใช้งาน <span className="text-red-600">*</span></p>
+              <p className="mb-2 text-xs text-slate-600">ต้องการใช้สินค้าเมื่อไร เลือกครั้งเดียวใช้กับทุกรายการ หรือเลือกแยกที่แต่ละรายการ</p>
+              <NeedPicker value={allNeed} onChange={(n) => { setAllNeed(n); if (n && needDate(n)) setNeed(n); }} />
+              <p className={`mt-2 text-xs ${missingCount ? "text-amber-700" : "text-emerald-700"}`}>
+                {missingCount ? `ยังไม่เลือก ${missingCount} จาก ${lines.length} รายการ` : sameForAll ? "ทุกรายการใช้กำหนดเดียวกัน" : "เลือกครบทุกรายการแล้ว (แยกตามรายการ)"}
+              </p>
+            </div>
             <Field label="รายละเอียดโครงการ / หมายเหตุ">
-              <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="เช่น ขนาดระบบ สถานที่ติดตั้ง วันที่ต้องการรับของ" />
+              <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="เช่น ขนาดระบบ สถานที่ติดตั้ง สถานที่ส่งของ" />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="ชื่อผู้ติดต่อ"><Input value={contactName} placeholder={profile?.full_name ?? ""} onChange={(e) => setContactName(e.target.value)} /></Field>
@@ -211,6 +267,7 @@ export default function Cart() {
       {lines.length > 0 && <div className="h-28 lg:hidden" aria-hidden />}
       {lines.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
+          {missingCount > 0 && <p className="mb-1 text-xs text-amber-700">ยังไม่เลือกกำหนดการใช้งาน {missingCount} รายการ</p>}
           <div className="mb-2 flex items-baseline justify-between text-sm">
             <span className="text-slate-500">ยอดประมาณการ</span>
             {gate === "ok" ? <span className="text-lg font-bold text-navy-900">{formatBaht(total)}</span> : <PriceLocked gate={gate} size="sm" />}
