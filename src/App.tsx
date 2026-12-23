@@ -72,6 +72,7 @@ const MyTor = lazy(() => import("./pages/app/tor/MyTor"));
 const TorForm = lazy(() => import("./pages/app/tor/TorForm"));
 const TorView = lazy(() => import("./pages/app/tor/TorView"));
 const TorAdmin = lazy(() => import("./pages/app/admin/tor/TorAdmin"));
+const TorProjects = lazy(() => import("./pages/app/admin/tor/TorProjects"));
 const AtmoceBom = lazy(() => import("./pages/public/AtmoceBom"));
 
 export default function App() {
@@ -129,6 +130,7 @@ export default function App() {
             <Route path="tor/new" element={<TorForm />} />
             <Route path="tor/:id/edit" element={<TorForm />} />
             <Route path="tor/:id" element={<TorView />} />
+            <Route path="admin/tor-projects" element={<TorProjects />} />
             <Route path="admin/tor" element={<TorAdmin />} />
             <Route path="admin/tor/:tab" element={<TorAdmin />} />
             <Route path="admin/claims" element={<ClaimsAdmin />} />

@@ -42,7 +42,7 @@ export default function MyTor() {
   return (
     <div className="space-y-6">
       <PageTitle
-        title="TOR Project Registration"
+        title={t("ลงทะเบียนขอเอกสารรับรองโครงการ", "Project certificate document requests")}
         subtitle={t("ลงทะเบียนโครงการภาครัฐ (TOR / e-GP) เพื่อขอเอกสารประกอบการยื่นซอง และติดตามผลการพิจารณา", "Register government projects (TOR / e-GP), request supporting documents and track the result")}
         actions={<><LangToggle />{linked && <ButtonLink to="/app/tor/new" variant="sun"><PlusIcon className="h-4 w-4" />{t("ลงทะเบียนโครงการใหม่", "New registration")}</ButtonLink>}</>}
       />

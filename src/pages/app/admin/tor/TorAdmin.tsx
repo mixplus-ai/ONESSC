@@ -71,7 +71,7 @@ export default function TorAdmin() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="TOR Project Registration" subtitle={t("เลือกเมนูด้านล่าง · เริ่มจาก \"งานที่ต้องทำ\" เพื่อดูคำขอที่รอดำเนินการ", "Pick a menu below · start with \"Work\" to see what is waiting")} actions={<LangToggle />} />
+      <PageTitle title={t("ลงทะเบียนขอเอกสารรับรองโครงการ", "Project certificate document requests")} subtitle={t("เลือกเมนูด้านล่าง · เริ่มจาก \"งานที่ต้องทำ\" เพื่อดูคำขอที่รอดำเนินการ", "Pick a menu below · start with \"Work\" to see what is waiting")} actions={<LangToggle />} />
       <nav className={cx("grid gap-2", menus.length >= 5 ? "sm:grid-cols-3 lg:grid-cols-5" : menus.length === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3")} aria-label="TOR">
         {menus.map((m) => (
           <Link key={m.key} to={`/app/admin/tor/${m.key}`}

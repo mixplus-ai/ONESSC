@@ -248,7 +248,7 @@ export default function TorForm() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageTitle
-        title={t("ลงทะเบียนโครงการ TOR", "TOR Project Registration")}
+        title={t("ลงทะเบียนขอเอกสารรับรองโครงการ", "Project certificate document request")}
         subtitle={reg ? t("บันทึกฉบับร่างอัตโนมัติเมื่อกดถัดไป", "Draft is saved each time you press Next") : undefined}
         actions={<><LangToggle /><ButtonLink to="/app/tor" variant="secondary">{t("รายการของฉัน", "My registrations")}</ButtonLink></>}
       />

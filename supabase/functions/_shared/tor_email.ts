@@ -28,7 +28,7 @@ const COPY = {
     lead: "เราได้รับการลงทะเบียนโครงการของคุณแล้ว สถานะ: กำลังดำเนินการ (In Progress) ทีมงานจะตรวจสอบและแจ้งผลทางอีเมล",
     leadEn: "We have received your project registration. Status: In Progress. We will review it and e-mail you the result." },
   approved: { th: "ผลการพิจารณา: อนุมัติ", en: "Registration approved",
-    lead: "การลงทะเบียนโครงการของคุณได้รับการอนุมัติแล้ว ดาวน์โหลดเอกสารที่ออกให้ได้ที่หน้า TOR Project Registration",
+    lead: "การลงทะเบียนโครงการของคุณได้รับการอนุมัติแล้ว ดาวน์โหลดเอกสารที่ออกให้ได้ที่หน้า ลงทะเบียนขอเอกสารรับรองโครงการ",
     leadEn: "Your project registration has been approved. Issued documents can be downloaded from TOR Project Registration." },
   rejected: { th: "ผลการพิจารณา: ไม่อนุมัติ", en: "Registration not approved",
     lead: "การลงทะเบียนโครงการของคุณไม่ได้รับการอนุมัติ ด้วยเหตุผลด้านล่าง",
@@ -58,7 +58,7 @@ export function buildTorEmail(e: DueTorEmail, ctx: { siteUrl: string }) {
   const html = `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Tahoma,'Noto Sans Thai',sans-serif;color:#0f172a">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
   <div style="background:#16235a;color:#fff;border-radius:12px 12px 0 0;padding:18px 22px">
-    <div style="font-size:13px;color:#fcd34d;font-weight:bold">SSC One App · TOR Project Registration</div>
+    <div style="font-size:13px;color:#fcd34d;font-weight:bold">SSC One App · ลงทะเบียนขอเอกสารรับรองโครงการ</div>
     <div style="font-size:19px;font-weight:bold;margin-top:4px">${esc(title)}</div>
   </div>
   <div style="background:#fff;border-radius:0 0 12px 12px;padding:22px;font-size:15px;line-height:1.6">
