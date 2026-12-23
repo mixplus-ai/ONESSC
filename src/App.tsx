@@ -72,6 +72,7 @@ const MyTor = lazy(() => import("./pages/app/tor/MyTor"));
 const TorForm = lazy(() => import("./pages/app/tor/TorForm"));
 const TorView = lazy(() => import("./pages/app/tor/TorView"));
 const TorAdmin = lazy(() => import("./pages/app/admin/tor/TorAdmin"));
+const AtmoceBom = lazy(() => import("./pages/public/AtmoceBom"));
 
 export default function App() {
   return (
@@ -108,6 +109,7 @@ export default function App() {
           <Route path="register" element={<Register />} />
           <Route path="forgot-password" element={<ForgotPassword />} />
           <Route path="reset-password" element={<ResetPassword />} />
+          <Route path="atmoce-bom" element={<AtmoceBom />} />
           <Route path="app/site-editor/:id" element={<SiteEditor />} />
           <Route path="app/site-preview/:id" element={<SitePreview />} />
           <Route path="app" element={<AppLayout />}>
