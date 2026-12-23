@@ -9,6 +9,7 @@ export const BUILTIN_PAGES: { to: string; label: string; hidden?: boolean }[] = 
   { to: "/products", label: "สินค้า" },
   { to: "/promotions", label: "โปรโมชั่น" },
   { to: "/peoples-solar", label: "โซลาร์ภาคประชาชน" },
+  { to: "/atmoce-bom", label: "คำนวณ BOM ATMOCE" },
   { to: "/training", label: "อบรมและกิจกรรม" },
   { to: "/portfolio", label: "ผลงาน" },
   { to: "/claims", label: "แจ้งเคลม" },
