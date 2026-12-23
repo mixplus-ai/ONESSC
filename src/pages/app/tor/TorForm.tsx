@@ -14,7 +14,6 @@ import {
 
 type Project = Pick<TorRegistration, "project_name" | "project_no" | "egp_no" | "tor_no" | "agency" | "province" | "district" | "subdistrict" | "project_size_kwp" | "details">;
 const EMPTY: Project = { project_name: "", project_no: "", egp_no: "", tor_no: "", agency: "", province: "", district: "", subdistrict: "", project_size_kwp: null, details: "" };
-const MANUAL = "manual";   // project typed by hand (not in the register)
 interface DocPick { on: boolean; other_text: string }
 interface SalesOption { id: string; full_name: string; position: string | null; phone: string | null; department: string }
 
@@ -82,7 +81,7 @@ export default function TorForm() {
           setP({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, (rr as unknown as Record<string, unknown>)[k] ?? (k === "project_size_kwp" ? null : "")])) } as Project);
           setDocNote(rr.doc_note ?? "");
           if (rr.sales_member_id) setSalesId(rr.sales_member_id);
-          setProjectId(rr.project_id ?? (rr.project_name?.trim() ? MANUAL : ""));
+          setProjectId(rr.project_id ?? "");
         }
         setItems((it ?? []) as TorItem[]);
         const drs = (dr ?? []) as { doc_type_id: string; other_text: string | null }[];
@@ -111,7 +110,7 @@ export default function TorForm() {
     const rest = salesList.filter((m) => !mineIds.includes(m.id) && (m.department === "sales" || m.id === salesId));
     return { mine, rest };
   }, [company, salesList, salesId]);
-  const fromRegister = !!projectId && projectId !== MANUAL;
+  const fromRegister = !!projectId;
   function pickProject(v: string) {
     setProjectId(v);
     const x = myProjects.find((m) => m.id === v);
@@ -143,8 +142,7 @@ export default function TorForm() {
       if (!salesId) e.push(t("กรุณาเลือกเซลล์ที่ดูแล", "Choose your sales contact"));
     }
     if (s === 1) {
-      if (myProjects.length && projectId === "") e.push(t("กรุณาเลือกโครงการจากทะเบียนโครงการ หรือเลือก \"โครงการไม่อยู่ในรายการ\"", "Choose a registered project, or \"Not in the list\""));
-      if (!p.project_name?.trim()) e.push(t("กรุณากรอกชื่อโครงการ", "Enter the project name"));
+      if (!projectId) e.push(t("กรุณาเลือกชื่อโครงการจากโครงการที่ลงทะเบียนไว้", "Choose the project from your registered projects"));
       if (!p.project_no?.trim() && !p.egp_no?.trim()) e.push(t("กรุณากรอกเลขโครงการ หรือเลข e-GP อย่างน้อย 1 ช่อง", "Enter the project no. or the e-GP no."));
       if (!p.agency?.trim()) e.push(t("กรุณากรอกชื่อหน่วยงาน", "Enter the agency"));
       if (!p.province?.trim()) e.push(t("กรุณาเลือกจังหวัด", "Choose the province"));
@@ -184,7 +182,7 @@ export default function TorForm() {
       setReg(data as TorRegistration);
     }
     if (s === 1) {
-      const body = { ...p, project_id: projectId && projectId !== MANUAL ? projectId : null, project_size_kwp: p.project_size_kwp === null || (p.project_size_kwp as unknown) === "" ? null : Number(p.project_size_kwp) };
+      const body = { ...p, project_id: projectId || null, project_size_kwp: p.project_size_kwp === null || (p.project_size_kwp as unknown) === "" ? null : Number(p.project_size_kwp) };
       const { error } = await supabase.from("tor_registrations").update(body).eq("id", rid);
       if (error) throw error;
     }
@@ -320,22 +318,16 @@ export default function TorForm() {
           <div className="space-y-4">
             <h2 className="font-semibold text-navy-900">2. {t("ข้อมูลโครงการ (Project Information)", "Project Information")}</h2>
             {myProjects.length === 0 && !fromRegister && (
-              <Alert tone="navy">{t("ยังไม่มีโครงการในทะเบียน แนะนำให้ลงทะเบียนโครงการก่อน แล้วกด \"ขอเอกสารรับรองโครงการ\" จากหน้านั้น", "No registered project yet. Register the project first, then request documents from it.")} <Link className="font-semibold underline" to="/app/tor-projects">{t("ไปที่ลงทะเบียนโครงการ", "Go to project register")}</Link></Alert>
+              <Alert tone="amber">{p.project_name?.trim() ? t(`ฉบับร่างนี้กรอกชื่อโครงการเอง ("${p.project_name}") ตอนนี้ต้องเลือกจากโครงการที่ลงทะเบียนไว้เท่านั้น กรุณาลงทะเบียนโครงการก่อน`, "This draft has a typed project name; please register the project and pick it") : t("ต้องลงทะเบียนโครงการก่อน แล้วจึงเลือกชื่อโครงการที่นี่ (หรือกด \"ขอเอกสารรับรองโครงการ\" จากหน้าลงทะเบียนโครงการ)", "Register the project first, then pick it here.")} <Link className="font-semibold underline" to="/app/tor-projects">{t("ไปที่ลงทะเบียนโครงการ", "Go to project register")}</Link></Alert>
             )}
-            {(myProjects.length > 0 || fromRegister) && (
-              <Field label={t("เลือกโครงการจากทะเบียนโครงการ", "Pick from the project register")} required
+            <Field label={t("ชื่อโครงการ", "Project name")} required
                 hint={<>{t("โครงการที่บริษัทของคุณลงทะเบียนไว้ ระบบจะเติมชื่อโครงการ จังหวัด อำเภอ และเอกสารที่ต้องการให้", "Your company's registered projects; name, location and documents are filled in")} · <Link className="underline" to="/app/tor-projects">{t("ลงทะเบียนโครงการใหม่", "Register a new project")}</Link></>}>
                 <Select value={projectId} onChange={(e) => pickProject(e.target.value)}>
-                  <option value="" disabled>{t("— เลือกโครงการ —", "— Choose a project —")}</option>
+                  <option value="" disabled>{myProjects.length ? t("— เลือกโครงการที่ลงทะเบียนไว้ —", "— Choose a registered project —") : t("ยังไม่มีโครงการที่ลงทะเบียน", "No registered project yet")}</option>
                   {myProjects.map((x) => <option key={x.id} value={x.id}>{x.project_name}{x.province ? ` · ${x.province}` : ""}</option>)}
                   {fromRegister && !myProjects.some((x) => x.id === projectId) && <option value={projectId}>{p.project_name}</option>}
-                  <option value={MANUAL}>{t("โครงการไม่อยู่ในรายการ (กรอกเอง)", "Not in the list (type it in)")}</option>
                 </Select>
               </Field>
-            )}
-            <Field label={t("ชื่อโครงการ", "Project name")} required hint={fromRegister ? t("ดึงจากทะเบียนโครงการ", "From the project register") : undefined}>
-              <Input value={p.project_name ?? ""} maxLength={500} readOnly={fromRegister} className={fromRegister ? "bg-slate-50" : undefined} onChange={(e) => setP({ ...p, project_name: e.target.value })} />
-            </Field>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label={t("เลขโครงการ", "Project no.")} hint={t("กรอกเลขโครงการ หรือ e-GP อย่างน้อย 1 ช่อง", "Project no. or e-GP no. required")}><Input value={p.project_no ?? ""} maxLength={100} onChange={(e) => setP({ ...p, project_no: e.target.value })} /></Field>
               <Field label={t("เลข e-GP", "e-GP no.")}><Input value={p.egp_no ?? ""} maxLength={100} onChange={(e) => setP({ ...p, egp_no: e.target.value })} /></Field>

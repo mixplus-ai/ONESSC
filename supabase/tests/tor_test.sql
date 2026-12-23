@@ -29,6 +29,11 @@ update public.profiles set company_id = '4e000000-0000-0000-0000-000000000002', 
  where email = 'torcust2@ssc.test';
 insert into public.products (id, name, slug, is_published) values ('4e100000-0000-0000-0000-000000000001', 'Panel X', 'tor-panel-x', true);
 insert into public.product_variants (id, product_id, sku, name) values ('4e200000-0000-0000-0000-000000000001', '4e100000-0000-0000-0000-000000000001', 'TOR-PX-620', '620W');
+-- registered projects (Dec 23: a request must pick one)
+insert into public.tor_projects (id, project_name, province, company_id) values
+  ('4e310000-0000-0000-0000-000000000001', 'โครงการติดตั้งโซลาร์เซลล์ อบต.บ้านนา ปี 2569', 'ขอนแก่น', '4e000000-0000-0000-0000-000000000001'),
+  ('4e310000-0000-0000-0000-000000000002', 'โครงการติดตั้งโซลาร์เซลล์ อบต. บ้านนา ปี 2570', 'ขอนแก่น', '4e000000-0000-0000-0000-000000000002'),
+  ('4e310000-0000-0000-0000-000000000009', 'โครงการลบได้', 'ชลบุรี', '4e000000-0000-0000-0000-000000000001');
 update public.tor_settings set admin_emails = '{central@ssc.test}', email_enabled = true;
 
 do $$ begin
@@ -51,8 +56,8 @@ end $$;
 
 -- customer 1: draft → items → docs → submit
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a05', true);
-insert into public.tor_registrations (id, client_token, project_name, project_no, egp_no, agency, province, status, reg_no, applicant_name)
-values ('4e300000-0000-0000-0000-000000000001', '4e900000-0000-0000-0000-000000000001', 'โครงการติดตั้งโซลาร์เซลล์ อบต.บ้านนา ปี 2569',
+insert into public.tor_registrations (id, project_id, client_token, project_name, project_no, egp_no, agency, province, status, reg_no, applicant_name)
+values ('4e300000-0000-0000-0000-000000000001', '4e310000-0000-0000-0000-000000000001', '4e900000-0000-0000-0000-000000000001', 'โครงการติดตั้งโซลาร์เซลล์ อบต.บ้านนา ปี 2569',
         'P-69/001', '69019000001', 'อบต.บ้านนา', 'ขอนแก่น', 'approved', 'TOR-2099-000001', 'Forged');
 do $$
 declare r record;
@@ -117,8 +122,8 @@ end $$;
 
 -- customer 2: same project no. + near-identical name → duplicate warnings, not rejected
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0a06', true);
-insert into public.tor_registrations (id, project_name, project_no, agency, province)
-values ('4e300000-0000-0000-0000-000000000002', 'โครงการติดตั้งโซลาร์เซลล์ อบต. บ้านนา ปี 2570', 'p 69-001', 'อบต.บ้านนา', 'ขอนแก่น');
+insert into public.tor_registrations (id, project_id, project_name, project_no, agency, province)
+values ('4e300000-0000-0000-0000-000000000002', '4e310000-0000-0000-0000-000000000002', 'โครงการติดตั้งโซลาร์เซลล์ อบต. บ้านนา ปี 2570', 'p 69-001', 'อบต.บ้านนา', 'ขอนแก่น');
 insert into public.tor_registration_items (registration_id, product_name, qty, watt_per_unit) values ('4e300000-0000-0000-0000-000000000002', 'Panel', 10, 550);
 insert into public.tor_doc_requests (registration_id, doc_type_id) select '4e300000-0000-0000-0000-000000000002', id from public.tor_doc_types where code = 'MAF';
 do $$
@@ -395,6 +400,12 @@ values ('4e300000-0000-0000-0000-000000000009', 'โครงการลบไ�
 insert into public.tor_registration_items (registration_id, product_name, qty, watt_per_unit) values ('4e300000-0000-0000-0000-000000000009', 'Panel', 1, 500);
 insert into public.tor_doc_requests (registration_id, doc_type_id) select '4e300000-0000-0000-0000-000000000009', id from public.tor_doc_types where code = 'MAF';
 do $$ begin
+  begin
+    perform public.tor_submit('4e300000-0000-0000-0000-000000000009');
+    assert false, 'submit without a registered project must fail';
+  exception when check_violation then null; end;
+  update public.tor_registrations set project_id = '4e310000-0000-0000-0000-000000000009', project_name = 'typed' where id = '4e300000-0000-0000-0000-000000000009';
+  assert (select project_name from public.tor_registrations where id = '4e300000-0000-0000-0000-000000000009') = 'โครงการลบได้', 'name follows the project';
   perform public.tor_submit('4e300000-0000-0000-0000-000000000009');
   assert public.tor_can_withdraw('4e300000-0000-0000-0000-000000000009'), 'queued = can delete';
   begin
