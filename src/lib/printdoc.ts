@@ -124,9 +124,26 @@ export async function openPrintDoc(doc: PrintDoc, prepared?: Window | null) {
   const w = prepared === undefined ? preparePrintWindow() : prepared;
   if (!w || w.closed) return;
   const html = await printHtml(doc);
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
+  showHtmlIn(w, html);
+}
+
+/**
+ * Put a full HTML page into a window opened earlier (in the click).
+ * iPad / iPhone Safari often leaves an about:blank tab white when it is filled with document.write after an
+ * await, so the page is loaded from a Blob URL instead; <base> keeps relative image / logo paths working.
+ * document.write stays as the fallback.
+ */
+export function showHtmlIn(w: Window, html: string) {
+  const withBase = html.includes("<base ") ? html : html.replace(/<head>/i, `<head><base href="${location.origin}/">`);
+  try {
+    const url = URL.createObjectURL(new Blob(["\ufeff" + withBase], { type: "text/html;charset=utf-8" }));
+    w.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch {
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  }
   w.focus();
 }
 
