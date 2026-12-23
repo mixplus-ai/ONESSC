@@ -22,6 +22,7 @@ export interface TorRegistration {
   company_tax_id: string | null;
   sales_member_id: string | null;
   sales_name: string | null;
+  project_id?: string | null;
   sppm_status: TorSppm | null;
   sppm_sent_at: string | null;
   sppm_decided_at: string | null;
@@ -432,10 +433,17 @@ export interface TorProject {
   contact_name: string | null;
   contact_phone: string | null;
   sales_member_id: string | null;
+  company_id: string | null;
   doc_type_ids: string[];
   other_docs: string[];
   created_by: string | null;
   created_name: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** A customer's own registered project (tor_my_projects RPC — safe columns only). */
+export interface TorMyProject {
+  id: string; project_name: string; province: string | null; district: string | null; details: string | null;
+  sales_member_id: string | null; doc_type_ids: string[]; other_docs: string[]; created_at: string;
 }

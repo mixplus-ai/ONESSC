@@ -50,5 +50,33 @@ do $$ begin assert (select note from public.tor_projects where id = '4e900000-00
 delete from public.tor_projects where id = '4e900000-0000-0000-0000-000000000001';
 do $$ begin assert (select count(*) from public.tor_projects) = 0, 'admin deletes'; end $$;
 
+-- Migration 93: link to customer company; customer sees only own company's projects and links only those
+reset role;
+insert into public.companies (id, tax_id, name) values
+  ('4e910000-0000-0000-0000-000000000001', '4444444444444', 'TP Cust Co'),
+  ('4e910000-0000-0000-0000-000000000002', '5555555555555', 'TP Other Co');
+update public.profiles set company_id = '4e910000-0000-0000-0000-000000000001', company_status = 'approved' where email = 'tpcust@ssc.test';
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0b01', true);
+insert into public.tor_projects (id, project_name, province, company_id, note, contact_name) values
+  ('4e900000-0000-0000-0000-000000000011', 'โครงการของลูกค้า', 'ลำปาง', '4e910000-0000-0000-0000-000000000001', 'secret note', 'คุณลับ'),
+  ('4e900000-0000-0000-0000-000000000012', 'โครงการบริษัทอื่น', 'ลำปาง', '4e910000-0000-0000-0000-000000000002', null, null),
+  ('4e900000-0000-0000-0000-000000000013', 'โครงการยังไม่ผูกบริษัท', 'ลำปาง', null, null, null);
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000e0b04', true);
+do $$
+declare v uuid;
+begin
+  assert (select count(*) from public.tor_my_projects()) = 1, 'customer sees own company project only';
+  assert (select project_name from public.tor_my_projects()) = 'โครงการของลูกค้า', 'right project';
+  assert (select count(*) from public.tor_projects) = 0, 'table itself still hidden';
+  insert into public.tor_registrations (project_id, project_name) values ('4e900000-0000-0000-0000-000000000011', 'โครงการของลูกค้า') returning id into v;
+  assert (select project_id from public.tor_registrations where id = v) = '4e900000-0000-0000-0000-000000000011', 'linked own project';
+  begin
+    update public.tor_registrations set project_id = '4e900000-0000-0000-0000-000000000012' where id = v;
+    assert false, 'other company project must fail';
+  exception when insufficient_privilege then null; end;
+  update public.tor_registrations set project_id = null where id = v;  -- unlink / manual entry still fine
+end $$;
+
 rollback;
 select 'ALL TOR PROJECT TESTS PASSED';

@@ -11,7 +11,7 @@ type Member = { id: string; full_name: string; department: string | null };
 type Draft = Omit<TorProject, "id" | "created_by" | "created_name" | "created_at" | "updated_at">;
 const EMPTY: Draft = {
   project_name: "", province: "", district: "", details: "", note: "", coord_company: "", contact_name: "", contact_phone: "",
-  sales_member_id: null, doc_type_ids: [], other_docs: [],
+  sales_member_id: null, company_id: null, doc_type_ids: [], other_docs: [],
 };
 
 /** Two projects are the same work when their names match ≥ threshold and they are not in different provinces. */
@@ -113,6 +113,7 @@ export default function TorProjects() {
       <div className="min-w-0 basis-56 text-sm">
         <p className="text-xs text-slate-500">{t("บริษัท / ผู้ประสานงาน", "Coordinator")}</p>
         <p className="text-navy-900">{r.coord_company || "-"}</p>
+        {r.company_id && <Badge tone="green">{t("ลูกค้าเลือกขอเอกสารได้", "Customer can request docs")}</Badge>}
         {(r.contact_name || r.contact_phone) && <p className="text-xs text-slate-600">{[r.contact_name, r.contact_phone].filter(Boolean).join(" · ")}</p>}
       </div>
       <div className="min-w-0 basis-40 text-sm">
@@ -191,7 +192,7 @@ export default function TorProjects() {
 const pick = (r: TorProject): Draft => ({
   project_name: r.project_name, province: r.province ?? "", district: r.district ?? "", details: r.details ?? "", note: r.note ?? "",
   coord_company: r.coord_company ?? "", contact_name: r.contact_name ?? "", contact_phone: r.contact_phone ?? "",
-  sales_member_id: r.sales_member_id, doc_type_ids: r.doc_type_ids ?? [], other_docs: r.other_docs ?? [],
+  sales_member_id: r.sales_member_id, company_id: r.company_id, doc_type_ids: r.doc_type_ids ?? [], other_docs: r.other_docs ?? [],
 });
 
 function ProjectForm({ init, rows, th, types, members, onClose, onSaved }: {
@@ -220,7 +221,7 @@ function ProjectForm({ init, rows, th, types, members, onClose, onSaved }: {
     const body = {
       project_name: name, province: clean(d.province), district: clean(d.district), details: clean(d.details), note: clean(d.note),
       coord_company: clean(d.coord_company), contact_name: clean(d.contact_name), contact_phone: clean(d.contact_phone),
-      sales_member_id: d.sales_member_id, doc_type_ids: d.doc_type_ids, other_docs: other,
+      sales_member_id: d.sales_member_id, company_id: d.company_id, doc_type_ids: d.doc_type_ids, other_docs: other,
     };
     setBusy(true); setErr(null);
     const { error } = init.id
@@ -267,9 +268,12 @@ function ProjectForm({ init, rows, th, types, members, onClose, onSaved }: {
         <Field label={t("หมายเหตุ", "Note")}>
           <Textarea rows={2} maxLength={2000} value={d.note ?? ""} onChange={(e) => set({ note: e.target.value })} />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label={t("บริษัทผู้ประสานงาน", "Coordinating company")}>
-            <Input value={d.coord_company ?? ""} maxLength={300} onChange={(e) => set({ coord_company: e.target.value })} />
+        <div className="grid gap-4 sm:grid-cols-3 sm:items-start">
+          <Field label={t("บริษัทผู้ประสานงาน (ลูกค้า)", "Coordinating company (customer)")}
+            hint={d.company_id ? t("ผูกกับบริษัทลูกค้าแล้ว ลูกค้าบริษัทนี้จะเลือกโครงการนี้ตอนขอเอกสารรับรองได้", "Linked: this customer can pick the project when requesting documents")
+              : t("ค้นหาจากบริษัทลูกค้าในระบบ เพื่อให้ลูกค้าเลือกโครงการนี้ตอนขอเอกสารรับรองได้ (พิมพ์ชื่ออื่นได้)", "Search customer companies so they can pick this project (free text allowed)")}>
+            <CompanyPick name={d.coord_company ?? ""} linked={!!d.company_id}
+              onChange={(name, id) => set({ coord_company: name, company_id: id })} />
           </Field>
           <Field label={t("บุคคลประสานงาน", "Contact person")}>
             <Input value={d.contact_name ?? ""} maxLength={200} onChange={(e) => set({ contact_name: e.target.value })} />
@@ -306,5 +310,41 @@ function ProjectForm({ init, rows, th, types, members, onClose, onSaved }: {
         </fieldset>
       </div>
     </Modal>
+  );
+}
+
+/** Type to search customer companies (name / tax ID); picking links company_id, typing frees it. */
+function CompanyPick({ name, linked, onChange }: { name: string; linked: boolean; onChange: (name: string, id: string | null) => void }) {
+  const { t } = useT();
+  const [hits, setHits] = useState<{ id: string; name: string; tax_id: string }[]>([]);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const q = name.trim();
+    if (linked || q.length < 2) { setHits([]); return; }
+    const h = setTimeout(async () => {
+      const like = `%${q.replace(/[%_,()]/g, " ")}%`;
+      const { data } = await supabase.from("companies").select("id, name, tax_id").or(`name.ilike.${like},tax_id.ilike.${like}`).order("name").limit(8);
+      setHits((data ?? []) as { id: string; name: string; tax_id: string }[]);
+    }, 250);
+    return () => clearTimeout(h);
+  }, [name, linked]);
+  return (
+    <div className="relative">
+      <Input value={name} maxLength={300} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => { onChange(e.target.value, null); setOpen(true); }}
+        className={linked ? "ring-2 ring-emerald-400" : undefined} placeholder={t("พิมพ์ชื่อบริษัท หรือเลขผู้เสียภาษี", "Company name or tax ID")} />
+      {open && hits.length > 0 && (
+        <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg bg-white py-1 shadow-lg ring-1 ring-slate-200">
+          {hits.map((c) => (
+            <li key={c.id}>
+              <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-navy-50"
+                onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(c.name, c.id); setOpen(false); }}>
+                <span className="block text-navy-900">{c.name}</span><span className="text-xs text-slate-500">{c.tax_id}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

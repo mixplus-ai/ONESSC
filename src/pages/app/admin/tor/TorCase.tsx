@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, Field, Input, Loading, Modal, Select, Textarea } from "../../../../components/ui";
 import { DistrictSelect, DocList, FileList, InfoGrid, ItemsTable, Section, StageBadge, StatusBadge, Timeline } from "../../../../components/tor/TorPieces";
@@ -212,6 +213,7 @@ export function TorCase({ id, view, onClose, onChanged }: { id: string; view?: s
             </div>
           ) : (
             <InfoGrid rows={[
+              [t("ทะเบียนโครงการ", "Project register"), r.project_id ? <Link to="/app/admin/tor-projects" className="text-navy-700 underline">{t("ดึงจากทะเบียนโครงการ", "From the project register")}</Link> : t("ลูกค้ากรอกเอง", "Typed by customer")],
               [t("หน่วยงาน", "Agency"), r.agency], [t("เลขโครงการ", "Project no."), r.project_no], [t("เลข e-GP", "e-GP no."), r.egp_no], [t("เลข TOR", "TOR no."), r.tor_no],
               [t("ที่ตั้ง", "Location"), [r.subdistrict, r.district, r.province].filter(Boolean).join(" · ")], [t("ขนาดโครงการ", "Project size"), r.project_size_kwp != null ? fmtKwp(r.project_size_kwp) : null],
               [t("รายละเอียด", "Details"), r.details], [t("บันทึกการตรวจ", "Review note"), r.review_note],
