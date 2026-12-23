@@ -9,7 +9,7 @@ import { Alert, Button, cx, Spinner, Textarea } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import {
   ATMOCE_DESC, ATMOCE_SKUS, BOM_GROUP, CNI_DEFAULT, HOME_DEFAULT, INVERTER_W, batteryKwh, calcCni, calcHome,
-  type BomGroup, type BomResult, type CniInput, type HomeInput,
+  panelWatt, type BomGroup, type BomResult, type CniInput, type HomeInput,
 } from "../../lib/atmoce";
 import { formatBaht, formatQty, usePricing } from "../../lib/catalog";
 import { errorMessage, supabase } from "../../lib/supabase";
@@ -36,6 +36,7 @@ interface DbVariant {
   special_ends_at?: string | null;
   products: { name: string; slug: string; cover_url: string | null; images: string[] | null } | null;
 }
+interface PanelVariant extends DbVariant { watt: number | null; brand: string }
 interface Row { g: BomGroup; sku: string; q: number; note: string; v?: DbVariant; price: number | null; total: number }
 
 const KEY = "onessc.atmoce-bom.v1";
@@ -77,6 +78,40 @@ function useAtmoceVariants() {
   return list;
 }
 
+/** Solar panels sold on the website (category แผง / panel / module), with wattage read from specs or the code. */
+function usePanelVariants() {
+  const [list, setList] = useState<PanelVariant[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { data: cats } = await supabase.from("product_categories").select("id, name, slug, parent_id");
+      const all = (cats ?? []) as { id: string; name: string; slug: string; parent_id: string | null }[];
+      const top = all.filter((c) => /แผง|panel|module/i.test(c.name + " " + c.slug)).map((c) => c.id);
+      const ids = new Set(top);
+      for (let k = 0; k < 3; k++) for (const c of all) if (c.parent_id && ids.has(c.parent_id)) ids.add(c.id);
+      if (!ids.size) return alive && setList([]);
+      const { data: prods } = await supabase.from("products").select("id, name, specs, brands(name)").in("category_id", [...ids]);
+      const pm = new Map(((prods ?? []) as unknown as { id: string; name: string; specs: { label: string; value: string }[] | null; brands: { name: string } | null }[]).map((p) => [p.id, p]));
+      if (!pm.size) return alive && setList([]);
+      const { data: vs } = await supabase
+        .from("product_variants")
+        .select("id, sku, name, specs, unit, base_price, show_price, special_price, special_ends_at, is_active, product_id, products(name, slug, cover_url, images)")
+        .in("product_id", [...pm.keys()]);
+      const out = ((vs ?? []) as unknown as (DbVariant & { is_active: boolean; product_id: string; specs: { label: string; value: string }[] | null })[])
+        .filter((v) => v.is_active !== false)
+        .map((v) => {
+          const p = pm.get(v.product_id);
+          const watt = panelWatt({ sku: v.sku, name: v.name, specs: v.specs, product: p?.name }) ?? panelWatt({ sku: "", specs: p?.specs ?? [] });
+          return { ...v, watt, brand: p?.brands?.name ?? "" };
+        })
+        .sort((a, b) => a.brand.localeCompare(b.brand) || (a.watt ?? 0) - (b.watt ?? 0) || a.sku.localeCompare(b.sku));
+      if (alive) setList(out);
+    })().catch(() => alive && setList([]));
+    return () => { alive = false; };
+  }, []);
+  return list;
+}
+
 export default function AtmoceBom() {
   const { profile, session } = useAuth();
   const nav = useNavigate();
@@ -91,14 +126,27 @@ export default function AtmoceBom() {
   useEffect(() => { document.title = "คำนวณ BOM และ BOQ โซลาร์ ATMOCE"; }, []);
 
   const variants = useAtmoceVariants();
-  const bySku = useMemo(() => new Map((variants ?? []).map((v) => [norm(v.sku), v])), [variants]);
-  const { price, gate } = usePricing(variants ?? []);
+  const panels = usePanelVariants();
+  const allVariants = useMemo(() => [...(variants ?? []), ...(panels ?? [])], [variants, panels]);
+  const bySku = useMemo(() => new Map(allVariants.map((v) => [norm(v.sku), v as DbVariant])), [allVariants]);
+  const { price, gate } = usePricing(allVariants);
 
   // ---- result of the active tab (formula, or the list the user edited) ----
   const T = S[tab];
   const calc: BomResult = tab === "home" ? calcHome(S.home.i) : calcCni(S.cni.i);
+  const pickedPanel = (s: State, t: Tab) => {
+    const i = s[t].i;
+    return i.pm === "product" && i.pv ? (panels ?? []).find((p) => p.id === i.pv) : undefined;
+  };
+  // the formula list, with the picked panel (qty = จำนวนแผง) on top
+  const formulaRows = (s: State, t: Tab) => {
+    const r = t === "home" ? calcHome(s.home.i) : calcCni(s.cni.i);
+    const pv = pickedPanel(s, t);
+    return pv && !r.only && s[t].i.n > 0 ? [{ g: "p" as BomGroup, sku: pv.sku, q: s[t].i.n, note: `ตามจำนวนแผง${pv.watt ? ` · ${pv.watt} W` : ""}` }, ...r.rows] : r.rows;
+  };
+  const base = formulaRows(S, tab);
   const custom = !!T.c;
-  const rows: Row[] = (T.c ? T.c.map((x) => ({ g: (calc.rows.some((r) => r.sku === x.sku) ? calc.rows.find((r) => r.sku === x.sku)!.g : "x") as BomGroup, sku: x.sku, q: x.q, note: calc.rows.some((r) => r.sku === x.sku) ? "" : "เพิ่มเอง" })) : calc.rows)
+  const rows: Row[] = (T.c ? T.c.map((x) => ({ g: (base.find((r) => r.sku === x.sku)?.g ?? "x") as BomGroup, sku: x.sku, q: x.q, note: base.some((r) => r.sku === x.sku) ? "" : "เพิ่มเอง" })) : base)
     .map((r) => {
       const v = bySku.get(norm(r.sku));
       const p = v ? price(v, r.q).price : null;
@@ -114,8 +162,8 @@ export default function AtmoceBom() {
     setS((s) => ({ ...s, [tab]: { ...s[tab], i: { ...s[tab].i, ...patch } } }));
   const editList = (fn: (c: Line[]) => Line[]) =>
     setS((s) => {
-      const base = s[tab].c ?? (tab === "home" ? calcHome(s.home.i) : calcCni(s.cni.i)).rows.map((r) => ({ sku: r.sku, q: r.q }));
-      return { ...s, [tab]: { ...s[tab], c: fn(base.map((x) => ({ ...x }))) } };
+      const cur = s[tab].c ?? formulaRows(s, tab).map((r) => ({ sku: r.sku, q: r.q }));
+      return { ...s, [tab]: { ...s[tab], c: fn(cur.map((x) => ({ ...x }))) } };
     });
   const backToFormula = () => setS((s) => ({ ...s, [tab]: { ...s[tab], c: null } }));
 
@@ -127,7 +175,8 @@ export default function AtmoceBom() {
     const i = S[tab].i as HomeInput & CniInput;
     const p: string[] = [tab === "home" ? "งานบ้าน" : "งานโรงงาน/อาคาร (C&I)"];
     if (tab === "home") p.push(i.inv === "mi500" ? "MI-500" : "MI-1250");
-    if (!calc.only) p.push(`แผง ${f2(i.wp)} Wp x ${f2(i.n)} แผง (${f2(calc.dc)} kWp)`);
+    const pv = pickedPanel(S, tab);
+    if (!calc.only) p.push(`แผง${pv ? ` ${pv.sku}` : ""} ${f2(i.wp)} Wp x ${f2(i.n)} แผง (${f2(calc.dc)} kWp)`);
     p.push(tab === "home" ? `${i.ph} เฟส` : "3 เฟส");
     const kwh = batteryKwh(rows);
     p.push(kwh ? `แบตเตอรี่ ${f2(kwh)} kWh` : "ไม่มีแบตเตอรี่");
@@ -208,7 +257,7 @@ export default function AtmoceBom() {
               <p className="mt-1 text-slate-500">เลือกตามการใช้งาน ระบบจะคิดรายการอุปกรณ์ที่ต้องใช้ให้ทันที ราคาตามรหัสสินค้าในเว็บ ไม่รวม VAT</p>
             </header>
             <div className="grid gap-5">
-              {tab === "home" ? <HomeForm i={S.home.i} set={setInput} /> : <CniForm i={S.cni.i} set={setInput} />}
+              {tab === "home" ? <HomeForm i={S.home.i} set={setInput} panels={panels} /> : <CniForm i={S.cni.i} set={setInput} panels={panels} />}
               <Card>
                 <h2 className="text-lg font-semibold text-navy-900">รายการอุปกรณ์</h2>
                 <ItemList rows={rows} loading={!variants} gate={gate} onQty={(k, q) => editList((c) => { c[k].q = q; return c; })} onRemove={(k) => editList((c) => c.filter((_, j) => j !== k))} />
@@ -370,11 +419,40 @@ function Toggle({ label, hint, value, onChange }: { label: string; hint: string;
   );
 }
 
-function SizeFields({ i, set }: { i: { wp: number; n: number; o3: boolean }; set: (p: { wp?: number; n?: number }) => void }) {
+type SizeInput = { wp: number; n: number; o3: boolean; pm?: "custom" | "product"; pv?: string | null };
+function SizeFields({ i, set, panels }: { i: SizeInput; set: (p: Partial<SizeInput>) => void; panels: PanelVariant[] | null }) {
   const kwp = +((i.wp * i.n) / 1000).toFixed(2);
   const [kw, setKw] = useState<string | null>(null);
   if (i.o3) return <p className="text-sm text-slate-500 sm:col-span-2">คิดเฉพาะแบตเตอรี่ ใช้กับแผงและอินเวอร์เตอร์ยี่ห้ออื่น</p>;
+  const mode = i.pm ?? "custom";
+  const picked = (panels ?? []).find((p) => p.id === i.pv);
+  const brands = [...new Set((panels ?? []).map((p) => p.brand || "อื่น ๆ"))];
   return (
+    <>
+    <Seg label="แผงโซลาร์" value={mode} options={[["custom", "ใส่กำลังวัตต์เอง"], ["product", "เลือกแผงจากสินค้าในเว็บ"]]} onChange={(pm) => set({ pm })} />
+    {mode === "product" && (
+      <div className="grid gap-1.5 text-sm font-medium text-slate-700 sm:col-span-2">
+        เลือกแผงโซลาร์
+        {!panels ? (
+          <p className="flex items-center gap-2 text-slate-500"><Spinner className="h-4 w-4" /> กำลังโหลดแผงจากสินค้าในเว็บ</p>
+        ) : !panels.length ? (
+          <p className="text-slate-500">ยังไม่มีแผงโซลาร์ในหมวดสินค้าของเว็บ ใส่กำลังวัตต์เองแทนได้</p>
+        ) : (
+          <select value={i.pv ?? ""} onChange={(e) => { const v = panels.find((p) => p.id === e.target.value); set({ pv: v?.id ?? null, ...(v?.watt ? { wp: v.watt } : {}) }); }}
+            className="h-11 rounded-lg border-0 px-3 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-navy-600">
+            <option value="">— เลือกรุ่นแผง —</option>
+            {brands.map((b) => (
+              <optgroup key={b} label={b}>
+                {panels.filter((p) => (p.brand || "อื่น ๆ") === b).map((p) => (
+                  <option key={p.id} value={p.id}>{[p.products?.name, p.sku].filter(Boolean).join(" · ")}{p.watt ? ` (${p.watt} W)` : ""}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        )}
+        {picked && <span className="text-xs font-normal text-slate-500">แผงรุ่นนี้จะถูกเพิ่มในรายการตามจำนวนแผง{picked.watt ? "" : " · ไม่พบกำลังวัตต์ของรุ่นนี้ในระบบ กรุณาใส่กำลังแผงเอง"}</span>}
+      </div>
+    )}
     <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
       <Num label="จำนวนแผง" value={i.n} onChange={(n) => set({ n })} />
       <label className="grid gap-1.5 text-sm font-medium text-slate-700">กำลังแผง (Wp)
@@ -386,17 +464,18 @@ function SizeFields({ i, set }: { i: { wp: number; n: number; o3: boolean }; set
           onBlur={() => setKw(null)} className="h-11 rounded-lg border-0 px-3 ring-1 ring-slate-300 focus:ring-2 focus:ring-navy-600" />
       </label>
     </div>
+    </>
   );
 }
 
-function HomeForm({ i, set }: { i: HomeInput; set: (p: Partial<HomeInput>) => void }) {
+function HomeForm({ i, set, panels }: { i: HomeInput; set: (p: Partial<HomeInput>) => void; panels: PanelVariant[] | null }) {
   return (
     <>
       <Card>
         <h2 className="text-lg font-semibold text-navy-900">ขนาดระบบ</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Seg label="รุ่นไมโครอินเวอร์เตอร์" value={i.inv} options={[["mi500", "MI-500 (1 แผง/ตัว)"], ["mi1250", "MI-1250 (2 แผง/ตัว)"]]} onChange={(inv) => set({ inv })} />
-          <SizeFields i={i} set={set} />
+          <SizeFields i={i} set={set} panels={panels} />
           <Seg label="ระบบไฟ" value={i.ph} options={[["1", "1 เฟส"], ["3", "3 เฟส"]]} onChange={(ph) => set({ ph })} />
         </div>
       </Card>
@@ -416,13 +495,13 @@ function HomeForm({ i, set }: { i: HomeInput; set: (p: Partial<HomeInput>) => vo
   );
 }
 
-function CniForm({ i, set }: { i: CniInput; set: (p: Partial<CniInput>) => void }) {
+function CniForm({ i, set, panels }: { i: CniInput; set: (p: Partial<CniInput>) => void; panels: PanelVariant[] | null }) {
   return (
     <>
       <Card>
         <h2 className="text-lg font-semibold text-navy-900">ขนาดระบบ</h2>
         <p className="mt-1 text-sm text-slate-500">ใช้ MI-1250 (2 แผงต่อ 1 ตัว) ระบบ 3 เฟส</p>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2"><SizeFields i={i} set={set} /></div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2"><SizeFields i={i} set={set} panels={panels} /></div>
       </Card>
       <Card>
         <h2 className="text-lg font-semibold text-navy-900">แบตเตอรี่และอุปกรณ์เสริม</h2>
@@ -523,7 +602,7 @@ function Summary({ total, gate, calc, ppw, unpriced, count, children }: { total:
       <p className="mt-1 flex justify-between text-sm"><span>จำนวนรายการ</span><b>{count} รายการ</b></p>
       {gate === "ok" && unpriced > 0 && <p className="mt-2 text-xs text-amber-700">{unpriced} รายการยังไม่มีราคาในระบบ ไม่ได้รวมในยอดนี้</p>}
       <ContactSalesNote className="mt-3" />
-      <p className="mt-3 text-xs text-slate-500">ราคาเฉพาะอุปกรณ์ตามรายการ ไม่รวมแผง โครงสร้าง ค่าติดตั้ง และค่าขนส่ง ราคาสุดท้ายยืนยันในใบเสนอราคา</p>
+      <p className="mt-3 text-xs text-slate-500">ราคาเฉพาะรายการที่แสดง (รวมแผงเมื่อเลือกแผงจากสินค้าในเว็บ) ไม่รวมโครงสร้าง ค่าติดตั้ง และค่าขนส่ง ราคาสุดท้ายยืนยันในใบเสนอราคา</p>
       {children && <div className="mt-4">{children}</div>}
     </Card>
   );
@@ -598,6 +677,7 @@ function Formula() {
       ["Backup", "MU100S (1 เฟส) หรือ MU100T (3 เฟส) 1 ตัว ถ้าใช้ Combiner Pro ไม่ต้องเพิ่ม"],
       ["แบตกับ PV ยี่ห้ออื่น", "คิดเฉพาะแบต แบต 7 kWh เพิ่มชุด MA-ESSKits, แบต 16 kWh ใช้ CT 2 ชุดต่อ SCU"],
       ["EV Charger", "MEV-7K-S สำหรับ 1 เฟส, MEV-11K-T สำหรับ 3 เฟสและ C&I"],
+      ["แผงโซลาร์", "ใส่กำลังวัตต์เอง หรือเลือกแผงจากสินค้าในเว็บ (ใช้กำลังวัตต์ของรุ่นนั้น และเพิ่มแผงในรายการตามจำนวนแผง)"],
       ["กำลังไฟ", "DC = Wp x จำนวนแผง, AC = 0.5 kW ต่อแผง (MI-500) หรือ 0.625 kW ต่อแผง (MI-1250)"],
       ["ราคา", "ดึงจากราคาสินค้าในเว็บตามรหัสสินค้า (ราคาโปรโมชั่น / ราคาบริษัท / ราคาตามจำนวน) ไม่รวม VAT"],
     ]],

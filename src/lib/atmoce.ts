@@ -43,8 +43,9 @@ export const ATMOCE_SKUS: [sku: string, desc: string][] = [
 ];
 export const ATMOCE_DESC = new Map(ATMOCE_SKUS);
 
-export type BomGroup = "m" | "b" | "c" | "o" | "e" | "x";
+export type BomGroup = "p" | "m" | "b" | "c" | "o" | "e" | "x";
 export const BOM_GROUP: Record<BomGroup, string> = {
+  p: "แผงโซลาร์",
   m: "ระบบหลัก",
   b: "แบตเตอรี่",
   c: "แบตเตอรี่ C&I",
@@ -68,6 +69,9 @@ export interface HomeInput {
   ev: number;
   bk: boolean;
   o3: boolean;
+  /** panel: typed wattage ("custom") or a panel product picked from the website ("product" + variant id) */
+  pm?: "custom" | "product";
+  pv?: string | null;
 }
 export interface CniInput {
   wp: number;
@@ -77,6 +81,8 @@ export interface CniInput {
   w: "15" | "20" | "25";
   ev: number;
   o3: boolean;
+  pm?: "custom" | "product";
+  pv?: string | null;
 }
 
 export const HOME_DEFAULT: HomeInput = { inv: "mi500", wp: 630, n: 16, ph: "1", kwh: 0, bt: "7k", cb: "standard", w: "15", ev: 0, bk: false, o3: false };
@@ -163,3 +169,20 @@ export const batteryKwh = (rows: { sku: string; q: number }[]) =>
 
 /** Watts per inverter, for ราคาต่อวัตต์ of the inverter line. */
 export const INVERTER_W: Record<string, number> = { "MI-500": 500, "MI-1250": 1250 };
+
+/** Wattage of a solar panel SKU: from a spec like "กำลังไฟ 630 W", else a 300–800 number in the SKU / name ("LR7-72HVH-630M"). */
+export function panelWatt(v: { sku: string; name?: string | null; specs?: { label: string; value: string }[] | null; product?: string | null }): number | null {
+  for (const sp of v.specs ?? []) {
+    if (/กำลัง|power|watt|pmax|wp/i.test(sp.label)) {
+      const m = String(sp.value).replace(/,/g, "").match(/\d{3,4}(\.\d+)?/);
+      if (m && +m[0] >= 100 && +m[0] <= 1000) return +m[0];
+    }
+  }
+  for (const t of [v.sku, v.name ?? "", v.product ?? ""]) {
+    const w = t.match(/(\d{3,4})\s*W(p)?\b/i);
+    if (w && +w[1] >= 100 && +w[1] <= 1000) return +w[1];
+    const all = [...t.matchAll(/\d{3}/g)].map((m) => +m[0]).filter((n) => n >= 300 && n <= 800);
+    if (all.length) return all[all.length - 1];
+  }
+  return null;
+}
