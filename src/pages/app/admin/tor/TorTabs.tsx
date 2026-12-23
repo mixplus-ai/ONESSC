@@ -45,7 +45,7 @@ export function LookupTab({ onOpen }: { onOpen?: (id: string) => void }) {
         <Input className="!w-full sm:!w-[28rem]" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("พิมพ์บางส่วนก็ได้: เลขโครงการ / e-GP / เลขทะเบียน TOR / ชื่อโครงการ / หน่วยงาน", "Any part: project no. / e-GP / TOR no. / project name / agency")} />
         <Button type="submit" loading={busy}>{t("ค้นหา", "Search")}</Button>
       </form>
-      <p className="text-xs text-slate-500">{t("แสดงเฉพาะข้อมูลที่จำเป็นต่อการตรวจว่าโครงการเคยลงทะเบียนแล้วหรือไม่ (ไม่แสดงผู้สมัคร สินค้า และไฟล์)", "Shows only what is needed to see whether a project is already registered (no applicant, products or files)")}</p>
+      <p className="text-xs text-slate-500">{t("เซลล์เห็นเฉพาะงานของลูกค้าที่ตัวเองดูแล (ผูกบัญชีกับเซลล์ในหน้าทีมงาน) · Admin / ผู้อนุมัติ เห็นทั้งหมด · ไม่แสดงผู้สมัคร สินค้า และไฟล์", "Sales see only their own customers' requests · Admin / Approver see all · no applicant, products or files")}</p>
       {err && <Alert>{err}</Alert>}
       {rows === null ? null : !rows.length ? (
         <Alert tone="green">{t("ไม่พบโครงการนี้ในระบบ ยังไม่เคยลงทะเบียน", "Not found: this project has not been registered")}</Alert>

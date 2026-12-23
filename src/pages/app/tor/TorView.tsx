@@ -52,7 +52,7 @@ export default function TorView() {
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <PageTitle
-        title={r.project_name || "TOR Project Registration"}
+        title={r.project_name || "ลงทะเบียนขอเอกสารรับรองโครงการ"}
         subtitle={<span className="font-mono">{r.reg_no ?? t("ฉบับร่าง", "Draft")}</span>}
         actions={<><LangToggle />{r.status === "draft" && <ButtonLink to={`/app/tor/${r.id}/edit`}>{t("แก้ไขต่อ", "Continue editing")}</ButtonLink>}<ButtonLink to="/app/tor" variant="secondary">{t("รายการของฉัน", "My registrations")}</ButtonLink>
           {canWithdraw(r) && <Button variant="ghost" className="text-red-600" onClick={remove} loading={busy}><TrashIcon className="h-4 w-4" />{t("ลบคำขอ", "Delete request")}</Button>}</>}

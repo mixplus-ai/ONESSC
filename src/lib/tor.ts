@@ -22,6 +22,7 @@ export interface TorRegistration {
   company_tax_id: string | null;
   sales_member_id: string | null;
   sales_name: string | null;
+  project_id?: string | null;
   sppm_status: TorSppm | null;
   sppm_sent_at: string | null;
   sppm_decided_at: string | null;
@@ -398,4 +399,51 @@ export async function loadNames(ids: (string | null | undefined)[]): Promise<Map
   const { data } = await supabase.rpc("tor_people", { p_ids: uniq });
   for (const p of (data ?? []) as { id: string; name: string }[]) m.set(p.id, p.name);
   return m;
+}
+
+// ---------------------------------------------------------------------------
+// Text similarity (same as SQL tor_norm + tor_similarity: Dice of character bigrams, Thai-safe)
+// ---------------------------------------------------------------------------
+export const torNorm = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9\u0E01-\u0E59]/g, "");
+function bigrams(x: string) {
+  const g = new Set<string>();
+  for (let i = 0; i < x.length - 1; i++) g.add(x.slice(i, i + 2));
+  return g;
+}
+export function torSimilarity(a: string | null | undefined, b: string | null | undefined) {
+  const x = torNorm(a), y = torNorm(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  if (x.length < 2 || y.length < 2) return 0;
+  const bx = bigrams(x), by = bigrams(y);
+  let common = 0;
+  for (const g of bx) if (by.has(g)) common++;
+  return Math.round((2 * common / (bx.size + by.size)) * 10000) / 10000;
+}
+
+/** "ลงทะเบียนโครงการ" — internal project register (Sales / TOR staff). */
+export interface TorProject {
+  id: string;
+  project_name: string;
+  province: string | null;
+  district: string | null;
+  details: string | null;
+  note: string | null;
+  coord_company: string | null;
+  contact_name: string | null;
+  contact_phone: string | null;
+  sales_member_id: string | null;
+  company_id: string | null;
+  doc_type_ids: string[];
+  other_docs: string[];
+  created_by: string | null;
+  created_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A customer's own registered project (tor_my_projects RPC — safe columns only). */
+export interface TorMyProject {
+  id: string; project_name: string; province: string | null; district: string | null; details: string | null;
+  sales_member_id: string | null; doc_type_ids: string[]; other_docs: string[]; created_at: string;
 }

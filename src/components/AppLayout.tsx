@@ -86,7 +86,8 @@ export default function AppLayout() {
         { to: "/app/claims", label: "งานเคลมของฉัน", icon: WrenchIcon, show: true },
         { to: "/app/warranty", label: "ตรวจสอบประกัน", icon: ShieldIcon, show: true },
         { to: "/app/points", label: "แต้มและของรางวัล", icon: GiftIcon, show: true },
-        { to: "/app/tor", label: "TOR Project Registration", icon: ClipboardIcon, show: true },
+        { to: "/app/tor-projects", label: "ลงทะเบียนโครงการ", icon: ClipboardIcon, show: true },
+        { to: "/app/tor", label: "ลงทะเบียนขอเอกสารรับรองโครงการ", icon: ClipboardIcon, show: true },
   ];
   // TOR back office: Sales sees Project Lookup only; Admin / Approver see the work menus
   const torAdmin = can("tor.admin");
@@ -141,10 +142,11 @@ export default function AppLayout() {
       ],
     },
     {
-      // One menu only: the tabs inside the page switch between the 13 TOR views
-      title: "TOR Project Registration",
+      // TOR: 1) projects customers registered (Sales: own customers, Admin: all)  2) certificate-document requests (cards inside switch the views)
+      title: "TOR",
       items: [
-        { to: "/app/admin/tor", label: "TOR Project Registration", icon: ClipboardIcon, show: torAny || can("tor.lookup") || can("tor.settings") },
+        { to: "/app/admin/tor-projects", label: "ลงทะเบียนโครงการ", icon: ClipboardIcon, show: torAny || can("tor.lookup") },
+        { to: "/app/admin/tor", label: "ลงทะเบียนขอเอกสารรับรองโครงการ", icon: ClipboardIcon, show: torAny || can("tor.lookup") || can("tor.settings") },
       ],
     },
     {

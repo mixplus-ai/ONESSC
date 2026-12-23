@@ -15,7 +15,7 @@ const PERM_GROUPS: { key: string; label: string; hint: string }[] = [
   { key: "customers", label: "ลูกค้า", hint: "บริษัทลูกค้า · ข้อความติดต่อ" },
   { key: "web", label: "เว็บไซต์", hint: "เนื้อหาเว็บและโฆษณา · ผลงาน · ทีมงาน" },
   { key: "reports", label: "รายงาน", hint: "" },
-  { key: "tor", label: "TOR Project Registration", hint: "Sales = ค้นหาโครงการ · Admin = คิว/ตรวจสอบ/เอกสาร · Approver = อนุมัติ · ตั้งค่าโมดูล" },
+  { key: "tor", label: "TOR (ลงทะเบียนโครงการ / ขอเอกสารรับรองโครงการ)", hint: "Sales = ลงทะเบียนโครงการ + ค้นหาโครงการ · Admin = คิว/ตรวจสอบ/เอกสาร · Approver = อนุมัติ · ตั้งค่าโมดูล" },
   { key: "privacy", label: "ข้อมูลส่วนบุคคล (PDPA)", hint: "หน้า PDPA: คำขอใช้สิทธิ์ ความยินยอม เหตุละเมิด ROPA" },
   { key: "other", label: "อื่น ๆ", hint: "" },
 ];
