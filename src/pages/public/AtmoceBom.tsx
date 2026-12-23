@@ -153,7 +153,8 @@ export default function AtmoceBom() {
       return { ...r, v, price: p, total: (p ?? 0) * r.q };
     });
   const total = rows.reduce((a, r) => a + r.total, 0);
-  const unpriced = rows.filter((r) => r.price == null).length;
+  // why a line has no price: not in the products, priced "สอบถามราคา", or no price set
+  const unpriced = variants ? rows.filter((r) => r.price == null).map((r) => ({ sku: r.sku, why: !r.v ? "ไม่มีรหัสในระบบ" : r.v.show_price === false ? "ตั้งเป็นสอบถามราคา" : "ยังไม่ได้ตั้งราคา" })) : [];
   const missing = variants ? rows.filter((r) => !r.v) : [];
   const ppw = calc.dc ? total / calc.dc / 1000 : 0;
   const warn = custom ? [] : calc.warn;
@@ -582,7 +583,7 @@ function AddSku({ variants, onAdd }: { variants: DbVariant[]; onAdd: (sku: strin
   );
 }
 
-function Summary({ total, gate, calc, ppw, unpriced, count, children }: { total: number; gate: ReturnType<typeof usePricing>["gate"]; calc: BomResult; ppw: number; unpriced: number; count: number; children?: ReactNode }) {
+function Summary({ total, gate, calc, ppw, unpriced, count, children }: { total: number; gate: ReturnType<typeof usePricing>["gate"]; calc: BomResult; ppw: number; unpriced: { sku: string; why: string }[]; count: number; children?: ReactNode }) {
   return (
     <Card>
       <p className="text-sm text-slate-500">ยอดรวมอุปกรณ์ (ไม่รวม VAT)</p>
@@ -600,7 +601,12 @@ function Summary({ total, gate, calc, ppw, unpriced, count, children }: { total:
         </>
       )}
       <p className="mt-1 flex justify-between text-sm"><span>จำนวนรายการ</span><b>{count} รายการ</b></p>
-      {gate === "ok" && unpriced > 0 && <p className="mt-2 text-xs text-amber-700">{unpriced} รายการยังไม่มีราคาในระบบ ไม่ได้รวมในยอดนี้</p>}
+      {gate === "ok" && unpriced.length > 0 && (
+        <div className="mt-2 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800 ring-1 ring-amber-200">
+          <p className="font-semibold">{unpriced.length} รายการยังไม่มีราคา ไม่ได้รวมในยอดนี้ (เจ้าหน้าที่จะใส่ราคาในใบเสนอราคา)</p>
+          <ul className="mt-1 space-y-0.5">{unpriced.map((u) => <li key={u.sku}><b>{u.sku}</b> · {u.why}</li>)}</ul>
+        </div>
+      )}
       <ContactSalesNote className="mt-3" />
       <p className="mt-3 text-xs text-slate-500">ราคาเฉพาะรายการที่แสดง (รวมแผงเมื่อเลือกแผงจากสินค้าในเว็บ) ไม่รวมโครงสร้าง ค่าติดตั้ง และค่าขนส่ง ราคาสุดท้ายยืนยันในใบเสนอราคา</p>
       {children && <div className="mt-4">{children}</div>}
