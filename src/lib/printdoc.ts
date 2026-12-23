@@ -157,7 +157,7 @@ ${doc.body}
 ${sigs.length ? `<div class="sig" style="grid-template-columns:repeat(${sigs.length},minmax(0,230px))">${sigs.map((r) => `<div><div class="ln"></div><div class="nm">( ....................................... )</div><div class="role">${esc(r)}</div><div class="dt">วันที่ ........../........../..........</div></div>`).join("")}</div>` : ""}
 <div class="printed">พิมพ์จากระบบ One App เมื่อ ${esc(new Date().toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }))}</div>
 </div>
-<script>(document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { setTimeout(function () { window.print(); }, 250); });</script>
+<script>Promise.all([document.fonts ? document.fonts.ready : Promise.resolve(), new Promise(function (r) { if (document.readyState === "complete") r(); else window.addEventListener("load", r); setTimeout(r, 4000); })]).then(function () { setTimeout(function () { window.print(); }, 250); });</script>
 </body></html>`;
 }
 

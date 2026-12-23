@@ -50,13 +50,22 @@ export function shopDocTitle(kind: ShopDoc["kind"]) {
 }
 
 /** QR codes of the datasheets of the products on the document (one per product, same file once). */
-async function datasheetBlock(lines: ShopDocLine[]): Promise<string> {
+interface VariantInfo { id: string; sku: string; products: { name: string; datasheet_url: string | null; cover_url: string | null; images: string[] | null } | null }
+
+/** Code, product image and datasheet of each product code on the document (one read). */
+async function loadVariants(lines: ShopDocLine[]): Promise<VariantInfo[]> {
+  const ids = [...new Set(lines.map((l) => l.variant_id).filter(Boolean))] as string[];
+  if (!ids.length) return [];
+  const { data } = await supabase.from("product_variants").select("id, sku, products(name, datasheet_url, cover_url, images)").in("id", ids);
+  return (data ?? []) as unknown as VariantInfo[];
+}
+
+async function datasheetBlock(lines: ShopDocLine[], variants: VariantInfo[]): Promise<string> {
   const ids = [...new Set(lines.map((l) => l.variant_id).filter(Boolean))] as string[];
   if (!ids.length) return "";
-  const { data } = await supabase.from("product_variants").select("id, sku, products(name, datasheet_url)").in("id", ids);
   const seen = new Map<string, { name: string; skus: string[] }>();
   for (const id of ids) {
-    const v = ((data ?? []) as unknown as { id: string; sku: string; products: { name: string; datasheet_url: string | null } | null }[]).find((x) => x.id === id);
+    const v = variants.find((x) => x.id === id);
     const url = v?.products?.datasheet_url?.trim();
     if (!v || !url) continue;
     const cur = seen.get(url);
@@ -90,12 +99,23 @@ export async function printShopDoc(doc: ShopDoc, prepared?: Window | null) {
   const anyAsk = priced.length < doc.lines.length;
   const showStatus = doc.lines.some((l) => l.status);
 
-  const cols: [string, string?][] = [["#", "c"], ["รหัสสินค้า", "m"], ["รายการ"], ...(showStatus ? [["สถานะสินค้า"] as [string]] : []), ["จำนวน", "r"], ["ราคา/หน่วย", "r"], ["จำนวนเงิน", "r"]];
-  const rows = doc.lines.map((l, i) => [
-    i + 1, l.sku ?? "", l.label, ...(showStatus ? [l.status ?? ""] : []),
-    `${Number(l.qty).toLocaleString("th-TH")}${l.unit ? ` ${l.unit}` : ""}`, money(l.unit_price), l.unit_price == null ? "-" : money(Number(l.unit_price) * Number(l.qty)),
-  ]);
-  const foot = [...Array(cols.length - 2).fill(""), "รวม (ยังไม่รวม VAT)", money(total)];
+  // product photo before the code (owner, 23 Dec); the code comes from the product code when the line has none
+  const variants = await loadVariants(doc.lines).catch(() => [] as VariantInfo[]);
+  const cols: [string, string?][] = [["#", "c"], ["รูปสินค้า", "c"], ["รหัสสินค้า", "m"], ["รายการ"], ...(showStatus ? [["สถานะสินค้า"] as [string]] : []), ["จำนวน", "r"], ["ราคา/หน่วย", "r"], ["จำนวนเงิน", "r"]];
+  const rows = doc.lines.map((l, i) => {
+    const v = l.variant_id ? variants.find((x) => x.id === l.variant_id) : undefined;
+    const sku = l.sku || v?.sku || "";
+    const img = v?.products ? v.products.cover_url || v.products.images?.[0] || "" : "";
+    // labels saved as "รหัส · ชื่อ" would repeat the code now that it has its own column
+    const label = sku && l.label.startsWith(`${sku} · `) ? l.label.slice(sku.length + 3) : l.label;
+    return [
+      i + 1,
+      img ? `<img src="${esc(img)}" alt="" style="width:15mm;height:15mm;object-fit:contain;display:block;margin:0 auto">` : "",
+      esc(sku), esc(label), ...(showStatus ? [esc(l.status ?? "")] : []),
+      esc(`${Number(l.qty).toLocaleString("th-TH")}${l.unit ? ` ${l.unit}` : ""}`), esc(money(l.unit_price)), esc(l.unit_price == null ? "-" : money(Number(l.unit_price) * Number(l.qty))),
+    ];
+  });
+  const foot = [...Array(cols.length - 2).fill(""), esc("รวม (ยังไม่รวม VAT)"), esc(money(total))];
   foot[0] = "";
 
   const b = doc.billing;
@@ -125,12 +145,12 @@ export async function printShopDoc(doc: ShopDoc, prepared?: Window | null) {
     // compact customer / sales boxes (owner, 17 Nov): smaller text, narrow label column
     `<style>.panel table { font-size: 8.5pt; line-height: 1.35; } .panel td:first-child { width: 17%; white-space: nowrap; } .panel h4 { font-size: 8pt; }</style>`,
     heading("รายการสินค้า"),
-    table(cols, rows, { foot, widths: ["5%", "16%", undefined, ...(showStatus ? ["14%"] : []), "10%", "13%", "14%"] }),
+    table(cols, rows, { foot, raw: true, widths: ["5%", "11%", "14%", undefined, ...(showStatus ? ["13%"] : []), "9%", "12%", "13%"] }),
     anyAsk ? `<div class="note muted">รายการที่ขึ้น “สอบถามราคา” พนักงานขายจะแจ้งราคาให้</div>` : "",
     doc.note ? `<div class="note"><b>หมายเหตุลูกค้า:</b> ${esc(doc.note)}</div>` : "",
     doc.staffNote ? `<div class="note"><b>ข้อความจากพนักงานขาย:</b> ${esc(doc.staffNote)}</div>` : "",
     `<div class="note"><b>หมายเหตุ:</b> ${esc(refNote)}${doc.stockAsOf ? ` · สถานะสินค้าอ้างอิงตามสต๊อก ณ วันที่ ${esc(formatDate(doc.stockAsOf))} กรุณาจองหรือติดต่อพนักงานขาย` : ""}</div>`,
-    await datasheetBlock(doc.lines).catch(() => ""),
+    await datasheetBlock(doc.lines, variants).catch(() => ""),
     `<div style="display:flex;justify-content:flex-end;margin-top:56px;break-inside:avoid"><div style="text-align:center;min-width:250px;font-size:10pt">
       <div style="font-weight:700;color:#0f2a4a">${doc.kind === "reservation" ? "ผู้รับจอง" : "ผู้เสนอราคา"}</div>
       <div style="margin-top:4px">${esc(SELLER)}</div>
