@@ -164,7 +164,9 @@ export default function AtmoceBom() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 lg:pl-60">
+    <>
+    {gate !== "ok" && <AccessGate gate={gate} pending={!!profile?.company_id && profile?.company_status !== "approved"} />}
+    <div className={cx("min-h-screen bg-slate-50 lg:pl-60", gate !== "ok" && "pointer-events-none select-none blur-sm")} aria-hidden={gate !== "ok" || undefined}>
       {/* navy rail (desktop) */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-navy-900 px-3 py-5 text-navy-100 lg:flex">
         <div className="flex items-center gap-3 px-2 pb-6">
@@ -272,6 +274,48 @@ export default function AtmoceBom() {
 
         {view === "formula" && <Formula />}
       </main>
+    </div>
+    </>
+  );
+}
+
+/**
+ * Owner rule (Dec 23): the calculator is only for members whose account is linked to an approved company
+ * (same condition as seeing prices; Staff/Admin always pass). Everyone else gets this popup.
+ */
+function AccessGate({ gate, pending }: { gate: ReturnType<typeof usePricing>["gate"]; pending: boolean }) {
+  const btn = "flex w-full items-center justify-center rounded-lg px-4 py-2.5 text-sm font-semibold";
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-navy-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="atmoce-gate-title">
+      {gate === "loading" ? (
+        <Spinner className="h-8 w-8 text-white" />
+      ) : (
+        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <span className="grid h-12 w-12 place-items-center rounded-xl bg-navy-900 text-sun-500"><SunIcon className="h-6 w-6" /></span>
+          <h2 id="atmoce-gate-title" className="mt-4 text-xl font-bold text-navy-900">
+            {gate === "login" ? "สมัครสมาชิกเพื่อใช้เครื่องคำนวณ BOM ATMOCE" : pending ? "รอการอนุมัติบริษัท" : "ผูกบริษัทเพื่อใช้เครื่องคำนวณ BOM ATMOCE"}
+          </h2>
+          <p className="mt-2 text-sm text-slate-600">
+            {gate === "login"
+              ? "เครื่องคำนวณนี้ใช้ได้เฉพาะสมาชิกที่ผูกบัญชีกับบริษัทแล้ว สมัครสมาชิกหรือเข้าสู่ระบบ แล้วผูกบริษัทด้วยเลขประจำตัวผู้เสียภาษี"
+              : pending
+                ? "บัญชีของคุณผูกบริษัทแล้ว และกำลังรอเจ้าหน้าที่อนุมัติ เมื่ออนุมัติแล้วจะใช้หน้านี้ได้ทันที หากต้องการเร่งด่วนติดต่อฝ่ายขายได้เลย"
+                : "เครื่องคำนวณนี้ใช้ได้เฉพาะสมาชิกที่ผูกบัญชีกับบริษัทแล้ว กรอกเลขประจำตัวผู้เสียภาษีของบริษัทในข้อมูลส่วนตัว หรือสอบถามฝ่ายขาย"}
+          </p>
+          <div className="mt-5 grid gap-2.5">
+            {gate === "login" ? (
+              <>
+                <Link to="/register" state={{ from: "/atmoce-bom" }} className={cx(btn, "bg-sun-500 text-navy-950 hover:bg-sun-400")}>สมัครสมาชิก</Link>
+                <Link to="/login" state={{ from: "/atmoce-bom" }} className={cx(btn, "bg-navy-800 text-white hover:bg-navy-700")}>เข้าสู่ระบบ</Link>
+              </>
+            ) : (
+              !pending && <Link to="/app/profile" className={cx(btn, "bg-sun-500 text-navy-950 hover:bg-sun-400")}>ผูกบริษัท</Link>
+            )}
+            <Link to="/contact" className={cx(btn, "text-navy-800 ring-1 ring-slate-300 hover:bg-slate-50")}>สอบถามฝ่ายขาย</Link>
+            <Link to="/" className="mt-1 inline-flex items-center justify-center gap-1 text-sm font-medium text-slate-500 hover:text-navy-800"><ChevronLeftIcon className="h-4 w-4" /> กลับหน้าหลัก</Link>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
