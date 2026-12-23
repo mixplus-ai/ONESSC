@@ -1,3 +1,4 @@
+import { needText } from "../../lib/needBy";
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import { NextSteps } from "../../components/CareTeam";
@@ -91,8 +92,8 @@ export default function MyRequests() {
         status: q ? QUOTE_STATUS[q.status].label : RESERVATION_STATUS[reservationState(res as Reservation)].label,
         expires_at: res?.expires_at,
         lines: q
-          ? (q.quote_request_items ?? []).map((i) => ({ variant_id: i.variant_id, label: i.label, qty: i.qty, unit_price: i.unit_price }))
-          : (res?.reservation_items ?? []).map((i) => ({ variant_id: i.variant_id, sku: i.sku, label: i.label, qty: i.qty, unit_price: i.unit_price ?? null })),
+          ? (q.quote_request_items ?? []).map((i) => ({ variant_id: i.variant_id, label: i.label, qty: i.qty, unit_price: i.unit_price, need: needText(i) }))
+          : (res?.reservation_items ?? []).map((i) => ({ variant_id: i.variant_id, sku: i.sku, label: i.label, qty: i.qty, unit_price: i.unit_price ?? null, need: needText(i) })),
         customer: { name: q?.contact_name || profile?.full_name, email: profile?.email, phone: q?.contact_phone || profile?.phone, company: profile?.company_name, taxId: profile?.tax_id },
         billing: r.billing ?? profile?.billing ?? null,
         rank,
@@ -140,7 +141,7 @@ export default function MyRequests() {
                 <ul className="mt-3 space-y-1 text-sm text-slate-700">
                   {(q.quote_request_items ?? []).map((i) => (
                     <li key={i.id} className="flex justify-between gap-3">
-                      <span>{i.label}</span>
+                      <span>{i.label}{needText(i) && <span className="ml-2 inline-block rounded-full bg-sky-50 px-2 text-[11px] font-medium text-sky-800 ring-1 ring-sky-200">ใช้งาน {needText(i)}</span>}</span>
                       <span className="shrink-0 text-slate-500">× {formatQty(i.qty)}</span>
                     </li>
                   ))}
@@ -187,7 +188,7 @@ export default function MyRequests() {
                   </div>
                   <ul className="mt-3 space-y-1 text-sm text-slate-700">
                     {(r.reservation_items ?? []).map((i) => (
-                      <li key={i.id} className="flex justify-between gap-3"><span>{i.label}</span><span className="shrink-0 text-slate-500">× {formatQty(i.qty)}</span></li>
+                      <li key={i.id} className="flex justify-between gap-3"><span>{i.label}{needText(i) && <span className="ml-2 inline-block rounded-full bg-sky-50 px-2 text-[11px] font-medium text-sky-800 ring-1 ring-sky-200">ใช้งาน {needText(i)}</span>}</span><span className="shrink-0 text-slate-500">× {formatQty(i.qty)}</span></li>
                     ))}
                   </ul>
                   <ReservationSteps state={st} />

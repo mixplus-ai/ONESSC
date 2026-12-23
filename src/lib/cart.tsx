@@ -1,3 +1,4 @@
+import type { NeedBy } from "./needBy";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 /** One line in the customer's list (ใช้ได้ทั้งขอใบเสนอราคาและจองสินค้า). */
@@ -10,6 +11,8 @@ export interface CartLine {
   detail?: string;
   image?: string;
   href?: string;
+  /** กำหนดการใช้งาน picked in the cart (sent with ขอใบเสนอราคา / จองสินค้า) */
+  need?: NeedBy;
 }
 
 interface CartState {
@@ -18,6 +21,8 @@ interface CartState {
   add: (line: CartLine) => void;
   setQty: (kind: CartLine["kind"], id: string, qty: number) => void;
   remove: (kind: CartLine["kind"], id: string) => void;
+  /** one line, or every line when id is omitted */
+  setNeed: (need: NeedBy | undefined, kind?: CartLine["kind"], id?: string) => void;
   clear: () => void;
 }
 
@@ -59,9 +64,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const remove = useCallback((kind: CartLine["kind"], id: string) => {
     setLines((cur) => cur.filter((l) => !(l.kind === kind && l.id === id)));
   }, []);
+  const setNeed = useCallback((need: NeedBy | undefined, kind?: CartLine["kind"], id?: string) => {
+    setLines((cur) => cur.map((l) => (id == null || (l.kind === kind && l.id === id) ? { ...l, need } : l)));
+  }, []);
   const clear = useCallback(() => setLines([]), []);
 
-  const value = useMemo(() => ({ lines, count: lines.length, add, setQty, remove, clear }), [lines, add, setQty, remove, clear]);
+  const value = useMemo(() => ({ lines, count: lines.length, add, setQty, remove, setNeed, clear }), [lines, add, setQty, remove, setNeed, clear]);
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
 

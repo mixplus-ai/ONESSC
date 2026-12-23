@@ -1,3 +1,4 @@
+import { needText } from "../../../lib/needBy";
 import { useMemo, useRef, useState } from "react";
 import { Gate } from "../../../components/AppLayout";
 import { Alert, Badge, Button, ButtonLink, Card, Empty, Field, Input, Loading, PageTitle, Select, Spinner, Textarea } from "../../../components/ui";
@@ -53,8 +54,8 @@ function usePrintRequest() {
       status: q ? QUOTE_STATUS[q.status].label : RESERVATION_STATUS[reservationState(res as Reservation)].label,
       expires_at: res?.expires_at,
       lines: q
-        ? (q.quote_request_items ?? []).map((i) => ({ variant_id: i.variant_id, label: i.label, qty: i.qty, unit_price: i.unit_price }))
-        : (res?.reservation_items ?? []).map((i) => ({ variant_id: i.variant_id, sku: i.sku, label: i.label, qty: i.qty, unit_price: i.unit_price ?? null })),
+        ? (q.quote_request_items ?? []).map((i) => ({ variant_id: i.variant_id, label: i.label, qty: i.qty, unit_price: i.unit_price, need: needText(i) }))
+        : (res?.reservation_items ?? []).map((i) => ({ variant_id: i.variant_id, sku: i.sku, label: i.label, qty: i.qty, unit_price: i.unit_price ?? null, need: needText(i) })),
       customer: { name: q?.contact_name || r.profiles?.full_name, email: r.profiles?.email, phone: q?.contact_phone || r.profiles?.phone, company: c?.name, taxId: c?.tax_id },
       billing: r.billing ?? null,
       rank: rk ? { ...rk, plus: !!r.company_id && plus.has(r.company_id) } : null,
@@ -145,7 +146,7 @@ function QuoteCard({ q, onSaved }: { q: QuoteRequest; onSaved: () => void }) {
       <ul className="mt-3 space-y-0.5 text-sm">
         {(q.quote_request_items ?? []).map((i) => (
           <li key={i.id} className="flex justify-between gap-3">
-            <span>{i.label}</span>
+            <span>{i.label}{needText(i) && <span className="ml-2 inline-block rounded-full bg-sky-50 px-2 text-[11px] font-medium text-sky-800 ring-1 ring-sky-200">ใช้งาน {needText(i)}</span>}</span>
             <span className="shrink-0 text-slate-500">× {formatQty(i.qty)} @ {formatBaht(i.unit_price)}</span>
           </li>
         ))}
@@ -212,7 +213,7 @@ function ReservationCard({ r, onSaved }: { r: Reservation; onSaved: () => void }
       </div>
       <ul className="mt-3 space-y-0.5 text-sm">
         {(r.reservation_items ?? []).map((i) => (
-          <li key={i.id} className="flex justify-between gap-3"><span>{i.label}</span><span className="shrink-0 font-semibold">× {formatQty(i.qty)}{i.unit_price != null && <span className="font-normal text-slate-500"> @ {formatBaht(i.unit_price)}</span>}</span></li>
+          <li key={i.id} className="flex justify-between gap-3"><span>{i.label}{needText(i) && <span className="ml-2 inline-block rounded-full bg-sky-50 px-2 text-[11px] font-medium text-sky-800 ring-1 ring-sky-200">ใช้งาน {needText(i)}</span>}</span><span className="shrink-0 font-semibold">× {formatQty(i.qty)}{i.unit_price != null && <span className="font-normal text-slate-500"> @ {formatBaht(i.unit_price)}</span>}</span></li>
         ))}
       </ul>
       {r.note && <p className="mt-2 rounded-lg bg-slate-50 p-2 text-sm">{r.note}</p>}
