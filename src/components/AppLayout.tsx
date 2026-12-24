@@ -199,10 +199,10 @@ export default function AppLayout() {
   const setAll = (open: boolean) => setFolds(saveFolds(Object.fromEntries(foldable.map((g) => [g.title!, open]))));
 
   const nav = (
-    <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-4" aria-label="เมนูหลังบ้าน">
+    <nav className="flex flex-1 flex-col gap-2 overflow-y-auto px-3 py-4" aria-label="เมนูหลังบ้าน">
       {foldable.length > 2 && (
         <div className="-mb-2 flex justify-end px-3">
-          <button type="button" onClick={() => setAll(!anyOpen)} className="text-[11px] text-navy-200/70 underline-offset-2 hover:text-white hover:underline">
+          <button type="button" onClick={() => setAll(!anyOpen)} className="text-xs font-medium text-navy-100 underline-offset-2 hover:text-white hover:underline">
             {anyOpen ? "ย่อทั้งหมด" : "ขยายทั้งหมด"}
           </button>
         </div>
@@ -214,11 +214,11 @@ export default function AppLayout() {
         return (
           <div key={i}>
             {g.fold && (
-              <button type="button" onClick={() => toggleFold(g.title!, isOpen)} aria-expanded={isOpen} className={cx("flex w-full items-center justify-between rounded-md px-3 py-1.5 text-xs font-semibold tracking-wide hover:bg-white/5 hover:text-white", isOpen ? "mb-1 text-navy-200/80" : "text-navy-200/60")}>
+              <button type="button" onClick={() => toggleFold(g.title!, isOpen)} aria-expanded={isOpen} className={cx("flex w-full items-center justify-between rounded-md px-3 py-2 text-sm font-semibold hover:bg-white/5 hover:text-white", isOpen ? "mb-1 text-white" : "text-navy-100")}>
                 {g.title}
                 <span className="flex items-center gap-2">
-                  {!isOpen && <span className="rounded-full bg-white/10 px-1.5 font-normal text-navy-200/80">{items.length}</span>}
-                  <span className={cx("text-sm transition", !isOpen && "-rotate-90")}>▾</span>
+                  {!isOpen && <span className="rounded-full bg-white/15 px-2 text-xs font-medium text-white">{items.length}</span>}
+                  <span className={cx("text-base leading-none transition", !isOpen && "-rotate-90")}>▾</span>
                 </span>
               </button>
             )}
@@ -230,7 +230,7 @@ export default function AppLayout() {
                   end={end}
                   className={({ isActive }) =>
                     cx(
-                      "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition",
+                      "flex items-center gap-3 rounded-lg px-3 py-2 text-[15px] font-medium transition",
                       isActive ? "bg-white/10 text-white" : "text-navy-100 hover:bg-white/5 hover:text-white",
                     )
                   }
