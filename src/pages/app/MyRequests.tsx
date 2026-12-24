@@ -70,6 +70,9 @@ export default function MyRequests() {
     [uid],
   );
   const [err, setErr] = useState("");
+  // Cancelled (customer or staff) requests are hidden from this page; the data stays for staff.
+  const shownQuotes = quotes.rows.filter((q) => q.status !== "cancelled");
+  const shownRes = reservations.rows.filter((r) => r.status !== "cancelled");
 
   async function cancel(kind: "quote" | "reservation", id: string) {
     if (!confirm("ยืนยันยกเลิกรายการนี้?")) return;
@@ -127,9 +130,9 @@ export default function MyRequests() {
       {tab === "quotes" &&
         (quotes.loading ? (
           <Loading />
-        ) : quotes.rows.length ? (
+        ) : shownQuotes.length ? (
           <div className="space-y-3">
-            {quotes.rows.map((q) => (
+            {shownQuotes.map((q) => (
               <Card key={q.id}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -173,9 +176,9 @@ export default function MyRequests() {
       {tab === "reservations" &&
         (reservations.loading ? (
           <Loading />
-        ) : reservations.rows.length ? (
+        ) : shownRes.length ? (
           <div className="space-y-3">
-            {reservations.rows.map((r) => {
+            {shownRes.map((r) => {
               const st = reservationState(r);
               return (
                 <Card key={r.id}>
