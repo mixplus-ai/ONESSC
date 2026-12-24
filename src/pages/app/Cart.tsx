@@ -27,7 +27,7 @@ function NeedPicker({ value, onChange, compact, missing }: { value?: NeedBy; onC
   );
 }
 
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ContactSalesNote, FitBadge, PriceLocked, PriceTag, QtyInput, RankBadge, StockAsOfNote, discountPct } from "../../components/catalog";
 import { BoxIcon, CartIcon, TrashIcon } from "../../components/icons";
 import { Alert, Button, Card, Empty, Field, Input, PageTitle, Textarea } from "../../components/ui";
@@ -40,10 +40,10 @@ import { NEED_PRESETS, needDate, needPayload, needPreview, todayIso, type NeedBy
 import { errorMessage, supabase } from "../../lib/supabase";
 
 export default function Cart() {
-  const { lines, setQty, remove, setNeed, clear } = useCart();
+  const { lines, setQty, remove, setNeed, clear, note, setNote } = useCart();
   const { profile } = useAuth();
   const nav = useNavigate();
-  const [note, setNote] = useState("");
+  const fromBom = (useLocation().state as { fromBom?: number } | null)?.fromBom;
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [busy, setBusy] = useState<"quote" | "reserve" | null>(null);
@@ -161,6 +161,12 @@ export default function Cart() {
           </div>
         </div>
       </div>
+      {!!fromBom && lines.length > 0 && (
+        <div className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-navy-900 ring-1 ring-amber-200">
+          เพิ่ม {fromBom} รายการจากหน้าคำนวณ BOM ATMOCE แล้ว ตรวจจำนวน เลือกกำหนดการใช้งาน แล้วกด “ขอใบเสนอราคา” สรุประบบอยู่ในช่องหมายเหตุ{" "}
+          <Link to="/atmoce-bom#boq" className="font-semibold text-navy-700 underline">กลับไปแก้ BOM</Link>
+        </div>
+      )}
       {!lines.length ? (
         <Empty>
           ยังไม่มีสินค้าในรายการ <Link to="/products" className="font-semibold text-navy-700 underline">ไปเลือกสินค้า</Link>

@@ -24,9 +24,13 @@ interface CartState {
   /** one line, or every line when id is omitted */
   setNeed: (need: NeedBy | undefined, kind?: CartLine["kind"], id?: string) => void;
   clear: () => void;
+  /** หมายเหตุ kept with the cart (e.g. the ATMOCE BOM summary) until the request is sent */
+  note: string;
+  setNote: (note: string) => void;
 }
 
 const KEY = "onessc.cart.v1";
+const NOTE_KEY = "onessc.cart.note.v1";
 const CartContext = createContext<CartState | null>(null);
 
 function read(): CartLine[] {
@@ -41,6 +45,21 @@ function read(): CartLine[] {
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<CartLine[]>(read);
+  const [note, setNote] = useState<string>(() => {
+    try {
+      return localStorage.getItem(NOTE_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  useEffect(() => {
+    try {
+      if (note) localStorage.setItem(NOTE_KEY, note);
+      else localStorage.removeItem(NOTE_KEY);
+    } catch {
+      /* private mode */
+    }
+  }, [note]);
   useEffect(() => {
     try {
       localStorage.setItem(KEY, JSON.stringify(lines));
@@ -67,9 +86,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const setNeed = useCallback((need: NeedBy | undefined, kind?: CartLine["kind"], id?: string) => {
     setLines((cur) => cur.map((l) => (id == null || (l.kind === kind && l.id === id) ? { ...l, need } : l)));
   }, []);
-  const clear = useCallback(() => setLines([]), []);
+  const clear = useCallback(() => {
+    setLines([]);
+    setNote("");
+  }, []);
 
-  const value = useMemo(() => ({ lines, count: lines.length, add, setQty, remove, setNeed, clear }), [lines, add, setQty, remove, setNeed, clear]);
+  const value = useMemo(
+    () => ({ lines, count: lines.length, add, setQty, remove, setNeed, clear, note, setNote }),
+    [lines, add, setQty, remove, setNeed, clear, note],
+  );
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
 

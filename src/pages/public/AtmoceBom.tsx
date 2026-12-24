@@ -7,12 +7,13 @@ import { ContactSalesNote, PriceLocked } from "../../components/catalog";
 import { ChevronLeftIcon, ClipboardIcon, BuildingIcon, FileIcon, HomeIcon, PlusIcon, SunIcon, TrashIcon } from "../../components/icons";
 import { Alert, Button, cx, Spinner, Textarea } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
+import { useCart } from "../../lib/cart";
 import {
   ATMOCE_DESC, ATMOCE_SKUS, BOM_GROUP, CNI_DEFAULT, HOME_DEFAULT, INVERTER_W, batteryKwh, calcCni, calcHome,
   panelWatt, type BomGroup, type BomResult, type CniInput, type HomeInput,
 } from "../../lib/atmoce";
 import { formatBaht, formatQty, usePricing } from "../../lib/catalog";
-import { errorMessage, supabase } from "../../lib/supabase";
+import { supabase } from "../../lib/supabase";
 
 type Tab = "home" | "cni";
 type View = Tab | "boq" | "formula";
@@ -40,6 +41,7 @@ interface PanelVariant extends DbVariant { watt: number | null; brand: string }
 interface Row { g: BomGroup; sku: string; q: number; note: string; v?: DbVariant; price: number | null; total: number }
 
 const KEY = "onessc.atmoce-bom.v1";
+const BOM_NOTE_HEAD = "คำนวณจากหน้า BOM/BOQ ATMOCE";
 const norm = (s: string) => s.toUpperCase().replace(/\s+/g, "");
 const init = (): State => ({ v: 1, home: { i: { ...HOME_DEFAULT }, c: null }, cni: { i: { ...CNI_DEFAULT }, c: null }, last: "home", project: "", note: "" });
 function load(): State {
@@ -115,6 +117,7 @@ function usePanelVariants() {
 export default function AtmoceBom() {
   const { profile, session } = useAuth();
   const nav = useNavigate();
+  const cart = useCart();
   const loc = useLocation();
   const [S, setS] = useState<State>(load);
   const hash = loc.hash.slice(1) as View;
@@ -169,7 +172,6 @@ export default function AtmoceBom() {
   const backToFormula = () => setS((s) => ({ ...s, [tab]: { ...s[tab], c: null } }));
 
   // ---- send to quote ----
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const customerName = profile?.billing?.name || profile?.company_name || profile?.full_name || profile?.email || "";
   const sysText = () => {
@@ -184,23 +186,37 @@ export default function AtmoceBom() {
     if (+i.ev) p.push(`EV Charger ${i.ev} เครื่อง`);
     return p.join(" · ");
   };
-  async function send() {
+  // ส่งเข้าตะกร้า: the customer checks the list, picks กำหนดการใช้งาน and presses ขอใบเสนอราคา there
+  function send() {
     setErr("");
-    const items = rows.filter((r) => r.v && r.q > 0).map((r) => ({ variant_id: r.v!.id, qty: r.q }));
-    if (!items.length) return setErr("ยังไม่มีรายการที่ตรงกับรหัสสินค้าในระบบ");
-    const note = [
-      "คำนวณจากหน้า BOM/BOQ ATMOCE",
+    const picked = rows.filter((r) => r.v && r.q > 0);
+    if (!picked.length) return setErr("ยังไม่มีรายการที่ตรงกับรหัสสินค้าในระบบ");
+    for (const r of picked) {
+      const v = r.v!;
+      const name = v.products?.name || v.name || v.sku;
+      cart.add({
+        kind: "variant",
+        id: v.id,
+        qty: Math.max(1, Math.ceil(r.q)),
+        label: name,
+        sku: v.sku,
+        detail: v.name && v.name !== v.sku && v.name !== name ? v.name : undefined,
+        image: rowImg(r) || undefined,
+        href: v.products?.slug ? `/products/${v.products.slug}` : undefined,
+      });
+    }
+    const block = [
+      BOM_NOTE_HEAD,
       sysText(),
       custom ? "ลูกค้าปรับรายการเอง (ต่างจากสูตรมาตรฐาน)" : "",
       S.project.trim() ? `โครงการ: ${S.project.trim()}` : "",
       missing.length ? `รายการที่ยังไม่มีรหัสในระบบ: ${missing.map((r) => `${r.sku} x ${f2(r.q)}`).join(", ")}` : "",
-      S.note.trim(),
+      S.note.trim().replace(/\n{2,}/g, "\n"),
     ].filter(Boolean).join("\n");
-    setBusy(true);
-    const { data, error } = await supabase.rpc("create_quote_request", { p_items: items, p_note: note, p_contact_name: null, p_contact_phone: null });
-    setBusy(false);
-    if (error) return setErr(errorMessage(error));
-    nav("/app/requests", { state: { created: (data as { code: string }).code, kind: "quote" } });
+    // keep the customer's own cart note, replace an earlier BOM summary
+    const kept = cart.note.split("\n\n").filter((b) => b.trim() && !b.startsWith(BOM_NOTE_HEAD));
+    cart.setNote([...kept, block].join("\n\n"));
+    nav("/app/cart", { state: { fromBom: picked.length } });
   }
 
   const menu: { v: View; label: string; icon: ReactNode }[] = [
@@ -293,7 +309,7 @@ export default function AtmoceBom() {
             <div className="grid gap-5 xl:sticky xl:top-6">
               <Summary total={total} gate={gate} calc={calc} ppw={ppw} unpriced={unpriced} count={rows.length} />
               <Card>
-                <h2 className="text-lg font-semibold text-navy-900">ส่งไปที่ใบเสนอราคา</h2>
+                <h2 className="text-lg font-semibold text-navy-900">ใส่ตะกร้าเพื่อขอใบเสนอราคา</h2>
                 {session ? (
                   <div className="mt-3 space-y-3">
                     <div className="rounded-lg bg-slate-50 p-3 text-sm ring-1 ring-slate-200">
@@ -308,8 +324,8 @@ export default function AtmoceBom() {
                       <Textarea rows={3} value={S.note} onChange={(e) => setS((s) => ({ ...s, note: e.target.value }))} placeholder="เช่น วันที่ต้องการรับของ" className="mt-1" />
                     </label>
                     {err && <Alert>{err}</Alert>}
-                    <Button variant="sun" className="w-full" onClick={send} loading={busy} disabled={busy || !variants || !rows.some((r) => r.v)}>ส่งไปขอใบเสนอราคา</Button>
-                    <p className="text-xs text-slate-500">ระบบจะสร้างคำขอใบเสนอราคา (QT) ในชื่อของคุณ ดูสถานะได้ที่ “คำขอของฉัน”</p>
+                    <Button variant="sun" className="w-full" onClick={send} disabled={!variants || !rows.some((r) => r.v)}>ใส่ตะกร้า แล้วไปขอใบเสนอราคา</Button>
+                    <p className="text-xs text-slate-500">รายการจะเพิ่มเข้าตะกร้า (ของเดิมในตะกร้ายังอยู่) ตรวจรายการ เลือกกำหนดการใช้งาน แล้วกด “ขอใบเสนอราคา” ในหน้าตะกร้า สรุประบบและรหัสที่ยังไม่มีในระบบจะอยู่ในหมายเหตุ</p>
                   </div>
                 ) : (
                   <div className="mt-3 space-y-2">
