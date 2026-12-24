@@ -7,7 +7,7 @@ import { PROVINCES } from "../../../../lib/provinces";
 import { supabase } from "../../../../lib/supabase";
 import { esc, openPrintDoc, preparePrintWindow, table } from "../../../../lib/printdoc";
 import {
-  DUP_KIND_LABEL, SPPM_LABEL, bkkDate, errText, isEditDoc, signedTorUrl, type TorDocFields, type TorLetter, fmtBkk, fmtKwp, libraryMatches, loadLibrary, openTorFile, loadNames, uploadLibraryFile, uploadTorFile, useT, type TorLibItem,
+  DUP_KIND_LABEL, SPPM_LABEL, docNoOf, bkkDate, errText, isEditDoc, signedTorUrl, type TorDocFields, type TorLetter, fmtBkk, fmtKwp, libraryMatches, loadLibrary, openTorFile, loadNames, uploadLibraryFile, uploadTorFile, useT, type TorLibItem,
   type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorFile, type TorItem, type TorRegistration,
   SPPM_NO_PLACEHOLDER, torVerifyUrl,
 } from "../../../../lib/tor";
@@ -63,6 +63,18 @@ export function TorCase({ id, view, onClose, onChanged }: { id: string; view?: s
   const admin = can("tor.admin");
   // Admin can change which documents a submitted request asks for (until the decision; issued ones too, with a warning)
   const canDocs = admin && !!d && d.r.stage !== "draft" && d.r.stage !== "queue" && d.r.status !== "rejected";
+  // owner rule 24 Dec: signature + stamp only once SPPM has approved, for everyone (approvers too); undoing SPPM removes them
+  // issued MAF / warranty letter with no uploaded PDF: open it as the customer gets it (print / save as PDF)
+  async function printIssuedLetter(q: TorDocRequest) {
+    if (!d) return;
+    const code = d.types.find((x) => x.id === q.doc_type_id)?.code ?? "";
+    const w = preparePrintWindow();
+    await printLetter(w, {
+      title: q.doc_fields?.title || LETTER_TITLE[code] || "", no: docNoOf(q) ?? "", date: q.doc_fields?.date ?? (q.issued_at ?? "").slice(0, 10),
+      body: q.content_html ?? "", draft: false, signed: d.r.sppm_status === "approved",
+      fileName: `${docNoOf(q) ?? code}-${d.r.reg_no ?? ""}`, verifyUrl: q.verify_token ? torVerifyUrl(q.verify_token) : undefined,
+    });
+  }
   async function removeDoc(q: TorDocRequest) {
     const ty = d?.types.find((x) => x.id === q.doc_type_id);
     const msg = q.status === "issued"
@@ -227,7 +239,8 @@ export function TorCase({ id, view, onClose, onChanged }: { id: string; view?: s
           {/* requested documents are handled from "กำลังตรวจสอบ" onwards, not while the request is new */}
           {r.stage !== "queue" && <Section title={t("เอกสารที่ขอ", "Requested documents")}>
             <DocList reqs={d.reqs} types={d.types} admin={admin} onIssue={setIssue} onFields={approver ? setIssue : undefined}
-              onRemove={canDocs ? removeDoc : undefined} onEditText={canDocs ? editDocText : undefined} />
+              onRemove={canDocs ? removeDoc : undefined} onEditText={canDocs ? editDocText : undefined}
+              project={r.project_name ?? ""} onLetter={printIssuedLetter} />
             {canDocs && <AddDoc data={d} onAdded={async () => { await reload(); onChanged(); }} onError={setErr} />}
             {r.doc_note && <p className="mt-2 text-xs text-slate-600">{r.doc_note}</p>}
           </Section>}
@@ -253,7 +266,7 @@ export function TorCase({ id, view, onClose, onChanged }: { id: string; view?: s
           {err && <div className="mt-3"><Alert>{err}</Alert></div>}
         </Modal>
       )}
-      {issue && <IssueDoc req={issue} data={d} fieldsOnly={!admin} seeSign={approver} onClose={() => setIssue(null)} onDone={() => { setIssue(null); reload(); onChanged(); }} />}
+      {issue && <IssueDoc req={issue} data={d} fieldsOnly={!admin} onClose={() => setIssue(null)} onDone={() => { setIssue(null); reload(); onChanged(); }} />}
     </Modal>
   );
 }
@@ -275,7 +288,7 @@ export function fillTemplate(tpl: string, r: TorRegistration, items: TorItem[], 
 }
 
 /** Admin writes / uploads and issues the document. fieldsOnly = Approver: only the letter no. + date (MAF / warranty). */
-function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: TorDocRequest; data: Data; onClose: () => void; onDone: () => void; fieldsOnly?: boolean; seeSign?: boolean }) {
+function IssueDoc({ req, data, onClose, onDone, fieldsOnly }: { req: TorDocRequest; data: Data; onClose: () => void; onDone: () => void; fieldsOnly?: boolean }) {
   const { t, lang } = useT();
   const type = data.types.find((x) => x.id === req.doc_type_id);
   const edit = isEditDoc(type);   // MAF / warranty: we write it; everything else is uploaded
@@ -378,7 +391,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
     if (edit) {
       const w = preparePrintWindow();
       await saveText();
-      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: fieldsOnly ? withDate(req.content_html ?? fromTemplate()) : box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: !!seeSign || data.r.sppm_status === "approved", approverView: !!seeSign && data.r.sppm_status !== "approved", verifyUrl: req.verify_token ? torVerifyUrl(req.verify_token) : undefined, fileName: `${f.no || type.code}-${data.r.reg_no}` });
+      await printLetter(w, { title: f.title || title, no: f.no, date: f.date, body: fieldsOnly ? withDate(req.content_html ?? fromTemplate()) : box.current?.innerHTML ?? fromTemplate(), draft: req.status !== "issued", signed: data.r.sppm_status === "approved", verifyUrl: req.verify_token ? torVerifyUrl(req.verify_token) : undefined, fileName: `${f.no || type.code}-${data.r.reg_no}` });
       return;
     }
     const w = preparePrintWindow();
