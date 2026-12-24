@@ -116,7 +116,7 @@ export default function MyRequests() {
 
   return (
     <>
-      <PageTitle title="คำขอของฉัน" subtitle="ติดตามใบเสนอราคาและการจองสินค้าที่ส่งถึงทีมขาย" />
+      <PageTitle title="ใบเสนอราคา/จอง" subtitle="ติดตามใบเสนอราคาและการจองสินค้าที่ส่งถึงทีมขาย" />
       {created?.created && <div className="mb-4"><NextSteps kind={created.kind === "reserve" ? "reserve" : "quote"} code={created.created} /></div>}
       {err && <div className="mb-4"><Alert>{err}</Alert></div>}
       <Tabs

@@ -82,7 +82,7 @@ function AccountHub() {
   const items = [
     { to: "/app/cart", label: "ตะกร้า", icon: CartIcon, badge: count || undefined },
     { to: "/atmoce-bom", label: "คำนวณ BOM/BOQ ATMOCE", icon: SunIcon },
-    { to: "/app/requests", label: "คำขอของฉัน", icon: FileIcon },
+    { to: "/app/requests", label: "ใบเสนอราคา/จอง", icon: FileIcon },
     { to: "/app/training", label: "การอบรมของฉัน", icon: AcademicIcon },
     { to: "/app/claims", label: "งานเคลมของฉัน", icon: WrenchIcon },
     { to: "/app/points", label: "แต้มและของรางวัล", icon: GiftIcon },
@@ -168,7 +168,7 @@ function UserDashboard() {
         <Link to="/app/requests">
           <Card className="h-full transition hover:ring-navy-200">
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-sun-500/15 text-sun-600"><BoxIcon /></span>
-            <h3 className="mt-4 font-semibold text-navy-900">คำขอของฉัน</h3>
+            <h3 className="mt-4 font-semibold text-navy-900">ใบเสนอราคา/จอง</h3>
             <p className="mt-1 text-sm text-slate-500">ติดตามคำขอใบเสนอราคาและสถานะการจองสินค้าของคุณ</p>
             <span className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-navy-700">ดูรายการ <ArrowRightIcon className="h-4 w-4" /></span>
           </Card>
