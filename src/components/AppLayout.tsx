@@ -84,7 +84,7 @@ export default function AppLayout() {
   const isCustomer = profile?.role === "user";
   const mine: Item[] = [
         { to: "/app/cart", label: count ? `ตะกร้า (${count})` : "ตะกร้า", icon: CartIcon, show: true },
-        { to: "/app/requests", label: "คำขอของฉัน", icon: FileIcon, show: true },
+        { to: "/app/requests", label: "ใบเสนอราคา/จอง", icon: FileIcon, show: true },
         { to: "/app/training", label: "การอบรมของฉัน", icon: AcademicIcon, show: true },
         { to: "/app/claims", label: "งานเคลมของฉัน", icon: WrenchIcon, show: true },
         { to: "/app/warranty", label: "ตรวจสอบประกัน", icon: ShieldIcon, show: true },
