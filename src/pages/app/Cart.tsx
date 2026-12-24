@@ -27,7 +27,7 @@ function NeedPicker({ value, onChange, compact, missing }: { value?: NeedBy; onC
   );
 }
 
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ContactSalesNote, FitBadge, PriceLocked, PriceTag, QtyInput, RankBadge, StockAsOfNote, discountPct } from "../../components/catalog";
 import { BoxIcon, CartIcon, TrashIcon } from "../../components/icons";
 import { Alert, Button, Card, Empty, Field, Input, PageTitle, Textarea } from "../../components/ui";
@@ -40,10 +40,13 @@ import { NEED_PRESETS, needDate, needPayload, needPreview, todayIso, type NeedBy
 import { errorMessage, supabase } from "../../lib/supabase";
 
 export default function Cart() {
-  const { lines, setQty, remove, setNeed, clear } = useCart();
+  const { lines: allLines, setQty, remove, setNeed, setPicked, note, setNote } = useCart();
+  // only ticked lines are counted, exported and sent; unticked ones stay in the cart
+  const lines = allLines.filter((l) => !l.skip);
+  const allPicked = allLines.length > 0 && lines.length === allLines.length;
   const { profile } = useAuth();
   const nav = useNavigate();
-  const [note, setNote] = useState("");
+  const fromBom = (useLocation().state as { fromBom?: number } | null)?.fromBom;
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [busy, setBusy] = useState<"quote" | "reserve" | null>(null);
@@ -126,6 +129,7 @@ export default function Cart() {
 
   async function submit(kind: "quote" | "reserve") {
     const send = kind === "reserve" ? reservable : lines;
+    if (!send.length) return setErr("ติ๊กเลือกสินค้าอย่างน้อย 1 รายการ");
     const missing = send.filter((l) => !needOk(l));
     if (missing.length) {
       setTried(true);
@@ -142,8 +146,8 @@ export default function Cart() {
         : await supabase.rpc("create_reservation", { p_items: items, p_note: note });
     setBusy(null);
     if (error) return setErr(errorMessage(error));
-    if (kind === "reserve") reservable.forEach((l) => remove("variant", l.id));
-    else clear();
+    send.forEach((l) => remove(l.kind, l.id));
+    setNote("");
     nav("/app/requests", { state: { created: (data as { code: string }).code, kind } });
   }
 
@@ -161,20 +165,32 @@ export default function Cart() {
           </div>
         </div>
       </div>
-      {!lines.length ? (
+      {!!fromBom && allLines.length > 0 && (
+        <div className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-navy-900 ring-1 ring-amber-200">
+          เพิ่ม {fromBom} รายการจากหน้าคำนวณ BOM ATMOCE แล้ว ตรวจจำนวน เลือกกำหนดการใช้งาน แล้วกด “ขอใบเสนอราคา” สรุประบบอยู่ในช่องหมายเหตุ{" "}
+          <Link to="/atmoce-bom#boq" className="font-semibold text-navy-700 underline">กลับไปแก้ BOM</Link>
+        </div>
+      )}
+      {!allLines.length ? (
         <Empty>
           ยังไม่มีสินค้าในรายการ <Link to="/products" className="font-semibold text-navy-700 underline">ไปเลือกสินค้า</Link>
         </Empty>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
           <div className="space-y-3">
-            {lines.map((l) => {
+            <label className="flex items-center gap-3 rounded-xl bg-white px-4 py-2.5 text-sm shadow-sm ring-1 ring-slate-200">
+              <input type="checkbox" className="h-5 w-5 accent-navy-700" checked={allPicked} onChange={(e) => setPicked(e.target.checked)} />
+              <span className="font-semibold text-navy-900">เลือกทั้งหมด</span>
+              <span className="text-slate-500">เลือกแล้ว {lines.length} จาก {allLines.length} รายการ · ส่งขอใบเสนอราคาเฉพาะที่ติ๊ก</span>
+            </label>
+            {allLines.map((l) => {
               const info = l.kind === "variant" ? price(basePrices.get(l.id) ?? { id: l.id, base_price: null }, l.qty) : null;
               const off = discountPct(info);
               // next ราคาตามจำนวน step: "ซื้อเพิ่มอีก 12 ชิ้น ได้ราคา ฿x/ชิ้น"
               const nextTier = l.kind === "variant" && info?.price != null ? (book.tiers?.get(l.id) ?? []).find((t) => t.min_qty > l.qty && t.price < (info.price as number)) : undefined;
               return (
-                <div key={l.kind + l.id} id={`line-${l.kind}-${l.id}`} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200 sm:gap-4 sm:p-4">
+                <div key={l.kind + l.id} id={`line-${l.kind}-${l.id}`} className={`flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200 sm:gap-4 sm:p-4 ${l.skip ? "opacity-55" : ""}`}>
+                  <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-navy-700" checked={!l.skip} onChange={(e) => setPicked(e.target.checked, l.kind, l.id)} aria-label={`เลือก ${l.label}`} />
                   <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100 sm:h-24 sm:w-24">
                     {l.image ? <img src={l.image} alt="" className="h-full w-full object-contain p-1.5" /> : <BoxIcon className="text-slate-300" />}
                   </div>
@@ -200,7 +216,7 @@ export default function Cart() {
                     </div>
                     <div className="mt-2 flex flex-wrap items-start gap-x-2 gap-y-1">
                       <span className="pt-1.5 text-xs font-medium text-slate-600">กำหนดการใช้งาน</span>
-                      <div className="min-w-0 flex-1"><NeedPicker compact value={l.need} onChange={(n) => setNeed(n, l.kind, l.id)} missing={tried && !needOk(l)} /></div>
+                      <div className="min-w-0 flex-1"><NeedPicker compact value={l.need} onChange={(n) => setNeed(n, l.kind, l.id)} missing={tried && !l.skip && !needOk(l)} /></div>
                     </div>
                     {nextTier && (
                       <button type="button" onClick={() => setQty(l.kind, l.id, nextTier.min_qty)} className="mt-2 w-full rounded-lg bg-amber-50 px-2.5 py-1.5 text-left text-xs text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100">
@@ -248,7 +264,7 @@ export default function Cart() {
               )}
             </div>
             {err && <Alert>{err}</Alert>}
-            <Button className="hidden w-full lg:flex" onClick={() => submit("quote")} loading={busy === "quote"} disabled={!!busy}>ขอใบเสนอราคา</Button>
+            <Button className="hidden w-full lg:flex" onClick={() => submit("quote")} loading={busy === "quote"} disabled={!!busy || !lines.length}>ขอใบเสนอราคา{lines.length < allLines.length ? ` (${lines.length} รายการ)` : ""}</Button>
             <Button className="w-full" variant="sun" onClick={() => submit("reserve")} loading={busy === "reserve"} disabled={!!busy || !reservable.length}>
               จองสินค้าจากสต๊อก{waiting > 0 && reservable.length > 0 ? ` (${reservable.length} รายการ)` : ""}
             </Button>
@@ -264,15 +280,15 @@ export default function Cart() {
           </Card>
         </div>
       )}
-      {lines.length > 0 && <div className="h-28 lg:hidden" aria-hidden />}
-      {lines.length > 0 && (
+      {allLines.length > 0 && <div className="h-28 lg:hidden" aria-hidden />}
+      {allLines.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
           {missingCount > 0 && <p className="mb-1 text-xs text-amber-700">ยังไม่เลือกกำหนดการใช้งาน {missingCount} รายการ</p>}
           <div className="mb-2 flex items-baseline justify-between text-sm">
             <span className="text-slate-500">ยอดประมาณการ</span>
             {gate === "ok" ? <span className="text-lg font-bold text-navy-900">{formatBaht(total)}</span> : <PriceLocked gate={gate} size="sm" />}
           </div>
-          <Button className="w-full !rounded-xl !py-3" onClick={() => submit("quote")} loading={busy === "quote"} disabled={!!busy}>ขอใบเสนอราคา</Button>
+          <Button className="w-full !rounded-xl !py-3" onClick={() => submit("quote")} loading={busy === "quote"} disabled={!!busy || !lines.length}>ขอใบเสนอราคา{lines.length < allLines.length ? ` (${lines.length} รายการ)` : ""}</Button>
         </div>
       )}
     </>
