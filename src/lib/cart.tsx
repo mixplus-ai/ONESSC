@@ -13,6 +13,8 @@ export interface CartLine {
   href?: string;
   /** กำหนดการใช้งาน picked in the cart (sent with ขอใบเสนอราคา / จองสินค้า) */
   need?: NeedBy;
+  /** unticked in the cart: stays in the list but is not sent / not counted */
+  skip?: boolean;
 }
 
 interface CartState {
@@ -23,6 +25,8 @@ interface CartState {
   remove: (kind: CartLine["kind"], id: string) => void;
   /** one line, or every line when id is omitted */
   setNeed: (need: NeedBy | undefined, kind?: CartLine["kind"], id?: string) => void;
+  /** tick / untick one line, or every line when id is omitted */
+  setPicked: (picked: boolean, kind?: CartLine["kind"], id?: string) => void;
   clear: () => void;
   /** หมายเหตุ kept with the cart (e.g. the ATMOCE BOM summary) until the request is sent */
   note: string;
@@ -73,7 +77,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const i = cur.findIndex((l) => l.kind === line.kind && l.id === line.id);
       if (i < 0) return [...cur, line];
       const next = [...cur];
-      next[i] = { ...next[i], ...line, qty: next[i].qty + line.qty };
+      next[i] = { ...next[i], ...line, qty: next[i].qty + line.qty, skip: false };
       return next;
     });
   }, []);
@@ -86,14 +90,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const setNeed = useCallback((need: NeedBy | undefined, kind?: CartLine["kind"], id?: string) => {
     setLines((cur) => cur.map((l) => (id == null || (l.kind === kind && l.id === id) ? { ...l, need } : l)));
   }, []);
+  const setPicked = useCallback((picked: boolean, kind?: CartLine["kind"], id?: string) => {
+    setLines((cur) => cur.map((l) => (id == null || (l.kind === kind && l.id === id) ? { ...l, skip: !picked } : l)));
+  }, []);
   const clear = useCallback(() => {
     setLines([]);
     setNote("");
   }, []);
 
   const value = useMemo(
-    () => ({ lines, count: lines.length, add, setQty, remove, setNeed, clear, note, setNote }),
-    [lines, add, setQty, remove, setNeed, clear, note],
+    () => ({ lines, count: lines.length, add, setQty, remove, setNeed, setPicked, clear, note, setNote }),
+    [lines, add, setQty, remove, setNeed, setPicked, clear, note],
   );
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
