@@ -7,7 +7,7 @@ import { PROVINCES } from "../../../../lib/provinces";
 import { supabase } from "../../../../lib/supabase";
 import { esc, openPrintDoc, preparePrintWindow, table } from "../../../../lib/printdoc";
 import {
-  DUP_KIND_LABEL, SPPM_LABEL, bkkDate, errText, isEditDoc, signedTorUrl, type TorDocFields, type TorLetter, fmtBkk, fmtKwp, loadNames, uploadTorFile, useT,
+  DUP_KIND_LABEL, SPPM_LABEL, bkkDate, errText, isEditDoc, signedTorUrl, type TorDocFields, type TorLetter, fmtBkk, fmtKwp, libraryMatches, loadLibrary, openTorFile, loadNames, uploadLibraryFile, uploadTorFile, useT, type TorLibItem,
   type TorDocRequest, type TorDocType, type TorDuplicate, type TorEvent, type TorFile, type TorItem, type TorRegistration,
   SPPM_NO_PLACEHOLDER, torVerifyUrl,
 } from "../../../../lib/tor";
@@ -280,6 +280,12 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
   const type = data.types.find((x) => x.id === req.doc_type_id);
   const edit = isEditDoc(type);   // MAF / warranty: we write it; everything else is uploaded
   const [file, setFile] = useState<File | null>(null);
+  // document library: the customer's pick (or a suggestion for the products) is attached without uploading again
+  const [lib, setLib] = useState<TorLibItem[]>([]);
+  const [prodOf, setProdOf] = useState<Map<string, string>>(new Map());
+  const [libId, setLibId] = useState<string>("");
+  const [keep, setKeep] = useState(false);          // also save the uploaded file into the library
+  const [keepTitle, setKeepTitle] = useState(req.other_text ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -291,6 +297,20 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
     date: req.doc_fields?.date ?? bkkDate(),
   });
   const [address, setAddress] = useState("");
+  useEffect(() => {
+    if (edit) return;
+    loadLibrary().then((l) => {
+      setLib(l);
+      if (!req.file_path && req.library_id && l.some((x) => x.id === req.library_id)) setLibId(req.library_id);
+    });
+    const ids = data.items.map((i) => i.variant_id).filter(Boolean) as string[];
+    if (ids.length) supabase.from("product_variants").select("id, product_id").in("id", ids)
+      .then(({ data: v }) => setProdOf(new Map(((v ?? []) as { id: string; product_id: string }[]).map((x) => [x.id, x.product_id]))));
+  }, [edit, req.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const otherType = type?.is_other;
+  // same document type (any type for "Other"), fitting the products first
+  const libFit = libraryMatches(lib.filter((l) => otherType || l.doc_type_id === req.doc_type_id), data.items.map((i) => ({ product_id: i.variant_id ? prodOf.get(i.variant_id) : null, brand: i.brand })));
+  const libPicked = lib.find((l) => l.id === libId) ?? null;
   useEffect(() => {
     if (!data.r.company_id) return;
     supabase.from("companies").select("address").eq("id", data.r.company_id).maybeSingle()
@@ -366,12 +386,16 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
       extra: [["อ้างอิง / Ref.", data.r.reg_no]], watermark: req.status === "issued" ? null : "ร่าง", body: fromTemplate(), signatures: ["ผู้มีอำนาจลงนาม / Authorized signature"], fileName: `${req.doc_no ?? type.code}-${data.r.reg_no}` }, w);
   }
   async function confirm() {
-    if (!edit && !file && !req.file_path) { setErr(t("กรุณาเลือกไฟล์เอกสารที่จะอัปโหลด", "Choose the file to upload")); return; }
+    if (!edit && !file && !libPicked && !req.file_path) { setErr(t("กรุณาเลือกเอกสารจากคลัง หรือเลือกไฟล์ที่จะอัปโหลด", "Pick a library document or choose a file to upload")); return; }
+    if (keep && file && !keepTitle.trim()) { setErr(t("กรุณาตั้งชื่อเอกสารที่จะเก็บเข้าคลัง", "Name the document for the library")); return; }
     setBusy(true); setErr(null);
     try {
       if (edit) await saveText();
       let path: string | null = null;
-      if (file) path = (await uploadTorFile(data.r.id, file, "issued")).path;
+      if (file) {
+        path = (await uploadTorFile(data.r.id, file, "issued")).path;
+        if (keep) await uploadLibraryFile(file, { doc_type_id: req.doc_type_id, title: keepTitle });
+      } else if (libPicked) path = libPicked.path;
       const { error } = await supabase.rpc("tor_issue_doc", { p_req: req.id, p_file_path: path });
       if (error) throw error;
       onDone();
@@ -391,7 +415,7 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
     setBusy(false);
     if (error) setErr(errText(error)); else onDone();
   }
-  const issueLabel = req.status === "issued" ? t("บันทึก", "Save") : edit ? t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)") : t("อัปโหลดและส่งให้ลูกค้า", "Upload & issue");
+  const issueLabel = req.status === "issued" ? t("บันทึก", "Save") : edit ? t("ยืนยันออกเอกสาร (ออกเลขที่)", "Issue (assign number)") : libPicked && !file ? t("ตรวจแล้ว ส่งให้ลูกค้า", "Checked, issue") : t("อัปโหลดและส่งให้ลูกค้า", "Upload & issue");
   return (
     <Modal open onClose={onClose} wide={edit} title={`${fieldsOnly ? t("แก้เลขที่ / วันที่เอกสาร", "Document no. / date") : edit ? t("แก้ไขและออกเอกสาร", "Edit & issue") : t("อัปโหลดเอกสาร", "Upload document")}: ${title}`}
       footer={fieldsOnly ? <>
@@ -436,10 +460,32 @@ function IssueDoc({ req, data, onClose, onDone, fieldsOnly, seeSign }: { req: To
             {!fieldsOnly && <Field label={t("แนบไฟล์ PDF ที่ลงนามแล้ว (ลูกค้าดาวน์โหลดได้)", "Signed PDF (customer can download)")}><FilePick accept=".pdf,image/*" file={file} onPick={setFile} /></Field>}
           </>
         ) : (
-          <Field label={t("เลือกไฟล์เอกสาร (PDF / รูป / Word / Excel) · ลูกค้าดาวน์โหลดได้เมื่อโครงการอนุมัติ", "Choose the file (PDF / image / Word / Excel) · customer downloads it once approved")} required={!req.file_path}>
-            <FilePick accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.zip" file={file} onPick={(f) => { setFile(f); setErr(null); }} />
-            {req.file_path && !file && <span className="mt-1 block text-xs text-slate-500">{t("มีไฟล์แนบอยู่แล้ว เลือกไฟล์ใหม่เพื่อแทนที่", "A file is attached; choose another to replace it")}</span>}
-          </Field>
+          <>
+            {lib.length > 0 && (
+              <Field label={t("เลือกจากคลังเอกสาร (ไม่ต้องอัปโหลดใหม่)", "From the document library (no upload)")}
+                hint={req.library_id ? t("ลูกค้าเลือกเอกสารนี้จากคลัง ตรวจรายละเอียดแล้วกดส่งให้ลูกค้าได้เลย", "The customer picked this from the library: check it and issue") : t("รายการที่ตรงกับสินค้าในคำขอขึ้นก่อน", "Documents for the products in this request come first")}>
+                <Select value={libId} onChange={(e) => { setLibId(e.target.value); if (e.target.value) setFile(null); setErr(null); }}>
+                  <option value="">{t("— ไม่ใช้คลัง / อัปโหลดไฟล์เอง —", "— none / upload a file —")}</option>
+                  {libFit.map(({ item, why }) => <option key={item.id} value={item.id}>{why === "product" ? "★ " : why === "brand" ? "☆ " : ""}{item.title}{item.product?.name ? ` · ${item.product.name}` : item.brand?.name ? ` · ${item.brand.name}` : ""}</option>)}
+                  {lib.filter((l) => !libFit.some((f) => f.item.id === l.id) && (otherType || l.doc_type_id === req.doc_type_id)).map((l) => <option key={l.id} value={l.id}>{l.title}{l.product?.name ? ` · ${l.product.name}` : l.brand?.name ? ` · ${l.brand.name}` : ""} ({t("สินค้าอื่น", "other product")})</option>)}
+                </Select>
+                {libPicked && <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">{t("ไฟล์", "File")}: <b>{libPicked.file_name}</b>
+                  <button type="button" className="font-semibold text-navy-700 hover:underline" onClick={() => openTorFile(libPicked.path)}>{t("เปิดดู", "Open")}</button></span>}
+              </Field>
+            )}
+            {!libPicked && (
+              <Field label={t("เลือกไฟล์เอกสาร (PDF / รูป / Word / Excel) · ลูกค้าดาวน์โหลดได้เมื่อโครงการอนุมัติ", "Choose the file (PDF / image / Word / Excel) · customer downloads it once approved")} required={!req.file_path}>
+                <FilePick accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.zip" file={file} onPick={(f) => { setFile(f); setErr(null); }} />
+                {req.file_path && !file && <span className="mt-1 block text-xs text-slate-500">{t("มีไฟล์แนบอยู่แล้ว เลือกไฟล์ใหม่เพื่อแทนที่", "A file is attached; choose another to replace it")}</span>}
+                {file && (
+                  <span className="mt-2 block space-y-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={keep} onChange={(e) => setKeep(e.target.checked)} />{t("เก็บไฟล์นี้เข้าคลังเอกสารด้วย (ลูกค้ารายต่อไปเลือกได้เลย)", "Also keep it in the library (next customers can pick it)")}</label>
+                    {keep && <Input value={keepTitle} maxLength={300} onChange={(e) => setKeepTitle(e.target.value)} placeholder={t("ชื่อเอกสารในคลัง เช่น Datasheet LONGi LR7-72HVH", "Name in the library, e.g. Datasheet LONGi LR7-72HVH")} />}
+                  </span>
+                )}
+              </Field>
+            )}
+          </>
         )}
         {err && <Alert>{err}</Alert>}
       </div>
