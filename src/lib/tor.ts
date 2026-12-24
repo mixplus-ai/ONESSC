@@ -97,6 +97,7 @@ export interface TorDocRequest {
   content_html: string | null;
   doc_fields: TorDocFields | null;
   verify_token?: string;
+  library_id?: string | null;   // picked from the document library (tor_library)
   created_at: string;
 }
 /** Public page the QR on MAF / warranty letters opens. */
@@ -296,6 +297,7 @@ export const fmtKwp = (n: number | null | undefined) =>
 // ---------------------------------------------------------------------------
 export interface PickVariant {
   id: string;
+  product_id?: string;
   sku: string;
   name: string;
   specs: { label: string; value: string }[] | null;
@@ -324,7 +326,7 @@ export function guessWatt(v: PickVariant): number {
 export async function loadPickVariants(): Promise<PickVariant[]> {
   const { data } = await supabase
     .from("product_variants")
-    .select("id, sku, name, specs, product:products(name, specs, brand:brands(name), category:product_categories(name))")
+    .select("id, product_id, sku, name, specs, product:products(name, specs, brand:brands(name), category:product_categories(name))")
     .eq("is_active", true)
     .order("sku")
     .limit(5000);
@@ -446,4 +448,78 @@ export interface TorProject {
 export interface TorMyProject {
   id: string; project_name: string; province: string | null; district: string | null; details: string | null;
   sales_member_id: string | null; doc_type_ids: string[]; other_docs: string[]; created_at: string;
+}
+
+// ---------------------------------------------------------------------------
+// Document library (tor_library, files in tor-files/library/…): staff upload once, customers pick from the list
+// ---------------------------------------------------------------------------
+export interface TorLibItem {
+  id: string;
+  doc_type_id: string;
+  title: string;
+  brand_id: string | null;
+  product_id: string | null;
+  path: string;
+  file_name: string;
+  size: number | null;
+  mime: string | null;
+  is_active: boolean;
+  sort: number;
+  created_at: string;
+  brand?: { name: string } | null;
+  product?: { name: string } | null;
+}
+
+export async function loadLibrary(all = false): Promise<TorLibItem[]> {
+  let q = supabase.from("tor_library").select("*, brand:brands(name), product:products(name)").order("sort").order("title");
+  if (!all) q = q.eq("is_active", true);
+  const { data, error } = await q;
+  if (error) return [];   // table not created yet (SQL 96 not run): behave as an empty library
+  return (data ?? []) as TorLibItem[];
+}
+
+export async function uploadLibraryFile(file: File, row: { doc_type_id: string; title: string; brand_id?: string | null; product_id?: string | null }) {
+  if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`ไฟล์ ${file.name} ใหญ่เกิน ${MAX_FILE_MB} MB`);
+  const path = `library/${crypto.randomUUID()}-${safe(file.name)}`;
+  const up = await supabase.storage.from("tor-files").upload(path, file, { contentType: file.type || undefined });
+  if (up.error) throw up.error;
+  const { data, error } = await supabase.from("tor_library")
+    .insert({ ...row, title: row.title.trim(), path, file_name: file.name, size: file.size, mime: file.type || null })
+    .select("*, brand:brands(name), product:products(name)").single();
+  if (error) {
+    await supabase.storage.from("tor-files").remove([path]);
+    throw error.code === "23505" ? new Error(`มีเอกสารชื่อ "${row.title}" ในประเภทนี้อยู่แล้ว`) : error;
+  }
+  return data as TorLibItem;
+}
+
+/** Delete from the library. A file already sent to customers stays (the item is only hidden), so their downloads keep working. */
+export async function removeLibraryItem(it: TorLibItem): Promise<"deleted" | "hidden"> {
+  const { count } = await supabase.from("tor_doc_requests").select("id", { count: "exact", head: true }).eq("file_path", it.path);
+  if ((count ?? 0) > 0) {
+    const { error } = await supabase.from("tor_library").update({ is_active: false }).eq("id", it.id);
+    if (error) throw error;
+    return "hidden";
+  }
+  const { error } = await supabase.from("tor_library").delete().eq("id", it.id);
+  if (error) throw error;
+  await supabase.storage.from("tor-files").remove([it.path]);
+  return "deleted";
+}
+
+/**
+ * Library documents that fit the products of a request: same product first, then same brand, then general ones
+ * (no brand, no product). Items for other brands / products are left out.
+ */
+export function libraryMatches(lib: TorLibItem[], items: { product_id?: string | null; brand?: string | null }[]): { item: TorLibItem; why: "product" | "brand" | "general" }[] {
+  const products = new Set(items.map((i) => i.product_id).filter(Boolean) as string[]);
+  const brands = new Set(items.map((i) => (i.brand ?? "").trim().toLowerCase()).filter(Boolean));
+  const rank = { product: 0, brand: 1, general: 2 } as const;
+  const out: { item: TorLibItem; why: "product" | "brand" | "general" }[] = [];
+  for (const it of lib) {
+    if (it.product_id) { if (products.has(it.product_id)) out.push({ item: it, why: "product" }); continue; }
+    if (it.brand_id) { if (brands.has((it.brand?.name ?? "").trim().toLowerCase())) out.push({ item: it, why: "brand" }); continue; }
+    out.push({ item: it, why: "general" });
+  }
+  return out.sort((a, b) => rank[a.why] - rank[b.why] || a.item.sort - b.item.sort || a.item.title.localeCompare(b.item.title, "th"));
 }

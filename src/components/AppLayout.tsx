@@ -3,7 +3,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
 import { ROLE_LABEL } from "../lib/types";
-import { AcademicIcon, BarcodeIcon, BoxIcon, BuildingIcon, CartIcon, ChartIcon, EditIcon, FileIcon, GiftIcon, HomeIcon, ImageIcon, InboxIcon, KeyIcon, LogIcon, LogoutIcon, MailIcon, MegaphoneIcon, MenuIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, UserIcon, UsersIcon, WarehouseIcon, WrenchIcon, XIcon, TruckIcon, LayoutIcon, SearchIcon, ClipboardIcon, SunIcon } from "./icons";
+import { AcademicIcon, BarcodeIcon, BoxIcon, BuildingIcon, CartIcon, ChartIcon, EditIcon, FileIcon, GiftIcon, HomeIcon, ImageIcon, InboxIcon, KeyIcon, LogIcon, LogoutIcon, MailIcon, MegaphoneIcon, MenuIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, UserIcon, UsersIcon, WarehouseIcon, WrenchIcon, XIcon, TruckIcon, LayoutIcon, SearchIcon, ClipboardIcon, BookIcon, SunIcon } from "./icons";
 import { useCart } from "../lib/cart";
 import { Logo } from "./PublicLayout";
 import { Alert, Loading, cx } from "./ui";
@@ -147,6 +147,8 @@ export default function AppLayout() {
       items: [
         { to: "/app/admin/tor-projects", label: "ลงทะเบียนโครงการ", icon: ClipboardIcon, show: torAny || can("tor.lookup") },
         { to: "/app/admin/tor", label: "ลงทะเบียนขอเอกสารรับรองโครงการ", icon: ClipboardIcon, show: torAny || can("tor.lookup") || can("tor.settings") },
+        // 3) TOR-only document library: Datasheets / certificates uploaded once, customers pick them in their request
+        { to: "/app/admin/tor-library", label: "คลังเอกสาร TOR", icon: BookIcon, show: can("tor.admin") },
       ],
     },
     {

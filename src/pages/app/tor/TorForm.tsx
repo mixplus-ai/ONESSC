@@ -8,8 +8,8 @@ import { useAuth } from "../../../lib/auth";
 import { supabase } from "../../../lib/supabase";
 import { PROVINCES } from "../../../lib/provinces";
 import {
-  MAX_FILE_MB, errText, withdrawTor, fmtKwp, guessWatt, loadPickVariants, removeTorFile, uploadTorFile, useT, variantLabel,
-  type PickVariant, type TorMyProject, type TorDocType, type TorFile, type TorItem, type TorRegistration, type TorSettings,
+  MAX_FILE_MB, errText, withdrawTor, fmtKwp, guessWatt, libraryMatches, loadLibrary, loadPickVariants, removeTorFile, uploadTorFile, useT, variantLabel,
+  type PickVariant, type TorLibItem, type TorMyProject, type TorDocType, type TorFile, type TorItem, type TorRegistration, type TorSettings,
 } from "../../../lib/tor";
 
 type Project = Pick<TorRegistration, "project_name" | "project_no" | "egp_no" | "tor_no" | "agency" | "province" | "district" | "subdistrict" | "project_size_kwp" | "details">;
@@ -39,6 +39,9 @@ export default function TorForm() {
   const [types, setTypes] = useState<TorDocType[]>([]);
   const [docs, setDocs] = useState<Record<string, DocPick>>({});
   const [customs, setCustoms] = useState<string[]>([]);   // documents the customer types in ("+ เพิ่มรายการ"); staff upload them
+  const [lib, setLib] = useState<TorLibItem[]>([]);         // document library: customers tick what they need (owner, 24 Dec)
+  const [libPicks, setLibPicks] = useState<string[]>([]);
+  const [libQ, setLibQ] = useState("");
   const [docNote, setDocNote] = useState("");
   const [files, setFiles] = useState<TorFile[]>([]);
   const [variants, setVariants] = useState<PickVariant[] | null>(null);
@@ -61,6 +64,7 @@ export default function TorForm() {
         supabase.from("team_members").select("id, full_name, position, phone, department").order("sort").order("full_name"),
       ]);
       supabase.rpc("tor_my_projects").then(({ data }) => setMyProjects((data ?? []) as TorMyProject[]));
+      loadLibrary().then(setLib);
       setSettings(st as TorSettings | null);
       setTypes((dt ?? []) as TorDocType[]);
       const coRow = co.data as typeof company;
@@ -84,9 +88,10 @@ export default function TorForm() {
           setProjectId(rr.project_id ?? "");
         }
         setItems((it ?? []) as TorItem[]);
-        const drs = (dr ?? []) as { doc_type_id: string; other_text: string | null }[];
+        const drs = (dr ?? []) as { doc_type_id: string; other_text: string | null; library_id?: string | null }[];
         setDocs(Object.fromEntries(drs.filter((d) => d.other_text == null).map((d) => [d.doc_type_id, { on: true, other_text: "" }])));
-        setCustoms(drs.filter((d) => d.other_text != null).map((d) => d.other_text ?? ""));
+        setLibPicks(drs.filter((d) => d.library_id).map((d) => d.library_id!));
+        setCustoms(drs.filter((d) => d.other_text != null && !d.library_id).map((d) => d.other_text ?? ""));
         setFiles((fl ?? []) as TorFile[]);
       }
       setLoading(false);
@@ -100,7 +105,7 @@ export default function TorForm() {
     pickProject(wantProject);
     if (step === 0) setSp((q) => { const n = new URLSearchParams(q); n.delete("project"); return n; }, { replace: true });
   }, [loading, wantProject, myProjects]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (step === 2 && !variants) loadPickVariants().then(setVariants); }, [step, variants]);
+  useEffect(() => { if ((step === 2 || step === 3) && !variants) loadPickVariants().then(setVariants); }, [step, variants]);
   useEffect(() => { window.scrollTo({ top: 0 }); setErr(null); }, [step]);
 
   const salesGroups = useMemo(() => {
@@ -118,7 +123,7 @@ export default function TorForm() {
     setP((cur) => ({ ...cur, project_name: x.project_name, province: x.province ?? "", district: x.district ?? "", details: cur.details?.trim() ? cur.details : (x.details ?? "") }));
     if (!salesId && x.sales_member_id) setSalesId(x.sales_member_id);
     // pre-tick the documents staff noted for the TOR (only when nothing is picked yet)
-    const nothing = !Object.values(docs).some((d) => d.on) && !customs.some((c) => c.trim());
+    const nothing = !Object.values(docs).some((d) => d.on) && !customs.some((c) => c.trim()) && !libPicks.length;
     if (nothing) {
       const ok = new Set(types.filter((d) => !d.is_other).map((d) => d.id));
       setDocs(Object.fromEntries(x.doc_type_ids.filter((id) => ok.has(id)).map((id) => [id, { on: true, other_text: "" }])));
@@ -130,7 +135,11 @@ export default function TorForm() {
   const totalKwp = items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.watt_per_unit) || 0) / 1000, 0);
   const otherType = types.find((d) => d.is_other);
   const pickedDocs = types.filter((d) => !d.is_other && docs[d.id]?.on);
-  const customDocs = otherType ? customs.map((c) => c.trim()).filter(Boolean) : [];
+  const libDocs = libPicks.map((x) => lib.find((l) => l.id === x)).filter(Boolean) as TorLibItem[];
+  const customDocs = otherType ? customs.map((c) => c.trim()).filter((c) => c && !libDocs.some((l) => l.doc_type_id === otherType.id && l.title === c)) : [];
+  // library documents for the products in this request (same product → same brand → general)
+  const libFit = useMemo(() => libraryMatches(lib, items.map((i) => ({ product_id: variants?.find((v) => v.id === i.variant_id)?.product_id ?? null, brand: i.brand }))), [lib, items, variants]);
+  const typeName = (id: string) => { const d = types.find((x) => x.id === id); return d ? (lang === "en" && d.name_en ? d.name_en : d.name_th) : ""; };
 
   // ---- validation (the server checks the same again on submit) ----
   const stepErrors = (s: number): string[] => {
@@ -152,7 +161,7 @@ export default function TorForm() {
       if (items.some((i) => !(Number(i.qty) > 0))) e.push(t("จำนวนต้องมากกว่า 0", "Quantity must be more than 0"));
     }
     if (s === 3) {
-      if (!pickedDocs.length && !customDocs.length) e.push(t("กรุณาเลือกเอกสารที่ต้องการอย่างน้อย 1 รายการ", "Choose at least one document"));
+      if (!pickedDocs.length && !customDocs.length && !libDocs.length) e.push(t("กรุณาเลือกเอกสารที่ต้องการอย่างน้อย 1 รายการ", "Choose at least one document"));
       if (new Set(customDocs).size !== customDocs.length) e.push(t("มีรายการเอกสารที่พิมพ์ซ้ำกัน", "A typed document is listed twice"));
       if (settings?.require_files && !files.some((f) => f.kind === "attachment")) e.push(t("กรุณาแนบเอกสารอย่างน้อย 1 ไฟล์", "Attach at least one file"));
     }
@@ -205,6 +214,7 @@ export default function TorForm() {
       if (del.error) throw del.error;
       const rows = [
         ...pickedDocs.map((d) => ({ registration_id: rid, doc_type_id: d.id, other_text: null as string | null })),
+        ...libDocs.map((l) => ({ registration_id: rid, doc_type_id: l.doc_type_id, other_text: l.title.slice(0, 500), library_id: l.id })),
         ...customDocs.map((c) => ({ registration_id: rid, doc_type_id: otherType!.id, other_text: c.slice(0, 500) })),
       ];
       if (rows.length) {
@@ -373,9 +383,10 @@ export default function TorForm() {
                 );
               })}
             </div>
+            {lib.length > 0 && <LibraryPicker lib={lib} fit={libFit} picks={libPicks} setPicks={setLibPicks} q={libQ} setQ={setLibQ} typeName={typeName} />}
             {otherType && (
               <div>
-                <p className="mb-1.5 text-sm font-medium text-slate-700">{t("เอกสารอื่นที่ต้องการ (พิมพ์ชื่อเอกสารเอง เจ้าหน้าที่จะอัปโหลดให้)", "Other documents you need (type the name; our staff upload them)")}</p>
+                <p className="mb-1.5 text-sm font-medium text-slate-700">{lib.length ? t("ไม่พบในรายการด้านบน? พิมพ์ชื่อเอกสารเอง เจ้าหน้าที่จะอัปโหลดให้", "Not in the list above? Type the name; our staff upload it") : t("เอกสารอื่นที่ต้องการ (พิมพ์ชื่อเอกสารเอง เจ้าหน้าที่จะอัปโหลดให้)", "Other documents you need (type the name; our staff upload them)")}</p>
                 <div className="grid gap-2">
                   {customs.map((c, i) => (
                     <div key={i} className="flex items-center gap-2">
@@ -418,7 +429,7 @@ export default function TorForm() {
             </ReviewBlock>
             <ReviewBlock title={t("สินค้า", "Products")} onEdit={() => setStep(2)}><ItemsTable items={items} /></ReviewBlock>
             <ReviewBlock title={t("เอกสาร", "Documents")} onEdit={() => setStep(3)}>
-              <ul className="list-disc pl-5 text-sm">{pickedDocs.map((d) => <li key={d.id}>{lang === "en" && d.name_en ? d.name_en : d.name_th}</li>)}{customDocs.map((c) => <li key={`c-${c}`}>{c}</li>)}</ul>
+              <ul className="list-disc pl-5 text-sm">{pickedDocs.map((d) => <li key={d.id}>{lang === "en" && d.name_en ? d.name_en : d.name_th}</li>)}{libDocs.map((l) => <li key={`l-${l.id}`}>{l.title} <span className="text-xs text-slate-500">· {typeName(l.doc_type_id)}</span></li>)}{customDocs.map((c) => <li key={`c-${c}`}>{c}</li>)}</ul>
               {docNote && <p className="mt-2 text-sm text-slate-600">{docNote}</p>}
               <p className="mt-2 text-sm text-slate-500">{t("ไฟล์แนบ", "Attachments")}: {files.length}</p>
             </ReviewBlock>
@@ -511,4 +522,45 @@ function ProductsStep({ items, setItems, variants, totalKwp }: { items: TorItem[
 
 function salesLabel(m: SalesOption) {
   return [m.full_name, m.position, m.phone].filter(Boolean).join(" · ");
+}
+
+/** Step 4: documents from the library (staff uploaded them once). Matches for the chosen products first, search for the rest. */
+function LibraryPicker({ lib, fit, picks, setPicks, q, setQ, typeName }: {
+  lib: TorLibItem[]; fit: { item: TorLibItem; why: "product" | "brand" | "general" }[]; picks: string[]; setPicks: (v: string[]) => void;
+  q: string; setQ: (v: string) => void; typeName: (id: string) => string;
+}) {
+  const { t } = useT();
+  const toggle = (id: string, on: boolean) => setPicks(on ? [...picks, id] : picks.filter((x) => x !== id));
+  const shown = new Set(fit.map((f) => f.item.id));
+  const needle = q.trim().toLowerCase();
+  const found = needle.length >= 2
+    ? lib.filter((l) => !shown.has(l.id) && `${l.title} ${l.brand?.name ?? ""} ${l.product?.name ?? ""} ${typeName(l.doc_type_id)}`.toLowerCase().includes(needle)).slice(0, 30)
+    : [];
+  // picked earlier but not in the matches (e.g. products changed): keep them visible so they can be unticked
+  const extra = lib.filter((l) => picks.includes(l.id) && !shown.has(l.id) && !found.some((f) => f.id === l.id));
+  const row = (l: TorLibItem, tag?: string) => (
+    <label key={l.id} className={cx("flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm ring-1", picks.includes(l.id) ? "bg-navy-50/50 ring-navy-200" : "ring-slate-200")}>
+      <input type="checkbox" className="mt-0.5 h-4 w-4" checked={picks.includes(l.id)} onChange={(e) => toggle(l.id, e.target.checked)} />
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium text-navy-900">{l.title}</span>
+        <span className="block text-xs text-slate-500">{[typeName(l.doc_type_id), l.product?.name ?? l.brand?.name].filter(Boolean).join(" · ")}</span>
+      </span>
+      {tag && <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">{tag}</span>}
+    </label>
+  );
+  return (
+    <div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+      <p className="text-sm font-semibold text-navy-900">{t("เลือกเอกสารจากคลังเอกสาร", "Pick from our document library")}</p>
+      <p className="mb-2 text-xs text-slate-500">{t("เอกสารที่ตรงกับสินค้าในคำขอนี้ขึ้นก่อน ติ๊กรายการที่ต้องการได้เลย ไม่ต้องพิมพ์เอง", "Documents for the products in this request come first. Tick what you need, no typing.")}</p>
+      <div className="grid gap-2">
+        {fit.map((f) => row(f.item, f.why === "product" ? t("ตรงรุ่น", "model") : f.why === "brand" ? t("ตรงแบรนด์", "brand") : undefined))}
+        {extra.map((l) => row(l))}
+        {!fit.length && !extra.length && <p className="text-xs text-slate-500">{t("ยังไม่มีเอกสารในคลังสำหรับสินค้าที่เลือก ค้นหาด้านล่างหรือพิมพ์ชื่อเอกสารเอง", "Nothing in the library for these products yet. Search below or type the name.")}</p>}
+      </div>
+      <div className="mt-3">
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ค้นหาเอกสารอื่นในคลัง เช่น ชื่อรุ่น แบรนด์ มอก.", "Search the library: model, brand, standard…")} />
+        {needle.length >= 2 && <div className="mt-2 grid gap-2">{found.length ? found.map((l) => row(l)) : <p className="text-xs text-slate-500">{t("ไม่พบ ลองคำอื่น หรือพิมพ์ชื่อเอกสารเองด้านล่าง", "Nothing found. Try another word or type it below.")}</p>}</div>}
+      </div>
+    </div>
+  );
 }

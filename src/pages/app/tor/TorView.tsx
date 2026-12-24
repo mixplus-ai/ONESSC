@@ -110,7 +110,7 @@ export default function TorView() {
                     {ready && docNoOf(q) && <span className="block font-mono text-xs text-slate-500">{docNoOf(q)}</span>}
                   </span>
                   {ready
-                    ? <Button variant="sun" className="!py-1.5 text-sm" onClick={() => fromText ? printSaved(q, ty?.code ?? "") : letter ? openTorFile(q.file_path!) : stamped(q.file_path!)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
+                    ? <Button variant="sun" className="!py-1.5 text-sm" onClick={() => fromText ? printSaved(q, ty?.code ?? "") : letter ? openTorFile(q.file_path!) : stamped(q.file_path!, q.library_id && q.other_text ? `${q.other_text}${(q.file_path!.match(/\.[a-z0-9]{1,5}$/i) ?? [""])[0]}` : undefined)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
                     : <span className="text-xs text-slate-500">{waitSppm ? t("รอ SPPM อนุมัติ", "Waiting for SPPM approval") : t("กำลังจัดเตรียมเอกสาร", "Being prepared")}</span>}
                 </li>
               );

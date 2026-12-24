@@ -85,7 +85,7 @@ export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText, onF
           <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
             <span className="min-w-0 flex-1">
               <span className="font-medium">{d ? (lang === "en" && d.name_en ? d.name_en : d.name_th) : "?"}</span>
-              {r.other_text && <span className="block text-xs text-slate-500">{r.other_text}</span>}
+              {r.other_text && <span className="block text-xs text-slate-500">{r.other_text}{r.library_id && <span className="ml-1.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">{t("จากคลัง", "library")}</span>}</span>}
             </span>
             {r.status === "issued" ? <Badge tone="green">{t("ออกแล้ว", "Issued")}{docNoOf(r) ? ` · ${docNoOf(r)}` : ""}</Badge> : <Badge tone={r.status === "cancelled" ? "red" : "amber"}>{r.status === "cancelled" ? t("ยกเลิก", "Cancelled") : t("รอออกเอกสาร", "Requested")}</Badge>}
             {r.file_path && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => openTorFile(r.file_path!)}>{t("ดาวน์โหลด", "Download")}</button>}

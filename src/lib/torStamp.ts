@@ -123,6 +123,8 @@ export async function downloadTorFileForProject(path: string, project: string, f
   const { data, error } = await supabase.storage.from("tor-files").download(path);
   if (error || !data) { alert("เปิดไฟล์ไม่ได้: " + (error?.message ?? "")); return; }
   const raw = new Uint8Array(await data.arrayBuffer());
+  // stored as <uuid>-<name>: show the customer just the name
+  fileName = fileName || (path.split("/").pop() ?? "").replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i, "") || undefined;
   const base = (fileName || path.split("/").pop() || "document").replace(/\.[a-z0-9]{1,5}$/i, "");
   const kind = kindOf(raw, fileName || path);
   if (!kind || !project.trim()) { save(data, fileName || path.split("/").pop() || "document", data.type); return; }
