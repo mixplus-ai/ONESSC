@@ -3,7 +3,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
 import { ROLE_LABEL } from "../lib/types";
-import { AcademicIcon, BarcodeIcon, BoxIcon, BuildingIcon, CartIcon, ChartIcon, EditIcon, FileIcon, GiftIcon, HomeIcon, ImageIcon, InboxIcon, KeyIcon, LogIcon, LogoutIcon, MailIcon, MegaphoneIcon, MenuIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, UserIcon, UsersIcon, WarehouseIcon, WrenchIcon, XIcon, TruckIcon, LayoutIcon, SearchIcon, ClipboardIcon, BookIcon, SunIcon } from "./icons";
+import { AcademicIcon, BarcodeIcon, BoxIcon, BuildingIcon, CartIcon, ChartIcon, EditIcon, FileIcon, GiftIcon, HomeIcon, ImageIcon, InboxIcon, KeyIcon, LogIcon, LogoutIcon, MailIcon, MegaphoneIcon, MenuIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, UserIcon, UsersIcon, WarehouseIcon, WrenchIcon, XIcon, TruckIcon, LayoutIcon, SearchIcon, ClipboardIcon, BookIcon } from "./icons";
 import { useCart } from "../lib/cart";
 import { Logo } from "./PublicLayout";
 import { Alert, Loading, cx } from "./ui";
@@ -45,15 +45,19 @@ export default function AppLayout() {
   const { count } = useCart();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
-  // work menus fold by group (remembered per browser); the group holding the current page is always open
+  // work menus fold by group: by default only the groups used most recently stay open (last use remembered per
+  // browser); a click on a group title opens/folds it for this visit; the group holding the current page starts open
+  const [recent, setRecent] = useState<Record<string, number>>(() => {
+    try { return JSON.parse(localStorage.getItem("navRecent") ?? "{}"); } catch { return {}; }
+  });
   const [folds, setFolds] = useState<Record<string, boolean>>(() => {
-    try { return JSON.parse(localStorage.getItem("navFolds") ?? "{}"); } catch { return {}; }
+    try { return JSON.parse(sessionStorage.getItem("navFolds") ?? "{}"); } catch { return {}; }
   });
-  const toggleFold = (title: string, open: boolean) => setFolds((f) => {
-    const n = { ...f, [title]: !open };
-    try { localStorage.setItem("navFolds", JSON.stringify(n)); } catch { /* private mode */ }
+  const saveFolds = (n: Record<string, boolean>) => {
+    try { sessionStorage.setItem("navFolds", JSON.stringify(n)); } catch { /* private mode */ }
     return n;
-  });
+  };
+  const toggleFold = (title: string, open: boolean) => setFolds((f) => saveFolds({ ...f, [title]: !open }));
   useEffect(() => {
     setOpen(false);
   }, [loc.pathname]);
@@ -80,7 +84,6 @@ export default function AppLayout() {
   const isCustomer = profile?.role === "user";
   const mine: Item[] = [
         { to: "/app/cart", label: count ? `ตะกร้า (${count})` : "ตะกร้า", icon: CartIcon, show: true },
-        { to: "/atmoce-bom", label: "คำนวณ BOM ATMOCE", icon: SunIcon, show: true },
         { to: "/app/requests", label: "คำขอของฉัน", icon: FileIcon, show: true },
         { to: "/app/training", label: "การอบรมของฉัน", icon: AcademicIcon, show: true },
         { to: "/app/claims", label: "งานเคลมของฉัน", icon: WrenchIcon, show: true },
@@ -173,22 +176,49 @@ export default function AppLayout() {
     ...(isCustomer ? [] : [{ title: "ของฉัน (ในฐานะลูกค้า)", items: mine, fold: true }]),
   ] as { title?: string; items: Item[]; fold?: boolean }[]).map((g) => ({ ...g, fold: g.fold ?? Boolean(g.title) }));
 
+  // which group holds the current page → remember when it was last used
+  const hereOf = (g: { items: Item[] }) => g.items.some((it) => it.show && (it.end ? loc.pathname === it.to : loc.pathname.startsWith(it.to)));
+  const hereTitle = groups.find((g) => g.fold && hereOf(g))?.title;
+  useEffect(() => {
+    if (!hereTitle) return;
+    setRecent((r) => {
+      const n = { ...r, [hereTitle]: Date.now() };
+      try { localStorage.setItem("navRecent", JSON.stringify(n)); } catch { /* private mode */ }
+      return n;
+    });
+  }, [hereTitle]);
+  // the 3 groups used most recently (within 30 days) open by default; the rest start folded
+  const RECENT_OPEN = 3;
+  const recentOpen = new Set(
+    Object.entries(recent).filter(([, t]) => Date.now() - t < 30 * 864e5).sort((a, b) => b[1] - a[1]).slice(0, RECENT_OPEN).map(([t]) => t),
+  );
+  const foldable = groups.filter((g) => g.fold && g.items.some((it) => it.show));
+  const openOf = (g: { title?: string; fold?: boolean; items: Item[] }) =>
+    !g.fold || (folds[g.title!] ?? (hereOf(g) || recentOpen.has(g.title!)));
+  const anyOpen = foldable.some((g) => openOf(g));
+  const setAll = (open: boolean) => setFolds(saveFolds(Object.fromEntries(foldable.map((g) => [g.title!, open]))));
+
   const nav = (
-    <nav className="flex flex-1 flex-col gap-6 overflow-y-auto px-3 py-4" aria-label="เมนูหลังบ้าน">
+    <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-4" aria-label="เมนูหลังบ้าน">
+      {foldable.length > 2 && (
+        <div className="-mb-2 flex justify-end px-3">
+          <button type="button" onClick={() => setAll(!anyOpen)} className="text-[11px] text-navy-200/70 underline-offset-2 hover:text-white hover:underline">
+            {anyOpen ? "ย่อทั้งหมด" : "ขยายทั้งหมด"}
+          </button>
+        </div>
+      )}
       {groups.map((g, i) => {
         const items = g.items.filter((it) => it.show);
         if (!items.length) return null;
-        const here = items.some((it) => (it.end ? loc.pathname === it.to : loc.pathname.startsWith(it.to)));
-        // "ของฉัน" starts folded; work groups start open unless folded by the user
-        const isOpen = !g.fold || here || (folds[g.title!] === undefined ? g.title !== "ของฉัน (ในฐานะลูกค้า)" : !folds[g.title!]);
+        const isOpen = openOf(g);
         return (
           <div key={i}>
             {g.fold && (
-              <button type="button" onClick={() => toggleFold(g.title!, isOpen)} aria-expanded={isOpen} className="mb-2 flex w-full items-center justify-between px-3 text-xs font-semibold tracking-wide text-navy-200/70 hover:text-white">
+              <button type="button" onClick={() => toggleFold(g.title!, isOpen)} aria-expanded={isOpen} className={cx("flex w-full items-center justify-between rounded-md px-3 py-1.5 text-xs font-semibold tracking-wide hover:bg-white/5 hover:text-white", isOpen ? "mb-1 text-navy-200/80" : "text-navy-200/60")}>
                 {g.title}
                 <span className="flex items-center gap-2">
-                  {!isOpen && <span className="font-normal text-navy-200/60">{items.length}</span>}
-                  <span className={cx("transition", isOpen && "rotate-180")}>▾</span>
+                  {!isOpen && <span className="rounded-full bg-white/10 px-1.5 font-normal text-navy-200/80">{items.length}</span>}
+                  <span className={cx("text-sm transition", !isOpen && "-rotate-90")}>▾</span>
                 </span>
               </button>
             )}
