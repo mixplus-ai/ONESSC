@@ -6,7 +6,8 @@ import { EditIcon, PlusIcon, TrashIcon } from "../../../../components/icons";
 import { useAuth } from "../../../../lib/auth";
 import { supabase } from "../../../../lib/supabase";
 import { PROVINCES } from "../../../../lib/provinces";
-import { errText, fmtBkk, torSimilarity, useT, type TorDocType, type TorProject, type TorStatus } from "../../../../lib/tor";
+import { attachProjectFile, errText, fmtBkk, isEditDoc, loadLibrary, loadProjectFiles, removeProjectFile, torSimilarity, useT, type TorDocType, type TorLibItem, type TorProject, type TorProjectFile, type TorProjectItem, type TorStatus } from "../../../../lib/tor";
+import { downloadTorFileForProject } from "../../../../lib/torStamp";
 import { StatusBadge } from "../../../../components/tor/TorPieces";
 
 type Member = { id: string; full_name: string; department: string | null };
@@ -73,6 +74,9 @@ export default function TorProjects({ mode = "staff" }: { mode?: "customer" | "s
   const [dupOnly, setDupOnly] = useState(false);
   const [edit, setEdit] = useState<{ id: string | null; d: Draft } | null>(null);
   const [tick, setTick] = useState(0);
+  const [lib, setLib] = useState<TorLibItem[]>([]);
+  const [pfiles, setPfiles] = useState<TorProjectFile[]>([]);
+  const [attachTo, setAttachTo] = useState<{ r: Row; item: TorProjectItem; name: string } | null>(null);
 
   useEffect(() => {
     if (!allowed) return;
@@ -83,7 +87,9 @@ export default function TorProjects({ mode = "staff" }: { mode?: "customer" | "s
       supabase.from("tor_settings").select("sim_threshold").eq("id", 1).maybeSingle(),
       customer ? supabase.from("tor_registrations").select("id, reg_no, status, project_id").not("project_id", "is", null) : Promise.resolve({ data: [] }),
       customer && profile?.company_id ? supabase.from("companies").select("sales_member_id").eq("id", profile.company_id).maybeSingle() : Promise.resolve({ data: null }),
-    ]).then(([p, d, m, s, rq, co]) => {
+      can("tor.admin") ? loadLibrary() : Promise.resolve([] as TorLibItem[]), loadProjectFiles(),
+    ]).then(([p, d, m, s, rq, co, lb, pf]) => {
+      setLib(lb); setPfiles(pf);
       if (p.error) setErr(errText(p.error));
       setRows((p.data ?? []) as Row[]);
       setReqs((rq.data ?? []) as Req[]);
@@ -92,7 +98,7 @@ export default function TorProjects({ mode = "staff" }: { mode?: "customer" | "s
       setMembers((m.data ?? []) as Member[]);
       if (s.data?.sim_threshold) setTh(Number(s.data.sim_threshold));
     });
-  }, [allowed, tick, customer, profile?.company_id]);
+  }, [allowed, tick, customer, profile?.company_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const memberName = useMemo(() => new Map(members.map((m) => [m.id, m.full_name])), [members]);
   const typeName = useMemo(() => new Map(types.map((x) => [x.id, lang === "en" ? x.name_en || x.name_th : x.name_th])), [types, lang]);
@@ -118,6 +124,44 @@ export default function TorProjects({ mode = "staff" }: { mode?: "customer" | "s
     const { error } = await supabase.from("tor_projects").delete().eq("id", r.id);
     if (error) setErr(errText(error)); else setTick((n) => n + 1);
   }
+
+  async function detach(f: TorProjectFile) {
+    if (!window.confirm(t(`เอาไฟล์ "${f.file_name}" ออก?`, `Remove "${f.file_name}"?`))) return;
+    try { await removeProjectFile(f); setTick((n) => n + 1); } catch (x) { setErr(errText(x)); }
+  }
+  /**
+   * Each document the customer asked for; the Download button shows after the item once the reviewer (TOR Admin)
+   * has attached a file. The project name is stamped on download. MAF / warranty go through the certificate request.
+   */
+  const docs = (r: Row) => {
+    const files = pfiles.filter((f) => f.project_id === r.id);
+    const items: { item: TorProjectItem; name: string; letter: boolean }[] = [
+      ...r.doc_type_ids.map((id) => ({ item: { doc_type_id: id, label: null }, name: typeName.get(id) ?? "", letter: isEditDoc(types.find((x) => x.id === id)) })).filter((x) => x.name),
+      ...r.other_docs.map((l) => ({ item: { doc_type_id: null, label: l }, name: l, letter: false })),
+    ];
+    if (!items.length) return <span className="text-slate-400">-</span>;
+    return (
+      <ul className="mt-1 space-y-1.5">
+        {items.map(({ item, name, letter }) => {
+          const fs = files.filter((f) => (item.doc_type_id ? f.doc_type_id === item.doc_type_id && !f.label : f.label === item.label));
+          return (
+            <li key={item.doc_type_id ?? `o-${item.label}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Badge tone="navy">{name}</Badge>
+              {letter ? <span className="text-xs text-slate-500">{t("ขอผ่าน \"ขอเอกสารรับรองโครงการ\"", "via certificate request")}</span>
+                : fs.length ? fs.map((f) => (
+                  <span key={f.id} className="inline-flex items-center gap-1">
+                    <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" title={f.file_name}
+                      onClick={() => downloadTorFileForProject(f.path, r.project_name, f.file_name)}>{fs.length > 1 ? `${t("ดาวน์โหลด", "Download")} · ${f.file_name}` : t("ดาวน์โหลด", "Download")}</button>
+                    {can("tor.admin") && <button type="button" className="rounded p-0.5 text-red-600 hover:bg-red-50" aria-label={t("เอาไฟล์ออก", "Remove file")} title={t("เอาไฟล์ออก", "Remove file")} onClick={() => detach(f)}><TrashIcon className="h-3 w-3" /></button>}
+                  </span>))
+                : <span className="text-xs text-amber-700">{t("รอเจ้าหน้าที่แนบไฟล์", "Waiting for our team")}</span>}
+              {!letter && can("tor.admin") && <button type="button" className="text-xs font-semibold text-emerald-700 hover:underline" onClick={() => setAttachTo({ r, item, name })}>+ {t("แนบไฟล์", "Attach")}</button>}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
 
   const row = (r: Row) => (
     <li key={r.id} className="flex flex-wrap items-start gap-x-4 gap-y-1 px-4 py-3">
@@ -147,12 +191,9 @@ export default function TorProjects({ mode = "staff" }: { mode?: "customer" | "s
         <p className="text-xs text-slate-500">{t("เซลล์ที่ดูแล", "Sales")}</p>
         <p className="text-navy-900">{(r.sales_member_id && memberName.get(r.sales_member_id)) || "-"}</p>
       </div>
-      <div className="min-w-0 basis-56 text-sm">
+      <div className="min-w-0 basis-72 text-sm">
         <p className="text-xs text-slate-500">{t("เอกสารที่ต้องการในการวาง TOR", "Documents for the TOR")}</p>
-        <div className="mt-0.5 flex flex-wrap gap-1">
-          {[...r.doc_type_ids.map((id) => typeName.get(id)).filter(Boolean) as string[], ...r.other_docs].map((n, i) => <Badge key={i} tone="navy">{n}</Badge>)}
-          {!r.doc_type_ids.length && !r.other_docs.length && <span className="text-slate-400">-</span>}
-        </div>
+        {docs(r)}
       </div>
       <div className="ml-auto flex items-start gap-1 text-right">
         <div className="mr-2 text-xs text-slate-500">
@@ -212,6 +253,7 @@ export default function TorProjects({ mode = "staff" }: { mode?: "customer" | "s
           <p className="text-sm text-slate-500">{t(`ทั้งหมด ${rows.length} โครงการ`, `${rows.length} projects`)}</p>
         </div>
       )}
+      {attachTo && <AttachDoc target={attachTo} lib={lib} types={types} onClose={() => setAttachTo(null)} onDone={() => { setAttachTo(null); setTick((n) => n + 1); }} />}
       {edit && <ProjectForm customer={customer} init={edit} rows={rows ?? []} th={th} types={types} members={members}
         onClose={() => setEdit(null)} onSaved={() => { setEdit(null); setTick((n) => n + 1); }} />}
     </div>
@@ -317,8 +359,10 @@ function ProjectForm({ customer, init, rows, th, types, members, onClose, onSave
         </Field>
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium text-navy-900">{t("เอกสารที่ต้องการในการวาง TOR", "Documents needed for the TOR")}</legend>
+          <p className="text-xs text-slate-500">{t("เจ้าหน้าที่ตรวจสอบและแนบไฟล์ให้ แล้วปุ่มดาวน์โหลดจะขึ้นท้ายแต่ละรายการ (มีชื่อโครงการพาด) · หนังสือแต่งตั้ง (MAF) และหนังสือรับประกัน ขอผ่านปุ่ม \"ขอเอกสารรับรองโครงการ\"",
+            "Our team checks and attaches each file; a Download button then appears after the item (project name stamped). MAF and warranty letters go through \"Request certificate documents\".")}</p>
           <div className="grid gap-2 sm:grid-cols-2">
-            {types.map((x) => (
+            {types.filter((x) => !isEditDoc(x) || d.doc_type_ids.includes(x.id)).map((x) => (
               <label key={x.id} className={cx("flex items-center gap-2 rounded-lg px-3 py-2 text-sm ring-1", d.doc_type_ids.includes(x.id) ? "bg-navy-50 ring-navy-300" : "ring-slate-200")}>
                 <input type="checkbox" checked={d.doc_type_ids.includes(x.id)} onChange={() => toggle(x.id)} />
                 {x.name_th}
@@ -340,3 +384,50 @@ function ProjectForm({ customer, init, rows, th, types, members, onClose, onSave
   );
 }
 
+
+/** Reviewer attaches a file to one document item: pick from the TOR library (same doc type first) or upload. */
+function AttachDoc({ target, lib, types, onClose, onDone }: {
+  target: { r: Row; item: TorProjectItem; name: string }; lib: TorLibItem[]; types: TorDocType[]; onClose: () => void; onDone: () => void;
+}) {
+  const { t } = useT();
+  const [q, setQ] = useState("");
+  const [libId, setLibId] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const typeName = (id: string) => types.find((x) => x.id === id)?.name_th ?? "";
+  const needle = q.trim().toLowerCase();
+  const list = lib
+    .filter((l) => l.is_active && (!needle || `${l.title} ${l.brand?.name ?? ""} ${l.product?.name ?? ""} ${typeName(l.doc_type_id)}`.toLowerCase().includes(needle)))
+    .sort((a, b) => Number(b.doc_type_id === target.item.doc_type_id) - Number(a.doc_type_id === target.item.doc_type_id));
+  async function save() {
+    const picked = lib.find((l) => l.id === libId);
+    if (!picked && !file) { setErr(t("เลือกเอกสารจากคลัง หรือเลือกไฟล์ที่จะอัปโหลด", "Pick a library document or choose a file")); return; }
+    setBusy(true); setErr(null);
+    try { await attachProjectFile(target.r.id, target.item, picked ? { lib: picked } : { file: file! }); onDone(); }
+    catch (x) { setErr(errText(x)); setBusy(false); }
+  }
+  return (
+    <Modal open onClose={onClose} title={`${t("แนบไฟล์", "Attach")} · ${target.name}`}
+      footer={<div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onClose}>{t("ยกเลิก", "Cancel")}</Button>
+        <Button loading={busy} onClick={save}>{t("ตรวจแล้ว แนบให้ลูกค้า", "Checked, attach for the customer")}</Button>
+      </div>}>
+      <div className="space-y-4">
+        {err && <Alert>{err}</Alert>}
+        <p className="text-sm text-slate-600">{t("โครงการ", "Project")}: <span className="font-medium text-navy-900">{target.r.project_name}</span></p>
+        <Field label={t("เลือกจากคลังเอกสาร TOR", "From the TOR library")}>
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ค้นหา ชื่อรุ่น แบรนด์", "Search model, brand")} />
+          <Select className="mt-2" value={libId} onChange={(e) => { setLibId(e.target.value); if (e.target.value) setFile(null); }}>
+            <option value="">{t("— ไม่เลือก —", "— None —")}</option>
+            {list.slice(0, 200).map((l) => <option key={l.id} value={l.id}>{l.doc_type_id === target.item.doc_type_id ? "★ " : ""}{l.title} · {typeName(l.doc_type_id)}</option>)}
+          </Select>
+        </Field>
+        <Field label={t("หรืออัปโหลดไฟล์ (PDF / รูป)", "Or upload a file (PDF / image)")}>
+          <input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" className="text-sm" onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); if (f) setLibId(""); }} />
+        </Field>
+        <p className="text-xs text-slate-500">{t("ลูกค้าดาวน์โหลดได้ทันทีหลังแนบ ระบบพาดชื่อโครงการและ \"เอกสารออกโดย…\" ให้ตอนดาวน์โหลด จึงแนบไฟล์ต้นฉบับได้เลย", "The customer can download right after. The project name and the issued-by line are stamped on download, so attach the original.")}</p>
+      </div>
+    </Modal>
+  );
+}
