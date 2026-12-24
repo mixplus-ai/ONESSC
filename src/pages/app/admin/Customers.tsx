@@ -9,6 +9,8 @@ import { useAuth } from "../../../lib/auth";
 import { useRows, selectAll } from "../../../lib/content";
 import { supabase } from "../../../lib/supabase";
 import { COMPANY_STATUS_LABEL, type Company, type Profile } from "../../../lib/types";
+import type { PriceRank } from "../../../lib/catalog";
+import { UserRankPicker, type PriceAccessRow } from "../../../components/UserRankPicker";
 
 const BILLING_TYPE = { company: "นิติบุคคล", person: "บุคคลธรรมดา (ใบกำกับภาษี)", person_no_vat: "บุคคลธรรมดา (ไม่รับใบกำกับ)" } as const;
 const STATUS_TONE = { none: "slate", pending: "amber", approved: "green", rejected: "red" } as const;
@@ -18,6 +20,11 @@ export default function Customers() {
   const { can } = useAuth();
   const users = useRows<Profile>(() => supabase.from("profiles").select("*").eq("role", "user").order("created_at", { ascending: false }));
   const companies = useRows<Company>(() => selectAll((a, b) => supabase.from("companies").select("*").order("id").range(a, b)));
+  const ranks = useRows<PriceRank>(() => supabase.from("price_ranks").select("*").order("sort"));
+  const own = useRows<{ company_id: string }>(() => selectAll((a, b) => supabase.from("company_prices").select("company_id").order("company_id").range(a, b)));
+  const plusSet = useMemo(() => new Set(own.rows.map((r) => r.company_id)), [own.rows]);
+  const access = useRows<PriceAccessRow>(() => selectAll((a, b) => supabase.from("user_price_access").select("user_id, company_id, rank_code, company_prices").order("user_id").range(a, b)));
+  const accessBy = useMemo(() => new Map(access.rows.map((r) => [r.user_id, r])), [access.rows]);
   const [q, setQ] = useState("");
   const [selId, setSelId] = useState<string | null>(null);
   const byId = useMemo(() => new Map(companies.rows.map((c) => [c.id, c])), [companies.rows]);
@@ -67,6 +74,10 @@ export default function Customers() {
               company={sel.company_id ? byId.get(sel.company_id) ?? null : null}
               onBack={() => setSelId(null)}
               onCompany={() => companies.reload()}
+              ranks={ranks.rows}
+              hasCompanyPrices={!!sel.company_id && plusSet.has(sel.company_id)}
+              access={accessBy.get(sel.id)}
+              onAccess={access.reload}
             />
           ) : (
             <div className="hidden lg:block"><Empty>เลือกลูกค้าจากรายการด้านซ้าย</Empty></div>
@@ -77,7 +88,7 @@ export default function Customers() {
   );
 }
 
-function CustomerDetail({ u, company, onBack, onCompany }: { u: Profile; company: Company | null; onBack: () => void; onCompany: () => void }) {
+function CustomerDetail({ u, company, onBack, onCompany, ranks, hasCompanyPrices, access, onAccess }: { u: Profile; company: Company | null; onBack: () => void; onCompany: () => void; ranks: PriceRank[]; hasCompanyPrices: boolean; access?: PriceAccessRow; onAccess: () => void }) {
   const { can } = useAuth();
   const b = u.billing;
   const rows: [string, string | null | undefined][] = [
@@ -98,6 +109,13 @@ function CustomerDetail({ u, company, onBack, onCompany }: { u: Profile; company
             <p className="text-lg font-semibold text-navy-900">{u.full_name || "-"}</p>
             <p className="text-sm text-slate-500">{u.email}</p>
           </div>
+          {company && u.company_status === "approved" && (can("pricing") || can("companies")) && (
+            <div className="min-w-0">
+              <p className="mb-1 text-xs font-semibold text-slate-600">Rank ราคาของคนนี้</p>
+              <UserRankPicker userId={u.id} company={company} ranks={ranks} hasCompanyPrices={hasCompanyPrices} access={access} onChanged={onAccess} />
+              <p className="mt-1 text-xs text-slate-500">คนอื่นในบริษัทเดียวกันจะไม่เห็นราคาของคนนี้</p>
+            </div>
+          )}
           {!u.is_active && <Badge tone="red">ถูกระงับ</Badge>}
         </div>
         <dl className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">

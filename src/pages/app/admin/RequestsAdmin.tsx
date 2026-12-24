@@ -17,7 +17,7 @@ import {
   type Reservation,
   type ReservationStatus,
 } from "../../../lib/catalog";
-import { useRows } from "../../../lib/content";
+import { selectAll, useRows } from "../../../lib/content";
 import { errorMessage, supabase } from "../../../lib/supabase";
 import { Tabs } from "../MyRequests";
 import { BILLING_TYPE, type Billing } from "../../../lib/training";
@@ -28,25 +28,33 @@ import { printShopDoc, type ShopDoc } from "../../../lib/shopdocs";
 import { createContext, useContext } from "react";
 
 type CompanyRef = { name: string; tax_id: string; price_rank?: string | null; sales_member_id?: string | null } | null | undefined;
-interface Ctx { ranks: PriceRank[]; plus: Set<string>; team: Map<string, { full_name: string; phone: string | null; email: string | null; line_id: string | null }> }
-const ReqCtx = createContext<Ctx>({ ranks: [], plus: new Set(), team: new Map() });
+type Access = { user_id: string; company_id: string; rank_code: string | null; company_prices: boolean };
+interface Ctx { ranks: PriceRank[]; plus: Set<string>; access: Map<string, Access>; team: Map<string, { full_name: string; phone: string | null; email: string | null; line_id: string | null }> }
+const ReqCtx = createContext<Ctx>({ ranks: [], plus: new Set(), access: new Map(), team: new Map() });
 
-function CompanyRank({ companyId, c }: { companyId: string | null; c: CompanyRef }) {
-  const { ranks, plus } = useContext(ReqCtx);
-  const r = ranks.find((x) => x.code === c?.price_rank);
-  return r ? <RankBadge rank={{ ...r, plus: !!companyId && plus.has(companyId) }} size="xs" /> : null;
+/** The requester's own rank (SQL 95): only when sales opened prices for them in this company. */
+function requesterRank(ctx: Ctx, userId: string | null | undefined, companyId: string | null | undefined, c: CompanyRef) {
+  const a = userId ? ctx.access.get(userId) : undefined;
+  if (!a || !companyId || a.company_id !== companyId) return null;
+  const r = ctx.ranks.find((x) => x.code === (a.rank_code ?? c?.price_rank));
+  return r ? { ...r, plus: a.company_prices && ctx.plus.has(companyId) } : null;
+}
+
+function CompanyRank({ userId, companyId, c }: { userId?: string | null; companyId: string | null; c: CompanyRef }) {
+  const rank = requesterRank(useContext(ReqCtx), userId, companyId, c);
+  return rank ? <RankBadge rank={rank} size="xs" /> : null;
 }
 
 /** Same PDF the customer gets (website prices + "ติดต่อเซลล์เพื่อขอใบแจ้งหนี้"), printed by staff. */
 function usePrintRequest() {
-  const { ranks, plus, team } = useContext(ReqCtx);
+  const ctx = useContext(ReqCtx);
+  const { team } = ctx;
   return async (kind: "quote" | "reservation", r: QuoteRequest | Reservation) => {
     const w = preparePrintWindow();
     if (!w) return;
     const q = kind === "quote" ? (r as QuoteRequest) : null;
     const res = kind === "reservation" ? (r as Reservation) : null;
     const c = r.companies as CompanyRef;
-    const rk = ranks.find((x) => x.code === c?.price_rank);
     const doc: ShopDoc = {
       kind,
       code: r.code,
@@ -58,7 +66,7 @@ function usePrintRequest() {
         : (res?.reservation_items ?? []).map((i) => ({ variant_id: i.variant_id, sku: i.sku, label: i.label, qty: i.qty, unit_price: i.unit_price ?? null, need: needText(i) })),
       customer: { name: q?.contact_name || r.profiles?.full_name, email: r.profiles?.email, phone: q?.contact_phone || r.profiles?.phone, company: c?.name, taxId: c?.tax_id },
       billing: r.billing ?? null,
-      rank: rk ? { ...rk, plus: !!r.company_id && plus.has(r.company_id) } : null,
+      rank: requesterRank(ctx, r.user_id, r.company_id, c),
       note: q ? q.project_note : res?.note,
       staffNote: r.staff_note,
       sales: c?.sales_member_id ? team.get(c.sales_member_id) ?? null : null,
@@ -69,14 +77,14 @@ function usePrintRequest() {
 
 const WHO = "profiles(full_name, email, phone), companies(name, tax_id, price_rank, sales_member_id)";
 
-function Customer({ r }: { r: { company_id?: string | null; profiles?: QuoteRequest["profiles"]; companies?: QuoteRequest["companies"]; contact_name?: string | null; contact_phone?: string | null; billing?: Billing | null } }) {
+function Customer({ r }: { r: { user_id?: string | null; company_id?: string | null; profiles?: QuoteRequest["profiles"]; companies?: QuoteRequest["companies"]; contact_name?: string | null; contact_phone?: string | null; billing?: Billing | null } }) {
   return (
     <div className="text-sm">
       <p className="font-medium text-navy-900">{r.contact_name || r.profiles?.full_name || r.profiles?.email}</p>
       <p className="text-xs text-slate-500">
         {[r.profiles?.email, r.contact_phone || r.profiles?.phone].filter(Boolean).join(" · ")}
       </p>
-      <p className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">{r.companies ? `${r.companies.name} · ${r.companies.tax_id}` : "ยังไม่ผูกบริษัท"}<CompanyRank companyId={r.company_id ?? null} c={r.companies as CompanyRef} /></p>
+      <p className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">{r.companies ? `${r.companies.name} · ${r.companies.tax_id}` : "ยังไม่ผูกบริษัท"}<CompanyRank userId={r.user_id} companyId={r.company_id ?? null} c={r.companies as CompanyRef} /></p>
       {r.billing?.name && (
         <div className="mt-2 rounded-lg bg-slate-50 p-2 text-xs text-slate-600 ring-1 ring-slate-200">
           <p className="font-semibold text-navy-900">ออกเอกสารในนาม ({BILLING_TYPE[r.billing.type] ?? r.billing.type})</p>
@@ -246,9 +254,10 @@ export default function RequestsAdmin() {
   const teamRows = useRows<{ id: string; full_name: string; phone: string | null; email: string | null; line_id: string | null; user_id: string | null }>(() =>
     supabase.from("team_members").select("id, full_name, phone, email, line_id, user_id"),
   );
+  const accessRows = useRows<Access>(() => selectAll((a, b) => supabase.from("user_price_access").select("user_id, company_id, rank_code, company_prices").order("user_id").range(a, b)));
   const ctx = useMemo<Ctx>(
-    () => ({ ranks: ranks.rows, plus: new Set(own.rows.map((r) => r.company_id)), team: new Map(teamRows.rows.map((t) => [t.id, t])) }),
-    [ranks.rows, own.rows, teamRows.rows],
+    () => ({ ranks: ranks.rows, plus: new Set(own.rows.map((r) => r.company_id)), access: new Map(accessRows.rows.map((r) => [r.user_id, r])), team: new Map(teamRows.rows.map((t) => [t.id, t])) }),
+    [ranks.rows, own.rows, accessRows.rows, teamRows.rows],
   );
   const seeAll = can("requests.all");
   const linked = teamRows.rows.some((t) => t.user_id === session?.user.id);
