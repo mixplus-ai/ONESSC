@@ -7,6 +7,7 @@ import { InfoGrid, ItemsTable, LangToggle, Section, StatusBadge, Timeline } from
 import { supabase } from "../../../lib/supabase";
 import { preparePrintWindow } from "../../../lib/printdoc";
 import { LETTER_TITLE, printLetter } from "../../../lib/torLetter";
+import { downloadTorFileForProject } from "../../../lib/torStamp";
 import { canWithdraw, docNoOf, isEditDoc, torVerifyUrl, errText, openTorFile, fmtBkk, fmtKwp, useT, withdrawTor, type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorRegistration } from "../../../lib/tor";
 
 /** Customer portal: one registration — status, history, issued documents. */
@@ -40,6 +41,10 @@ export default function TorView() {
     setBusy(true); setErr(null);
     try { await withdrawTor(r.id); nav("/app/tor"); } catch (x) { setErr(errText(x)); setBusy(false); }
   }
+  // every document except the MAF / warranty letters gets the project name across the page (owner, 24 Dec)
+  const stamped = (path: string, fileName?: string) =>
+    downloadTorFileForProject(path, r.project_name ?? "", fileName ?? d?.files.find((f) => f.path === path)?.file_name);
+
   async function printSaved(q: TorDocRequest, code: string) {
     const w = preparePrintWindow();
     await printLetter(w, {
@@ -105,7 +110,7 @@ export default function TorView() {
                     {ready && docNoOf(q) && <span className="block font-mono text-xs text-slate-500">{docNoOf(q)}</span>}
                   </span>
                   {ready
-                    ? <Button variant="sun" className="!py-1.5 text-sm" onClick={() => fromText ? printSaved(q, ty?.code ?? "") : openTorFile(q.file_path!)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
+                    ? <Button variant="sun" className="!py-1.5 text-sm" onClick={() => fromText ? printSaved(q, ty?.code ?? "") : letter ? openTorFile(q.file_path!) : stamped(q.file_path!)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
                     : <span className="text-xs text-slate-500">{waitSppm ? t("รอ SPPM อนุมัติ", "Waiting for SPPM approval") : t("กำลังจัดเตรียมเอกสาร", "Being prepared")}</span>}
                 </li>
               );
@@ -113,7 +118,7 @@ export default function TorView() {
             {d.files.filter((f) => f.kind === "issued" && !d.reqs.some((q) => q.file_path === f.path)).map((f) => (
               <li key={f.id} className="flex flex-wrap items-center gap-3 py-3">
                 <span className="min-w-0 flex-1 font-medium text-navy-900">{f.file_name}</span>
-                <Button variant="sun" className="!py-1.5 text-sm" onClick={() => openTorFile(f.path)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
+                <Button variant="sun" className="!py-1.5 text-sm" onClick={() => stamped(f.path, f.file_name)}><DownloadIcon className="h-4 w-4" />{t("ดาวน์โหลด", "Download")}</Button>
               </li>
             ))}
           </ul>
