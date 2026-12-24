@@ -62,7 +62,9 @@ export interface CardsSection extends Base {
   eyebrow: string;
   title: string;
   subtitle: string;
-  columns: 2 | 3 | 4;
+  columns: 2 | 3 | 4 | 5 | 6;
+  /** "card" = large photo cards (default); "compact" = small centred tiles, whole image shown (awards, certificates) */
+  style?: "card" | "compact";
   items: { image_url: string; title: string; text: string; href: string }[];
 }
 export interface LogosSection extends Base {

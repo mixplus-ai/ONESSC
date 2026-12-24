@@ -423,9 +423,20 @@ function Editor({ s, set, onDesign }: { s: HomeSection; set: (p: Partial<HomeSec
       return (
         <div className="space-y-4">
           <Heads s={s} set={p} />
-          <Field label="จำนวนคอลัมน์">
-            <Select value={s.columns} onChange={(e) => p({ columns: Number(e.target.value) })}><option value={2}>2</option><option value={3}>3</option><option value={4}>4</option></Select>
-          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="รูปแบบการ์ด" hint="แบบเล็กเหมาะกับรางวัล ใบรับรอง โลโก้ ภาพไม่ถูกตัด คลิกดูภาพใหญ่ได้">
+              <Select value={s.style ?? "card"} onChange={(e) => {
+                const style = e.target.value as "card" | "compact";
+                p(style === "compact" && s.columns < 4 ? { style, columns: 5 } : { style });
+              }}>
+                <option value="card">การ์ดรูปใหญ่</option>
+                <option value="compact">แบบเล็ก (รางวัล / ใบรับรอง)</option>
+              </Select>
+            </Field>
+            <Field label="จำนวนต่อแถว (จอคอม)">
+              <Select value={s.columns} onChange={(e) => p({ columns: Number(e.target.value) })}>{[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</Select>
+            </Field>
+          </div>
           <Items title="การ์ด" value={s.items} on={(v) => p({ items: v })}
             blank={() => ({ image_url: "", title: "หัวข้อ", text: "", href: "" })}
             render={(x, u) => (
