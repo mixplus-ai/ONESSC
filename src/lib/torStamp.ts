@@ -1,11 +1,12 @@
 /**
  * TOR documents the customer downloads (owner, 24 Dec): every page gets the project name written across the
- * middle at 45°, 10% opacity, so the file can't be reused for another project. MAF / warranty letters (หนังสือ
+ * middle at 45°, 10% opacity, plus the small "จำหน่ายโดย บริษัท สยาม โซล่าร์ เซลล์ จำกัด" line in the bottom-left
+ * corner (no centre logo — owner, 24 Dec), so the file can't be reused for another project. MAF / warranty letters (หนังสือ
  * แต่งตั้งและรับรอง) are left alone — the caller only uses this for the other documents.
  * PDFs are stamped page by page; JPG/PNG come back as a one-page PDF; other file types download unchanged.
  * Thai text is drawn by the browser on a canvas (pdf-lib can't shape Thai) and placed on the page as an image.
  */
-import { PDFDocument, degrees, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, degrees, rgb, type PDFImage, type PDFPage } from "pdf-lib";
 import { supabase } from "./supabase";
 
 const FONT = "'IBM Plex Sans Thai', 'Noto Sans Thai', sans-serif";
@@ -44,7 +45,7 @@ async function stampPng(project: string): Promise<{ bytes: Uint8Array; w: number
   return { bytes: new Uint8Array(await blob.arrayBuffer()), w: W, h: H };
 }
 
-function stampPage(page: PDFPage, img: PDFImage) {
+function stampPage(page: PDFPage, img: PDFImage, soldBy: PDFImage | null) {
   const box = page.getCropBox();
   const rot = (((page.getRotation().angle % 360) + 360) % 360) as 0 | 90 | 180 | 270;
   const side = rot === 90 || rot === 270;
@@ -64,6 +65,17 @@ function stampPage(page: PDFPage, img: PDFImage) {
   const v = H / 2 - (cx * Math.sin(a) + cy * Math.cos(a));
   const [x, y] = map(u, v);
   page.drawImage(img, { x: box.x + x, y: box.y + y, width: iw, height: ih, rotate: degrees(45 + rot), opacity: 0.1 });
+
+  // small "สินค้านี้จำหน่ายโดย บริษัท สยาม โซล่าร์ เซลล์ จำกัด" in the bottom-left corner, same as product downloads
+  if (soldBy) {
+    const sw = Math.min(W, H) * 0.34;
+    const sh = sw * (soldBy.height / soldBy.width);
+    const pad = sh * 0.15;
+    const su = Math.max(8, W * 0.02), sv = Math.max(4, H * 0.006);
+    const at = (uu: number, vv: number) => { const [px, py] = map(uu, vv); return { x: box.x + px, y: box.y + py, rotate: degrees(rot) }; };
+    page.drawRectangle({ ...at(su - pad, sv - pad * 0.5), width: sw + pad * 2, height: sh + pad, color: rgb(1, 1, 1), opacity: 0.85 });
+    page.drawImage(soldBy, { ...at(su, sv), width: sw, height: sh });
+  }
 }
 
 async function stampBytes(src: Uint8Array, kind: "pdf" | "png" | "jpg", project: string): Promise<Uint8Array> {
@@ -81,7 +93,9 @@ async function stampBytes(src: Uint8Array, kind: "pdf" | "png" | "jpg", project:
     page.drawImage(pic, { x: (pw - pic.width * s) / 2, y: (ph - pic.height * s) / 2, width: pic.width * s, height: pic.height * s });
   }
   const img = await doc.embedPng(mark.bytes);
-  for (const p of doc.getPages()) stampPage(p, img);
+  const sold = await fetch("/brand/doc-sold-by.png").then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  const soldBy = sold ? await doc.embedPng(sold) : null;
+  for (const p of doc.getPages()) stampPage(p, img, soldBy);
   return doc.save();
 }
 
