@@ -46,7 +46,7 @@ export default function AppLayout() {
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   // work menus fold by group: by default only the groups used most recently stay open (last use remembered per
-  // browser); a click on a group title opens/folds it for this visit; the group holding the current page is always open
+  // browser); a click on a group title opens/folds it for this visit; the group holding the current page starts open
   const [recent, setRecent] = useState<Record<string, number>>(() => {
     try { return JSON.parse(localStorage.getItem("navRecent") ?? "{}"); } catch { return {}; }
   });
@@ -57,7 +57,7 @@ export default function AppLayout() {
     try { sessionStorage.setItem("navFolds", JSON.stringify(n)); } catch { /* private mode */ }
     return n;
   };
-  const toggleFold = (title: string, open: boolean) => setFolds((f) => saveFolds({ ...f, [title]: open }));
+  const toggleFold = (title: string, open: boolean) => setFolds((f) => saveFolds({ ...f, [title]: !open }));
   useEffect(() => {
     setOpen(false);
   }, [loc.pathname]);
@@ -195,8 +195,8 @@ export default function AppLayout() {
   );
   const foldable = groups.filter((g) => g.fold && g.items.some((it) => it.show));
   const openOf = (g: { title?: string; fold?: boolean; items: Item[] }) =>
-    !g.fold || hereOf(g) || (folds[g.title!] ?? recentOpen.has(g.title!));
-  const anyOpen = foldable.some((g) => !hereOf(g) && openOf(g));
+    !g.fold || (folds[g.title!] ?? (hereOf(g) || recentOpen.has(g.title!)));
+  const anyOpen = foldable.some((g) => openOf(g));
   const setAll = (open: boolean) => setFolds(saveFolds(Object.fromEntries(foldable.map((g) => [g.title!, open]))));
 
   const nav = (
