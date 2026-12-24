@@ -44,17 +44,17 @@ function stampPage(page: PDFPage, logo: PDFImage, soldBy: PDFImage) {
   };
   const short = Math.min(W, H);
 
-  // 1) logo watermark, centred, 20% opacity
+  // 1) logo watermark, centred, 10% opacity (owner, 24 Dec)
   const lw = short * 0.6;
   const lh = lw * (logo.height / logo.width);
-  page.drawImage(logo, { ...at((W - lw) / 2, (H - lh) / 2), width: lw, height: lh, opacity: 0.2 });
+  page.drawImage(logo, { ...at((W - lw) / 2, (H - lh) / 2), width: lw, height: lh, opacity: 0.1 });
 
-  // 2) "sold by" strip at the bottom, on a white band so it reads on any background
-  const sw = Math.min(W * 0.6, short * 0.7);
+  // 2) small "sold by" line in the bottom-left corner, on a white band so it reads on any background
+  const sw = short * 0.34;
   const sh = sw * (soldBy.height / soldBy.width);
   const pad = sh * 0.15;
-  const su = (W - sw) / 2;
-  const sv = Math.max(6, H * 0.012);
+  const su = Math.max(8, W * 0.02);
+  const sv = Math.max(4, H * 0.006);
   page.drawRectangle({ ...at(su - pad, sv - pad * 0.5), width: sw + pad * 2, height: sh + pad, color: rgb(1, 1, 1), opacity: 0.85 });
   page.drawImage(soldBy, { ...at(su, sv), width: sw, height: sh });
 }
