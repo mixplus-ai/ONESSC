@@ -249,8 +249,8 @@ async function productPage(f: Fetcher, ctx: SiteCtx, slug: string): Promise<Draf
     pm ? { label: "รับประกันประสิทธิภาพ", value: fmtMonths(pm) } : null,
   ].filter(Boolean) as Row[];
   const docs = [
-    p.datasheet_url ? `<li><a href="${escapeHtml(absUrl(p.datasheet_url, ctx.siteUrl))}">Datasheet ${escapeHtml(name)}</a></li>` : "",
-    p.manual_url ? `<li><a href="${escapeHtml(absUrl(p.manual_url, ctx.siteUrl))}">คู่มือ ${escapeHtml(name)}</a></li>` : "",
+    p.datasheet_url ? `<li><a href="${escapeHtml(`${ctx.siteUrl}/doc/${encodeURIComponent(p.slug)}/datasheet.pdf`)}">Datasheet ${escapeHtml(name)}</a></li>` : "",
+    p.manual_url ? `<li><a href="${escapeHtml(`${ctx.siteUrl}/doc/${encodeURIComponent(p.slug)}/manual.pdf`)}">คู่มือ ${escapeHtml(name)}</a></li>` : "",
     p.video_url ? `<li><a href="${escapeHtml(p.video_url)}">วิดีโอ ${escapeHtml(name)}</a></li>` : "",
     ...refs.map((r) => `<li><a href="${escapeHtml(r.url)}">${escapeHtml(r.title)}</a>${r.publisher ? ` (${escapeHtml(r.publisher)})` : ""}${r.verified_at ? ` · ตรวจสอบ ${escapeHtml(isoDate(r.verified_at))}` : ""}</li>`),
   ].join("");

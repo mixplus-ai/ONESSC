@@ -1,6 +1,6 @@
 // PDF (print window) of a web quotation / reservation for the customer: items at the website price, the customer's
 // billing details, their sales contact, and the note that this is based on the website and is not an invoice.
-import { formatDate, rankLabel, type RankInfo } from "./catalog";
+import { formatDate, productDocUrl, rankLabel, type RankInfo } from "./catalog";
 import { esc, heading, openPrintDoc, preparePrintWindow, table, type Panel } from "./printdoc";
 import { supabase } from "./supabase";
 import { qrDataUrl, type Billing } from "./training";
@@ -52,13 +52,13 @@ export function shopDocTitle(kind: ShopDoc["kind"]) {
 }
 
 /** QR codes of the datasheets of the products on the document (one per product, same file once). */
-interface VariantInfo { id: string; sku: string; products: { name: string; datasheet_url: string | null; cover_url: string | null; images: string[] | null } | null }
+interface VariantInfo { id: string; sku: string; products: { name: string; slug: string; datasheet_url: string | null; cover_url: string | null; images: string[] | null } | null }
 
 /** Code, product image and datasheet of each product code on the document (one read). */
 async function loadVariants(lines: ShopDocLine[]): Promise<VariantInfo[]> {
   const ids = [...new Set(lines.map((l) => l.variant_id).filter(Boolean))] as string[];
   if (!ids.length) return [];
-  const { data } = await supabase.from("product_variants").select("id, sku, products(name, datasheet_url, cover_url, images)").in("id", ids);
+  const { data } = await supabase.from("product_variants").select("id, sku, products(name, slug, datasheet_url, cover_url, images)").in("id", ids);
   return (data ?? []) as unknown as VariantInfo[];
 }
 
@@ -68,8 +68,9 @@ async function datasheetBlock(lines: ShopDocLine[], variants: VariantInfo[]): Pr
   const seen = new Map<string, { name: string; skus: string[] }>();
   for (const id of ids) {
     const v = variants.find((x) => x.id === id);
-    const url = v?.products?.datasheet_url?.trim();
-    if (!v || !url) continue;
+    if (!v?.products?.datasheet_url?.trim()) continue;
+    // QR opens the watermarked copy ("จำหน่ายโดย SSC"), not the raw file
+    const url = productDocUrl(v.products.slug, "datasheet", window.location.origin);
     const cur = seen.get(url);
     if (cur) cur.skus.push(v.sku);
     else seen.set(url, { name: v.products?.name ?? v.sku, skus: [v.sku] });

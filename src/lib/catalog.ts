@@ -224,6 +224,10 @@ export const stockAsOf = (rows: Iterable<{ synced_at: string | null } | undefine
 // Helpers
 // ---------------------------------------------------------------------------
 const baht = new Intl.NumberFormat("th-TH", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+/** Datasheet / คู่มือ as customers download them: served by netlify/functions/product-doc.mts with the SSC logo
+ * watermark + "สินค้านี้จำหน่ายโดย บริษัท สยาม โซล่าร์ เซลล์ จำกัด" on every page (owner, 24 Dec). */
+export const productDocUrl = (slug: string, kind: "datasheet" | "manual", origin = "") => `${origin}/doc/${encodeURIComponent(slug)}/${kind}.pdf`;
+
 export const formatBaht = (n: number | null | undefined) => (n == null ? "สอบถามราคา" : `฿${baht.format(Number(n))}`);
 export const formatQty = (n: number | null | undefined) => baht.format(Number(n ?? 0));
 /** 144 → "12 ปี", 18 → "1 ปี 6 เดือน" */
