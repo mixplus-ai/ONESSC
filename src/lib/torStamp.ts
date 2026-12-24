@@ -106,7 +106,12 @@ function kindOf(bytes: Uint8Array, name: string): "pdf" | "png" | "jpg" | null {
   return /\.pdf$/i.test(name) ? "pdf" : null;
 }
 
-function save(bytes: Uint8Array | Blob, name: string, type = "application/pdf") {
+function show(w: Window, bytes: Uint8Array | Blob, type: string) {
+  const blob = bytes instanceof Blob ? bytes : new Blob([bytes as BlobPart], { type });
+  w.location.href = URL.createObjectURL(blob);
+}
+
+function saveFile(bytes: Uint8Array | Blob, name: string, type = "application/pdf") {
   const blob = bytes instanceof Blob ? bytes : new Blob([bytes as BlobPart], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -118,10 +123,14 @@ function save(bytes: Uint8Array | Blob, name: string, type = "application/pdf") 
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** Download a TOR file for the customer with the project name stamped on it. */
-export async function downloadTorFileForProject(path: string, project: string, fileName?: string) {
+/** Download a TOR file for the customer with the project name stamped on it.
+ *  preview: open it in a new tab instead (staff check what the customer will get). */
+export async function downloadTorFileForProject(path: string, project: string, fileName?: string, preview = false) {
+  // open the tab before any await, or the popup blocker stops it
+  const w = preview ? window.open("", "_blank") : null;
+  const save = (bytes: Uint8Array | Blob, name: string, type = "application/pdf") => w ? show(w, bytes, type) : saveFile(bytes, name, type);
   const { data, error } = await supabase.storage.from("tor-files").download(path);
-  if (error || !data) { alert("เปิดไฟล์ไม่ได้: " + (error?.message ?? "")); return; }
+  if (error || !data) { w?.close(); alert("เปิดไฟล์ไม่ได้: " + (error?.message ?? "")); return; }
   const raw = new Uint8Array(await data.arrayBuffer());
   // stored as <uuid>-<name>: show the customer just the name
   fileName = fileName || (path.split("/").pop() ?? "").replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i, "") || undefined;
@@ -133,6 +142,7 @@ export async function downloadTorFileForProject(path: string, project: string, f
   } catch (e) {
     console.error("tor stamp failed", e);
     // a PDF we can't open (e.g. password protected): don't hand out an unmarked copy
+    w?.close();
     alert("ใส่ชื่อโครงการลงในไฟล์นี้ไม่ได้ (ไฟล์อาจมีรหัสผ่าน) กรุณาติดต่อเจ้าหน้าที่");
   }
 }

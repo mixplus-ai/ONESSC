@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Badge, Select, cx } from "../ui";
 import { DISTRICTS } from "../../lib/districts";
 import { TrashIcon } from "../icons";
+import { downloadTorFileForProject } from "../../lib/torStamp";
 import {
   ACTION_LABEL, FIELD_LABEL, docNoOf, isEditDoc, STAGE_LABEL, STAGE_TONE, STATUS_LABEL, STATUS_TONE, fmtBkk, fmtKwp, fmtSize, openTorFile, setLang, useT, type TorRegistration,
   type TorDocRequest, type TorDocType, type TorEvent, type TorFile, type TorItem, type TorStage, type TorStatus,
@@ -73,7 +74,12 @@ export function ItemsTable({ items }: { items: TorItem[] }) {
   );
 }
 
-export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText, onFields }: { reqs: TorDocRequest[]; types: TorDocType[]; admin?: boolean; onFields?: (r: TorDocRequest) => void; onIssue?: (r: TorDocRequest) => void; onRemove?: (r: TorDocRequest) => void; onEditText?: (r: TorDocRequest) => void }) {
+// library picks are named after the library title, as the customer sees them
+const libName = (r: TorDocRequest) => r.library_id && r.other_text ? `${r.other_text}${(r.file_path?.match(/\.[a-z0-9]{1,5}$/i) ?? [""])[0]}` : undefined;
+
+export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText, onFields, project, onLetter }: { reqs: TorDocRequest[]; types: TorDocType[]; admin?: boolean; onFields?: (r: TorDocRequest) => void; onIssue?: (r: TorDocRequest) => void; onRemove?: (r: TorDocRequest) => void; onEditText?: (r: TorDocRequest) => void;
+  /** staff view: preview / download each file as the customer gets it (project name across the page) */
+  project?: string; onLetter?: (r: TorDocRequest) => void }) {
   const { t, lang } = useT();
   const byId = new Map(types.map((d) => [d.id, d]));
   if (!reqs.length) return <p className="text-sm text-slate-500">-</p>;
@@ -88,7 +94,11 @@ export function DocList({ reqs, types, admin, onIssue, onRemove, onEditText, onF
               {r.other_text && <span className="block text-xs text-slate-500">{r.other_text}{r.library_id && <span className="ml-1.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">{t("จากคลัง", "library")}</span>}</span>}
             </span>
             {r.status === "issued" ? <Badge tone="green">{t("ออกแล้ว", "Issued")}{docNoOf(r) ? ` · ${docNoOf(r)}` : ""}</Badge> : <Badge tone={r.status === "cancelled" ? "red" : "amber"}>{r.status === "cancelled" ? t("ยกเลิก", "Cancelled") : t("รอออกเอกสาร", "Requested")}</Badge>}
-            {r.file_path && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => openTorFile(r.file_path!)}>{t("ดาวน์โหลด", "Download")}</button>}
+            {r.file_path && (project != null && !isEditDoc(d) ? <>
+              <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" title={t("ดูแบบที่ลูกค้าได้รับ (มีชื่อโครงการพาด)", "See it as the customer gets it (project name stamped)")} onClick={() => downloadTorFileForProject(r.file_path!, project, libName(r), true)}>{t("ดูตัวอย่าง", "Preview")}</button>
+              <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => downloadTorFileForProject(r.file_path!, project, libName(r))}>{t("ดาวน์โหลด", "Download")}</button>
+            </> : <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => openTorFile(r.file_path!)}>{project != null ? t("ดูตัวอย่าง / ดาวน์โหลด", "Preview / download") : t("ดาวน์โหลด", "Download")}</button>)}
+            {!r.file_path && onLetter && isEditDoc(d) && r.status === "issued" && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" title={t("เปิดหนังสือแบบที่ลูกค้าได้รับ สั่งพิมพ์หรือบันทึกเป็น PDF ได้", "Open the letter as the customer gets it; print or save as PDF")} onClick={() => onLetter(r)}>{t("ดูตัวอย่าง / ดาวน์โหลด", "Preview / download")}</button>}
             {admin && onIssue && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onIssue(r)}>{r.status !== "requested" ? t("จัดการ", "Manage") : isEditDoc(d) ? t("แก้ไขและออกเอกสาร", "Edit & issue") : t("อัปโหลดเอกสาร", "Upload")}</button>}
             {!admin && onFields && isEditDoc(d) && r.status !== "cancelled" && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onFields(r)}>{t("แก้เลขที่ / วันที่", "No. / date")}</button>}
             {admin && onEditText && d?.is_other && <button type="button" className="text-xs font-semibold text-navy-700 hover:underline" onClick={() => onEditText(r)}>{t("แก้ไข", "Edit")}</button>}
