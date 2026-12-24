@@ -49,7 +49,7 @@ export default function TorView() {
     const w = preparePrintWindow();
     await printLetter(w, {
       title: q.doc_fields?.title || LETTER_TITLE[code] || "", no: docNoOf(q) ?? "", date: q.doc_fields?.date ?? (q.issued_at ?? "").slice(0, 10),
-      body: q.content_html ?? "", draft: false, signed: true, fileName: `${docNoOf(q) ?? code}-${d?.r?.reg_no ?? ""}`,
+      body: q.content_html ?? "", draft: false, signed: r?.sppm_status === "approved", fileName: `${docNoOf(q) ?? code}-${d?.r?.reg_no ?? ""}`,
       verifyUrl: q.verify_token ? torVerifyUrl(q.verify_token) : undefined,
     });
   }
