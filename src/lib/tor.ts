@@ -496,7 +496,8 @@ export async function uploadLibraryFile(file: File, row: { doc_type_id: string; 
 /** Delete from the library. A file already sent to customers stays (the item is only hidden), so their downloads keep working. */
 export async function removeLibraryItem(it: TorLibItem): Promise<"deleted" | "hidden"> {
   const { count } = await supabase.from("tor_doc_requests").select("id", { count: "exact", head: true }).eq("file_path", it.path);
-  if ((count ?? 0) > 0) {
+  const { count: onProjects } = await supabase.from("tor_project_files").select("id", { count: "exact", head: true }).eq("path", it.path);
+  if ((count ?? 0) > 0 || (onProjects ?? 0) > 0) {
     const { error } = await supabase.from("tor_library").update({ is_active: false }).eq("id", it.id);
     if (error) throw error;
     return "hidden";
@@ -505,6 +506,42 @@ export async function removeLibraryItem(it: TorLibItem): Promise<"deleted" | "hi
   if (error) throw error;
   await supabase.storage.from("tor-files").remove([it.path]);
   return "deleted";
+}
+
+// ---------------------------------------------------------------------------
+// Files the reviewer (TOR Admin) attaches to a project's document items (tor_project_files):
+// a library file (library/…) or an upload (project/<id>/…). The customer downloads them from the project register.
+// ---------------------------------------------------------------------------
+export interface TorProjectFile { id: string; project_id: string; doc_type_id: string | null; label: string | null; library_id: string | null; path: string; file_name: string; size: number | null; created_at: string }
+export type TorProjectItem = { doc_type_id: string | null; label: string | null };
+
+export async function loadProjectFiles(): Promise<TorProjectFile[]> {
+  const { data, error } = await supabase.from("tor_project_files").select("*").order("created_at");
+  if (error) return [];   // SQL 97 not run yet
+  return (data ?? []) as TorProjectFile[];
+}
+
+export async function attachProjectFile(projectId: string, item: TorProjectItem, src: { file: File } | { lib: TorLibItem }) {
+  if ("lib" in src) {
+    const ext = (src.lib.path.match(/\.[a-z0-9]{1,5}$/i) ?? [""])[0];
+    const { error } = await supabase.from("tor_project_files").insert({ project_id: projectId, ...item, library_id: src.lib.id, path: src.lib.path, file_name: `${src.lib.title}${ext}`, size: src.lib.size, mime: src.lib.mime });
+    if (error) throw error.code === "23505" ? new Error("แนบไฟล์นี้ในโครงการนี้แล้ว") : error;
+    return;
+  }
+  const file = src.file;
+  if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`ไฟล์ ${file.name} ใหญ่เกิน ${MAX_FILE_MB} MB`);
+  const path = `project/${projectId}/${crypto.randomUUID()}-${safe(file.name)}`;
+  const up = await supabase.storage.from("tor-files").upload(path, file, { contentType: file.type || undefined });
+  if (up.error) throw up.error;
+  const { error } = await supabase.from("tor_project_files").insert({ project_id: projectId, ...item, path, file_name: file.name, size: file.size, mime: file.type || null });
+  if (error) { await supabase.storage.from("tor-files").remove([path]); throw error; }
+}
+
+/** Take a file off a project item. Library files stay in the library; only uploads are deleted from storage. */
+export async function removeProjectFile(f: TorProjectFile) {
+  const { error } = await supabase.from("tor_project_files").delete().eq("id", f.id);
+  if (error) throw error;
+  if (f.path.startsWith("project/")) await supabase.storage.from("tor-files").remove([f.path]);
 }
 
 /**

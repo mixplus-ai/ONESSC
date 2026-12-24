@@ -10,6 +10,7 @@ import { PROVINCES } from "../../../lib/provinces";
 import {
   MAX_FILE_MB, errText, withdrawTor, fmtKwp, guessWatt, libraryMatches, loadLibrary, loadPickVariants, removeTorFile, uploadTorFile, useT, variantLabel,
   type PickVariant, type TorLibItem, type TorMyProject, type TorDocType, type TorFile, type TorItem, type TorRegistration, type TorSettings,
+  isEditDoc,
 } from "../../../lib/tor";
 
 type Project = Pick<TorRegistration, "project_name" | "project_no" | "egp_no" | "tor_no" | "agency" | "province" | "district" | "subdistrict" | "project_size_kwp" | "details">;
@@ -125,9 +126,9 @@ export default function TorForm() {
     // pre-tick the documents staff noted for the TOR (only when nothing is picked yet)
     const nothing = !Object.values(docs).some((d) => d.on) && !customs.some((c) => c.trim()) && !libPicks.length;
     if (nothing) {
-      const ok = new Set(types.filter((d) => !d.is_other).map((d) => d.id));
+      // only the letters: general documents are downloaded from the project itself (owner, 24 Dec)
+      const ok = new Set(types.filter((d) => isEditDoc(d)).map((d) => d.id));
       setDocs(Object.fromEntries(x.doc_type_ids.filter((id) => ok.has(id)).map((id) => [id, { on: true, other_text: "" }])));
-      setCustoms([...x.other_docs]);
     }
   }
   const salesName = salesList.find((m) => m.id === salesId)?.full_name ?? reg?.sales_name ?? null;
@@ -369,8 +370,12 @@ export default function TorForm() {
         {step === 3 && (
           <div className="space-y-5">
             <h2 className="font-semibold text-navy-900">4. {t("ขอเอกสาร (Document Request)", "Document Request")}</h2>
+            <Alert tone="navy">{t("ขอได้เฉพาะหนังสือแต่งตั้งตัวแทนจำหน่าย (MAF) และหนังสือรับประกัน ซึ่งดาวน์โหลดได้เมื่อ SPPM อนุมัติ · เอกสารทั่วไป เช่น Datasheet และใบรับรองมาตรฐาน ให้เลือกและดาวน์โหลดได้ทันทีที่หน้า \"ลงทะเบียนโครงการ\"",
+              "Only the dealer appointment (MAF) and warranty letters are requested here; they download after SPPM approval. Pick and download general documents (datasheets, certificates) on the Project register page.")}{" "}
+              <Link to="/app/tor-projects" className="font-semibold underline">{t("ไปหน้าลงทะเบียนโครงการ", "Open the project register")}</Link></Alert>
             <div className="grid gap-2">
-              {types.filter((d) => !d.is_other).map((d) => {
+              {/* general types stay visible only on drafts that already ticked them */}
+              {types.filter((d) => !d.is_other && (isEditDoc(d) || docs[d.id]?.on)).map((d) => {
                 const v = docs[d.id] ?? { on: false, other_text: "" };
                 return (
                   <div key={d.id} className={cx("rounded-xl p-3 ring-1", v.on ? "bg-navy-50/50 ring-navy-200" : "ring-slate-200")}>
@@ -383,8 +388,8 @@ export default function TorForm() {
                 );
               })}
             </div>
-            {lib.length > 0 && <LibraryPicker lib={lib} fit={libFit} picks={libPicks} setPicks={setLibPicks} q={libQ} setQ={setLibQ} typeName={typeName} />}
-            {otherType && (
+            {lib.length > 0 && libPicks.length > 0 && <LibraryPicker lib={lib} fit={libFit} picks={libPicks} setPicks={setLibPicks} q={libQ} setQ={setLibQ} typeName={typeName} />}
+            {otherType && customs.length > 0 && (
               <div>
                 <p className="mb-1.5 text-sm font-medium text-slate-700">{lib.length ? t("ไม่พบในรายการด้านบน? พิมพ์ชื่อเอกสารเอง เจ้าหน้าที่จะอัปโหลดให้", "Not in the list above? Type the name; our staff upload it") : t("เอกสารอื่นที่ต้องการ (พิมพ์ชื่อเอกสารเอง เจ้าหน้าที่จะอัปโหลดให้)", "Other documents you need (type the name; our staff upload them)")}</p>
                 <div className="grid gap-2">
