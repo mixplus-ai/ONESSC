@@ -139,6 +139,39 @@ select set_config('request.jwt.claim.sub', '', true);
 update public.profiles set company_id = '41000000-0000-0000-0000-0000000000a1' where email = 'rkcusta@ssc.test';
 set local role authenticated;
 
+-- migration 95: rank per user. C (same company A) gets Platinum without Rank+; A stays on the company's Gold+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa01', true);
+insert into public.rank_prices (rank_code, variant_id, price) values ('platinum', '31000000-0000-0000-0000-000000000002', 1500);
+select public.set_user_price_rank('00000000-0000-0000-0000-00000000aa07', 'platinum', false);
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa07', true);
+do $$ begin
+  assert public.my_price_access() = 'open', 'C opened by setting a rank';
+  assert (select code from public.my_price_rank()) = 'platinum', 'C is platinum';
+  assert not (select plus from public.my_price_rank()), 'C has no plus';
+  assert (select price from public.my_prices(array['31000000-0000-0000-0000-000000000002'::uuid])) = 1500, 'C platinum price';
+  assert (select count(*) from public.my_prices(array['31000000-0000-0000-0000-000000000001'::uuid])) = 0, 'C no company price, platinum has none for RK-1';
+  assert public.effective_price('31000000-0000-0000-0000-000000000002') = 1500, 'C snapshot platinum';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa04', true);
+do $$ begin
+  assert (select code from public.my_price_rank()) = 'gold', 'A still gold';
+  assert (select price from public.my_prices(array['31000000-0000-0000-0000-000000000002'::uuid])) = 1800, 'A does not get C platinum price';
+  assert (select price from public.my_prices(array['31000000-0000-0000-0000-000000000001'::uuid])) = 850, 'A keeps company price';
+  assert (select count(*) from public.user_price_access) = 1, 'A reads only own row';
+  assert (select count(*) from public.user_rank_info('00000000-0000-0000-0000-00000000aa07')) = 0, 'A cannot read C rank';
+end $$;
+-- closing and reopening in the same company keeps the rank; back to company rank with ''
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa01', true);
+select public.set_user_price_access('00000000-0000-0000-0000-00000000aa07', true);
+do $$ begin
+  assert (select rank_code from public.user_price_access where user_id = '00000000-0000-0000-0000-00000000aa07') = 'platinum', 'reopen keeps rank';
+  assert (select code from public.user_rank_info('00000000-0000-0000-0000-00000000aa07')) = 'platinum', 'staff reads C rank';
+end $$;
+select public.set_user_price_rank('00000000-0000-0000-0000-00000000aa07', '', true);
+do $$ begin
+  assert (select code from public.user_rank_info('00000000-0000-0000-0000-00000000aa07')) = 'gold', 'empty = company rank';
+end $$;
+
 -- stock fit: status only
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000aa04', true);
 do $$ begin

@@ -12,6 +12,7 @@ import type { PriceRank } from "../../../lib/catalog";
 import { Select } from "../../../components/ui";
 import { SalesScopeNote } from "../../../components/SalesScope";
 import { PROVINCES } from "../../../lib/provinces";
+import { UserRankPicker, type PriceAccessRow } from "../../../components/UserRankPicker";
 import { CompaniesTable } from "./CompaniesTable";
 
 function PendingList({ onChange }: { onChange: () => void }) {
@@ -173,49 +174,43 @@ function CareQuickEdit({ role, c, team, salesTeam, supportTeam, onPatch, onClose
   );
 }
 
-/** Per member: may this person see the company's rank / company prices? (sales opens each one) */
-function MemberPriceAccess({ members, opened, rank, onChanged }: { members: Profile[]; opened: Set<string>; rank?: PriceRank; onChanged: () => void }) {
-  const [busy, setBusy] = useState("");
+/** Per member: rank prices closed, the company's rank, or a rank of their own (sales picks). */
+function MemberPriceAccess({ c, members, accessBy, ranks, plus, onChanged }: { c: Company; members: Profile[]; accessBy: Map<string, PriceAccessRow>; ranks: PriceRank[]; plus: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const customers = members.filter((m) => m.role === "user");
-  async function set(ids: string[], open: boolean) {
-    setBusy(ids.length > 1 ? "all" : ids[0]);
+  const closed = customers.filter((m) => accessBy.get(m.id)?.company_id !== c.id).map((m) => m.id);
+  async function openAll() {
+    setBusy(true);
     setErr("");
-    for (const id of ids) {
-      const { error } = await supabase.rpc("set_user_price_access", { p_user_id: id, p_open: open });
+    for (const id of closed) {
+      const { error } = await supabase.rpc("set_user_price_access", { p_user_id: id, p_open: true });
       if (error) { setErr(errorMessage(error)); break; }
     }
-    setBusy("");
+    setBusy(false);
     onChanged();
   }
-  const closed = customers.filter((m) => !opened.has(m.id)).map((m) => m.id);
   return (
     <div className="border-t border-slate-200 pt-3 sm:col-span-4">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <p className="text-sm font-semibold text-navy-900">เปิดราคา Rank ให้รายคน</p>
+        <p className="text-sm font-semibold text-navy-900">Rank ราคารายคน</p>
         <span className="text-xs text-slate-500">
-          คนที่ยังไม่เปิด เห็นราคาปกติ + ข้อความ "ติดต่อเซลล์เพื่อดูราคาพิเศษ" · คนที่เปิดแล้ว เห็นราคา{rank ? ` Rank ${rank.name}` : " Rank"} และราคาเฉพาะบริษัท (Rank+)
+          ยังไม่เปิด = ราคาปกติ + ข้อความ "ติดต่อเซลล์เพื่อดูราคาพิเศษ" · เลือก Rank แยกแต่ละคนได้ เช่น พนักงาน Gold จัดซื้อ Platinum คนอื่นจะไม่เห็นราคาของกันและกัน
         </span>
         {closed.length > 1 && (
-          <Button variant="secondary" className="ml-auto !py-1" loading={busy === "all"} onClick={() => set(closed, true)}>เปิดให้ทุกคน ({closed.length})</Button>
+          <Button variant="secondary" className="ml-auto !py-1" loading={busy} onClick={openAll}>เปิดตาม Rank บริษัทให้ทุกคน ({closed.length})</Button>
         )}
       </div>
       {customers.length === 0 ? (
         <p className="text-sm text-slate-500">ยังไม่มีลูกค้าผูกกับบริษัทนี้</p>
       ) : (
         <ul className="divide-y divide-slate-200 rounded-lg bg-white ring-1 ring-slate-200">
-          {customers.map((m) => {
-            const on = opened.has(m.id);
-            return (
-              <li key={m.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                <span className="min-w-0 flex-1 truncate">{m.full_name || m.email}<span className="ml-2 text-xs text-slate-500">{m.email}</span></span>
-                <Badge tone={on ? "green" : "slate"}>{on ? "เห็นราคา Rank" : "ราคาปกติ"}</Badge>
-                <Button variant={on ? "ghost" : "secondary"} className="!py-1" loading={busy === m.id} disabled={!!busy && busy !== m.id} onClick={() => set([m.id], !on)}>
-                  {on ? "ปิด" : "เปิดราคา Rank"}
-                </Button>
-              </li>
-            );
-          })}
+          {customers.map((m) => (
+            <li key={m.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+              <span className="min-w-0 flex-1 truncate">{m.full_name || m.email}<span className="ml-2 text-xs text-slate-500">{m.email}</span></span>
+              <UserRankPicker userId={m.id} company={c} ranks={ranks} hasCompanyPrices={plus} access={accessBy.get(m.id)} onChanged={onChanged} />
+            </li>
+          ))}
         </ul>
       )}
       {err && <div className="mt-2"><Alert>{err}</Alert></div>}
@@ -223,7 +218,7 @@ function MemberPriceAccess({ members, opened, rank, onChanged }: { members: Prof
   );
 }
 
-function CompanyRow({ c, members, team, salesTeam, supportTeam, ranks, plus, opened, onAccessChanged, onSaved, onPatch, selected, onToggle }: { c: Company; members: Profile[]; team: Map<string, TeamMember>; salesTeam: TeamMember[]; supportTeam: TeamMember[]; ranks: PriceRank[]; plus: boolean; opened: Set<string>; onAccessChanged: () => void; onSaved: () => void; onPatch: (c: Company) => void; selected: boolean; onToggle: () => void }) {
+function CompanyRow({ c, members, team, salesTeam, supportTeam, ranks, plus, accessBy, onAccessChanged, onSaved, onPatch, selected, onToggle }: { c: Company; members: Profile[]; team: Map<string, TeamMember>; salesTeam: TeamMember[]; supportTeam: TeamMember[]; ranks: PriceRank[]; plus: boolean; accessBy: Map<string, PriceAccessRow>; onAccessChanged: () => void; onSaved: () => void; onPatch: (c: Company) => void; selected: boolean; onToggle: () => void }) {
   const [quick, setQuick] = useState<"sales" | "support" | null>(null);
   const closeQuick = useCallback(() => setQuick(null), []);
   const rank = ranks.find((r) => r.code === c.price_rank);
@@ -275,7 +270,7 @@ function CompanyRow({ c, members, team, salesTeam, supportTeam, ranks, plus, ope
         </div>
       </div>
       {members.length > 0 && (
-        <p className="mt-2 text-xs text-slate-500">สมาชิก: {members.map((m) => `${m.full_name || m.email}${m.role === "user" && (rank || plus) ? (opened.has(m.id) ? " ✓ราคา Rank" : " (ราคาปกติ)") : ""}`).join(", ")}</p>
+        <p className="mt-2 text-xs text-slate-500">สมาชิก: {members.map((m) => `${m.full_name || m.email}${m.role === "user" && (rank || plus) ? (accessBy.get(m.id)?.company_id === c.id ? ` ✓${ranks.find((r) => r.code === (accessBy.get(m.id)?.rank_code ?? c.price_rank))?.name ?? "ราคา Rank"}` : " (ราคาปกติ)") : ""}`).join(", ")}</p>
       )}
       {edit && (
         <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-4">
@@ -296,7 +291,7 @@ function CompanyRow({ c, members, team, salesTeam, supportTeam, ranks, plus, ope
             </Select>
             <a href={`/app/admin/pricing?company=${c.id}`} className="text-sm font-semibold text-navy-700 hover:underline">ตั้งราคาเฉพาะบริษัท (Rank+)</a>
           </div>
-          <MemberPriceAccess members={members} opened={opened} rank={rank} onChanged={onAccessChanged} />
+          <MemberPriceAccess c={c} members={members} accessBy={accessBy} ranks={ranks} plus={plus} onChanged={onAccessChanged} />
           <div className="border-t border-slate-200 pt-3 sm:col-span-4">
             <p className="mb-2 text-sm font-semibold text-navy-900">ทีมงานที่ดูแล</p>
             <CareTeamPicker company={c} onSaved={onSaved} />
@@ -411,8 +406,8 @@ export default function Companies() {
   const ranks = useRows<PriceRank>(() => supabase.from("price_ranks").select("*").order("sort"));
   const own = useRows<{ company_id: string }>(() => supabase.from("company_prices").select("company_id"));
   const plusSet = useMemo(() => new Set(own.rows.map((r) => r.company_id)), [own.rows]);
-  const access = useRows<{ user_id: string }>(() => selectAll((a, b) => supabase.from("user_price_access").select("user_id").order("user_id").range(a, b)));
-  const opened = useMemo(() => new Set(access.rows.map((r) => r.user_id)), [access.rows]);
+  const access = useRows<PriceAccessRow>(() => selectAll((a, b) => supabase.from("user_price_access").select("user_id, company_id, rank_code, company_prices").order("user_id").range(a, b)));
+  const accessBy = useMemo(() => new Map(access.rows.map((r) => [r.user_id, r])), [access.rows]);
   const [q, setQ] = useState("");
   const [fSales, setFSales] = useState("");
   const [fSupport, setFSupport] = useState("");
@@ -525,7 +520,7 @@ export default function Companies() {
           ) : shown.length ? (
             <div className="space-y-3">
               {shown.slice(0, limit).map((c) => (
-                <CompanyRow key={c.id} c={c} members={members.rows.filter((m) => m.company_id === c.id)} team={team} salesTeam={salesTeam} supportTeam={supportTeam} ranks={ranks.rows} plus={plusSet.has(c.id)} opened={opened} onAccessChanged={access.reload} onSaved={companies.reload} onPatch={patchCompany} selected={sel.has(c.id)} onToggle={() => toggle(c.id)} />
+                <CompanyRow key={c.id} c={c} members={members.rows.filter((m) => m.company_id === c.id)} team={team} salesTeam={salesTeam} supportTeam={supportTeam} ranks={ranks.rows} plus={plusSet.has(c.id)} accessBy={accessBy} onAccessChanged={access.reload} onSaved={companies.reload} onPatch={patchCompany} selected={sel.has(c.id)} onToggle={() => toggle(c.id)} />
               ))}
               {shown.length > limit && (
                 <div className="flex items-center justify-center gap-3 pt-2 text-sm text-slate-500">
