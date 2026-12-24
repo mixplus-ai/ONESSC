@@ -93,7 +93,7 @@ async function stampBytes(src: Uint8Array, kind: "pdf" | "png" | "jpg", project:
     page.drawImage(pic, { x: (pw - pic.width * s) / 2, y: (ph - pic.height * s) / 2, width: pic.width * s, height: pic.height * s });
   }
   const img = await doc.embedPng(mark.bytes);
-  const sold = await fetch("/brand/doc-sold-by.png").then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  const sold = await fetch("/brand/doc-issued-by.png").then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
   const soldBy = sold ? await doc.embedPng(sold) : null;
   for (const p of doc.getPages()) stampPage(p, img, soldBy);
   return doc.save();
