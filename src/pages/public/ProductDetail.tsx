@@ -4,7 +4,7 @@ import { AddToList, ContactSalesNote, NoImage, PriceTag, QtyTierTable, StockBadg
 import { ExternalIcon, FileIcon, ShieldIcon, WrenchIcon } from "../../components/icons";
 import { Alert, Loading } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
-import { formatDateTime, productImage, usePricing, type PriceInfo, type Product, type Spec, fmtWarrantyPair } from "../../lib/catalog";
+import { formatDateTime, productDocUrl, productImage, usePricing, type PriceInfo, type Product, type Spec, fmtWarrantyPair } from "../../lib/catalog";
 import { supabase, supabaseConfigured } from "../../lib/supabase";
 import { PRODUCT_SELECT } from "./Products";
 import RelatedProducts from "./RelatedProducts";
@@ -157,8 +157,8 @@ export default function ProductDetail() {
           {/* เอกสารดาวน์โหลด: right under the price */}
           {(p.datasheet_url || p.manual_url || p.video_url) && (
             <div className="mt-4 flex flex-wrap gap-2">
-              {p.datasheet_url && <DocLink href={p.datasheet_url}>Datasheet</DocLink>}
-              {p.manual_url && <DocLink href={p.manual_url}>คู่มือ</DocLink>}
+              {p.datasheet_url && <DocLink href={productDocUrl(p.slug, "datasheet")}>Datasheet</DocLink>}
+              {p.manual_url && <DocLink href={productDocUrl(p.slug, "manual")}>คู่มือ</DocLink>}
               {p.video_url && <DocLink href={p.video_url}>วิดีโอ</DocLink>}
             </div>
           )}

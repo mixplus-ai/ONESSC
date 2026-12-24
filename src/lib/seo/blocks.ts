@@ -95,6 +95,8 @@ export function safeUrl(v: unknown): string {
   const u = s(v).trim();
   return /^(https?:\/\/|\/|#|mailto:|tel:)/i.test(u) ? u : "";
 }
+// product Datasheet / คู่มือ → the watermarked copy (netlify/functions/product-doc.mts)
+const docUrl = (pr: Row, kind: "datasheet" | "manual") => `/doc/${encodeURIComponent(String(pr.slug))}/${kind}.pdf`;
 const link = (href: string, text: string, cls = "") => (safeUrl(href) ? `<a href="${e(safeUrl(href))}"${cls ? ` class="${cls}"` : ""}${/^https?:/i.test(href) ? ' target="_blank" rel="noopener"' : ""}>${e(text)}</a>` : e(text));
 const h = (tag: string, id: string, text: string) => (clean(text) ? `<${tag} id="h-${e(id)}">${e(text)}</${tag}>` : "");
 const thaiDate = (d: string) => {
@@ -197,7 +199,7 @@ export function seoBlockHtml(id: string, kind: SeoKind, props: Row, d: BlockData
         ["แบรนด์", (pr) => e(pr.brands?.name ?? "–")],
         ...labels.map((l) => [l, (pr: Row) => e(val(pr, l))] as [string, (pr: Row) => string]),
         ["รับประกัน", (pr) => e(fmtMonths(pr.warranty_months) || "–")],
-        ["Datasheet", (pr) => (pr.datasheet_url ? link(pr.datasheet_url, "ดาวน์โหลด") : "–")],
+        ["Datasheet", (pr) => (pr.datasheet_url ? link(docUrl(pr, "datasheet"), "ดาวน์โหลด") : "–")],
       ];
       return `<section class="sb-compare">${h("h2", id, s(p.title))}<div class="sb-scroll"><table><thead><tr><th scope="col">รุ่น</th>${prods.map((pr) => `<th scope="col"><a href="/products/${e(pr.slug)}">${e(pr.name)}</a></th>`).join("")}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><th scope="row">${e(l)}</th>${prods.map((pr) => `<td>${f(pr)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></section>`;
     }
@@ -235,8 +237,8 @@ export function seoBlockHtml(id: string, kind: SeoKind, props: Row, d: BlockData
     case "datasheet": {
       const pr = d.products.get(s(p.product));
       const files = [
-        pr?.datasheet_url ? { url: pr.datasheet_url, label: s(p.label) || `Datasheet ${pr.name}` } : null,
-        pr?.manual_url ? { url: pr.manual_url, label: `คู่มือ ${pr.name}` } : null,
+        pr?.datasheet_url ? { url: docUrl(pr, "datasheet"), label: s(p.label) || `Datasheet ${pr.name}` } : null,
+        pr?.manual_url ? { url: docUrl(pr, "manual"), label: `คู่มือ ${pr.name}` } : null,
         !pr && safeUrl(p.url) ? { url: p.url, label: s(p.label) || "ดาวน์โหลด" } : null,
       ].filter(Boolean) as { url: string; label: string }[];
       if (!files.length) return hint("เลือกสินค้าที่มี Datasheet หรือใส่ลิงก์ไฟล์");
